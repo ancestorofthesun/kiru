@@ -14,6 +14,7 @@ Without PyWebView installed it falls back to the browser, exactly like `python a
 
 © 2026 Aden. All rights reserved.
 """
+import base64
 import json
 import os
 import subprocess
@@ -132,6 +133,29 @@ class WindowApi:
     def win_resize(self, width, height):
         if not self._maxed:
             self._win.resize(max(900, int(width)), max(600, int(height)))
+
+    def save_frame_png(self, encoded, filename="frame.png"):
+        """Show a native Save As dialog and write the PNG produced by the editor page."""
+        import webview as _webview
+        name = os.path.basename(str(filename or "frame.png"))
+        if not name.lower().endswith(".png"):
+            name += ".png"
+        target = self._win.create_file_dialog(
+            _webview.SAVE_DIALOG,
+            save_filename=name,
+            file_types=("PNG images (*.png)",),
+        )
+        if not target:
+            return None
+        path = target[0] if isinstance(target, (list, tuple)) else target
+        if not path:
+            return None
+        data = base64.b64decode(encoded, validate=True)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("The frame data is not a PNG image.")
+        with open(path, "wb") as out:
+            out.write(data)
+        return path
 
 
 def http_json(url, timeout=1.0, post=False):

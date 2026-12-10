@@ -95,6 +95,18 @@ echo   [3/6] Installing Kiru's packages and PyInstaller (a few minutes the first
 "%VPY%" -m pip --version
 "%VPY%" -m pip install --upgrade pip --quiet --disable-pip-version-check
 "%VPY%" -m pip install -r requirements.txt pyinstaller pywebview --quiet --disable-pip-version-check || goto :fail_pip
+rem The editor may use CPU inference on systems without NVIDIA hardware, but the
+rem packaged app always includes the CUDA ONNX Runtime plus its matching CUDA 12 /
+rem cuDNN 9 libraries. Kiru probes the actual model at launch and keeps CPU fallback.
+echo         Installing the NVIDIA-capable ONNX Runtime used by video background removal...
+"%VPY%" -m pip uninstall -y onnxruntime onnxruntime-gpu onnxruntime-directml >nul 2>&1
+"%VPY%" -m pip install --no-cache-dir "onnxruntime-gpu==1.20.0" "nvidia-cudnn-cu12>=9,<10" "nvidia-cublas-cu12>=12,<13" "nvidia-cuda-runtime-cu12>=12,<13" "nvidia-cufft-cu12>=11,<12" "nvidia-curand-cu12>=10,<11" "nvidia-cuda-nvrtc-cu12>=12,<13" --disable-pip-version-check || goto :fail_gpu_packages
+"%VPY%" -c "import onnxruntime as o; assert 'CUDAExecutionProvider' in o.get_available_providers(), o.get_available_providers()" || goto :fail_gpu_packages
+where nvidia-smi >nul 2>&1
+if not errorlevel 1 (
+  echo         Verifying real CUDA model inference on this NVIDIA PC...
+  "%VPY%" app.py --gpu-check --verbose || goto :fail_gpu_check
+)
 
 rem ---------------------------------------------------------------- 4. FFmpeg
 if not exist "vendor\ffmpeg" mkdir "vendor\ffmpeg"
@@ -208,6 +220,16 @@ goto :stop
 echo.
 echo   [X] A package could not be installed. The lines above name it.
 echo       Most often this is no internet connection.
+goto :stop
+:fail_gpu_packages
+echo.
+echo   [X] The GPU-capable ONNX Runtime and CUDA 12 / cuDNN 9 dependencies could not be installed.
+echo       Kiru's Windows installer is configured to include these libraries; check the pip error above.
+goto :stop
+:fail_gpu_check
+echo.
+echo   [X] NVIDIA hardware is present, but the actual RVM CUDA inference check failed.
+echo       The installer was not built with an unverified CPU fallback. See ai_models\gpu_check.log.
 goto :stop
 :no_ffmpeg
 echo.
