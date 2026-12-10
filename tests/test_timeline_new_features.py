@@ -417,6 +417,111 @@ console.log('matte preview repaint checks passed');
         self.assertIn("if (mk && !MATTE[mk]) bgrEnsure(m0, c.p.bgr)", page)
 
 
+class SpeedGraphMattePreviewTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable for the inline renderer check")
+    def test_preview_matte_follows_playback_rate_and_resets_when_paused(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        start = page.index("function syncMatte(")
+        end = page.index("const BGRC =", start)
+        sync = page[start:end]
+        harness = r"""
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+""" + sync + r"""
+const mv = {paused:false, seeking:false, currentTime:1, playbackRate:1, pause(){this.paused=true;}, play(){this.paused=false;return Promise.resolve();}};
+syncMatte(mv, 3.25, true, 2.5);
+if (mv.playbackRate !== 2.5 || mv.currentTime !== 3.25) throw new Error('accelerated matte did not follow its source');
+syncMatte(mv, 4, true, 0.5);
+if (mv.playbackRate !== 0.5 || mv.currentTime !== 4) throw new Error('slowed matte did not follow its source');
+syncMatte(mv, 4.5, false, 0.5);
+if (!mv.paused || mv.playbackRate !== 1 || mv.currentTime !== 4.5) throw new Error('paused seek did not settle the matte');
+console.log('speed graph matte synchronization checks passed');
+"""
+        result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn("speed graph matte synchronization checks passed", result.stdout)
+        self.assertIn("syncMatte(mv, src.currentTime, TL.playing, src.playbackRate)", page)
+        self.assertIn("syncMatte(mv, cl.p.v.currentTime, S.playing, cl.p.v.playbackRate)", page)
+        self.assertIn("syncMatte(mv, src.currentTime || 0, S.playing && e.kind !== 'photo', src.playbackRate)", page)
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_ffmpeg_retimes_source_and_matte_with_the_same_constant_and_variable_mapping(self):
+        with tempfile.TemporaryDirectory(dir=app.UPLOAD_DIR) as tmp:
+            source, matte = Path(tmp) / "retime-source.mkv", Path(tmp) / "retime-matte.mkv"
+            pattern = "nullsrc=size=64x48:rate=60:duration=6,geq=lum='if(between(X,mod(N*3,56),mod(N*3,56)+8)*between(Y,12,32),255,0)'"
+            for path in (source, matte):
+                run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", pattern,
+                     "-c:v", "ffv1", "-pix_fmt", "gray", str(path)])
+            cases = [
+                {"dur": 30, "speed": 2.5, "curve": None},
+                {"dur": 30, "speed": 0.5, "curve": None},
+                {"dur": 60, "speed": 1, "curve": {"v": [0.5, 2.5, 1.0], "u": [0, 0.5, 1], "ease": False, "L": 60}},
+            ]
+            for i, timing in enumerate(cases):
+                with self.subTest(case=i):
+                    base = {"media": {"kind": "video", "path": str(source), "v0": 0}, "in": 0,
+                            "speed": timing["speed"], "curve": timing["curve"], "dur": timing["dur"]}
+                    inputs, n = [], [0]
+                    _, source_chain = app.tl_source(base, inputs, n)
+                    matte_clip = {**base, "media": {"kind": "video", "path": str(matte), "v0": 0}}
+                    _, matte_chain = app.tl_source(matte_clip, inputs, n)
+                    graph = (source_chain + "[retimed_source];" + matte_chain + "[retimed_matte];"
+                             "[retimed_source]format=gray[source_gray];[retimed_matte]format=gray[matte_gray];"
+                             "[source_gray][matte_gray]blend=all_mode=difference[out]")
+                    result = subprocess.run([str(FFMPEG), "-v", "error", "-y", *inputs, "-filter_complex", graph,
+                                             "-map", "[out]", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                                            cwd=tmp, check=True, capture_output=True)
+                    self.assertGreater(len(result.stdout), 0)
+                    self.assertFalse(any(result.stdout), "source and RVM matte changed frame alignment during retiming")
+
+
+class MatteAlphaCompositionTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_timeline_matte_multiplies_existing_source_alpha(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, matte, output = (Path(tmp) / "source.png", Path(tmp) / "matte.png", Path(tmp) / "combined.png")
+            Image.new("RGBA", (64, 48), (210, 80, 40, 128)).save(source)
+            Image.new("L", (64, 48), 128).save(matte)
+            graph = ("[0:v]format=rgba,split=2[src][alpha_src];[alpha_src]alphaextract[original_alpha];"
+                     "[1:v]format=gray[matte];[original_alpha][matte]blend=all_mode=multiply[alpha];"
+                     "[src][alpha]alphamerge,format=rgba[out]")
+            run([str(FFMPEG), "-v", "error", "-y", "-i", str(source), "-i", str(matte), "-filter_complex", graph,
+                 "-map", "[out]", "-frames:v", "1", str(output)])
+            with Image.open(output) as image:
+                self.assertEqual(image.mode, "RGBA")
+                self.assertAlmostEqual(image.getpixel((32, 24))[3], 64, delta=2)
+        source_text = Path(app.__file__).read_text(encoding="utf-8")
+        self.assertIn("blend=all_mode=multiply[tla{li}alpha]", source_text)
+        self.assertIn("[tla{li}src][tla{li}alpha]alphamerge,format=rgba", source_text)
+
+
+class ReleaseVersionTests(unittest.TestCase):
+    def test_api_and_all_packaging_metadata_report_123(self):
+        response = app.app.test_client().get("/api/status")
+        self.assertEqual(response.get_json()["version"], "1.2.3")
+        root = Path(app.__file__).parent
+        for path in (root / "kiru.spec", root / "scripts" / "build_installer.py", root / "scripts" / "installer.iss",
+                     root / "scripts" / "version_info.txt"):
+            self.assertIn("1.2.3", path.read_text(encoding="utf-8"), str(path))
+
+
+class GpuCheckConsoleTests(unittest.TestCase):
+    def test_invalid_windowed_stdout_does_not_turn_success_into_a_crash(self):
+        successful_child = subprocess.CompletedProcess(
+            args=["Kiru.exe", "--gpu-check", "--stages"], returncode=0,
+            stdout='[1/8] CUDA available\n[8/8] RVM model nodes executed on CUDA: 295\nGPU OK\n', stderr="")
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(app, "AI_DIR", tmp), \
+                    patch.object(app, "GPU_OPTS_FILE", os.path.join(tmp, "gpu_options.json")), \
+                    patch.object(app.subprocess, "run", return_value=successful_child), \
+                    patch.object(app.sys, "argv", ["Kiru.exe", "--gpu-check"]), \
+                    patch("builtins.print", side_effect=OSError(22, "Invalid argument")):
+                self.assertEqual(app.gpu_check_main(), 0)
+            report = Path(tmp, "gpu_check.log").read_text(encoding="utf-8")
+            self.assertIn("RVM model nodes executed on CUDA: 295", report)
+
+
 class FreezeFrameProjectPersistenceTests(unittest.TestCase):
     def test_freeze_matte_settings_are_serialized_and_reused_on_remake(self):
         page = app.app.test_client().get("/?solo=1").get_data(as_text=True)

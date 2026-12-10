@@ -16,7 +16,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(SPECPATH)
-VERSION = "1.2.1"
+VERSION = "1.2.3"
 COPYRIGHT = "© 2026 Aden. All rights reserved."
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 
