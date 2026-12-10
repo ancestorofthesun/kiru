@@ -6215,45 +6215,53 @@ def api_reveal():
 def api_clip_frame_png(cid):
     """Export one source-resolution RGBA frame, merging Kiru's existing removal matte when requested."""
     clip = CLIPS.get(cid)
-    if not clip or clip.get("status") != "ready" or clip.get("kind") != "video":
-        return err("Frame export needs a ready video clip.")
+    # Ordinary uploaded video records omit `kind`; clip_json intentionally
+    # exposes those records as video by default. Keep the same default here.
+    if not clip or clip.get("status") != "ready" or clip.get("kind", "video") != "video":
+        state = "missing" if not clip else f"status={clip.get('status')}, kind={clip.get('kind', 'video')}"
+        return err(f"Frame export needs a ready video clip ({state}).")
     try:
         data = request.get_json(force=True) or {}
         t = _fnum(data.get("t"), 0, 0, max(0, float(clip.get("duration") or 0) - 0.001))
         source_seek = t + float(clip.get("v0") or 0)
-        cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{source_seek:.6f}", "-i", clip["path"]]
         bgr = parse_bgr(data.get("bgr"))
-        if bgr:
-            # A snapshot can be requested before preview has finished generating the
-            # matte. Start/reuse Kiru's normal RVM job and wait for that exact cache
-            # entry instead of returning the uncut source or a premature error.
-            state = matte_state(cid, bgr["expand"], bgr["clean"], start=True)
-            deadline = time.monotonic() + 600
-            while state.get("status") == "processing" and time.monotonic() < deadline:
-                time.sleep(0.1)
-                state = matte_state(cid, bgr["expand"], bgr["clean"], start=False)
-            if state.get("status") != "ready":
-                if state.get("status") == "processing":
-                    raise RuntimeError("Background removal is still processing. Wait for it to finish, then save the frame again.")
-                raise RuntimeError(state.get("error") or "Background removal could not prepare this frame.")
-            matte = bgr_matte_clip(cid, bgr, clip.get("name") or "this clip")
-            frame_w, frame_h = int(clip.get("width") or 0), int(clip.get("height") or 0)
-            if frame_w < 1 or frame_h < 1:
-                frame_w, frame_h = _video_info(clip["path"])[:2]
-            cmd += ["-ss", f"{t + float(matte.get('v0') or 0):.6f}", "-i", matte["path"]]
-            graph = ("[0:v]format=rgba,split[src][alphasrc];[alphasrc]alphaextract[originalalpha];"
-                     f"[1:v]select=eq(n\\,0),scale={frame_w}:{frame_h}:flags=bilinear," + bgr_matte_filters(bgr) + "[matte];"
-                     "[originalalpha][matte]blend=all_mode=multiply[alpha];[src][alpha]alphamerge,format=rgba[out]")
-            cmd += ["-filter_complex", graph, "-map", "[out]"]
-        else:
-            cmd += ["-map", "0:v:0", "-vf", "select=eq(n\\,0),format=rgba"]
-        cmd += ["-frames:v", "1", "-c:v", "png", "-pix_fmt", "rgba", "-f", "image2pipe", "-"]
-        r = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=NO_WINDOW)
-        if r.returncode or not (r.stdout or b"").startswith(b"\x89PNG\r\n\x1a\n"):
-            raise RuntimeError((r.stderr or b"").decode("utf-8", "replace")[-600:] or "FFmpeg could not decode that frame.")
-        return Response(r.stdout, mimetype="image/png", headers={"Cache-Control": "no-store"})
+        png = extract_video_frame_png(cid, clip, t, bgr)
+        return Response(png, mimetype="image/png", headers={"Cache-Control": "no-store"})
     except Exception as e:
         return err(str(e) or "Could not export that frame.")
+
+
+def extract_video_frame_png(cid, clip, t, bgr=None):
+    """Shared source-resolution frame extraction for snapshots and Freeze Frame."""
+    source_seek = float(t) + float(clip.get("v0") or 0)
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{source_seek:.6f}", "-i", clip["path"]]
+    if bgr:
+        # Reuse the normal RVM matte cache and wait for its exact refined version.
+        state = matte_state(cid, bgr["expand"], bgr["clean"], start=True)
+        deadline = time.monotonic() + 600
+        while state.get("status") == "processing" and time.monotonic() < deadline:
+            time.sleep(0.1)
+            state = matte_state(cid, bgr["expand"], bgr["clean"], start=False)
+        if state.get("status") != "ready":
+            if state.get("status") == "processing":
+                raise RuntimeError("Background removal is still processing. Wait for it to finish, then save the frame again.")
+            raise RuntimeError(state.get("error") or "Background removal could not prepare this frame.")
+        matte = bgr_matte_clip(cid, bgr, clip.get("name") or "this clip")
+        frame_w, frame_h = int(clip.get("width") or 0), int(clip.get("height") or 0)
+        if frame_w < 1 or frame_h < 1:
+            frame_w, frame_h = _video_info(clip["path"])[:2]
+        cmd += ["-ss", f"{float(t) + float(matte.get('v0') or 0):.6f}", "-i", matte["path"]]
+        graph = ("[0:v]format=rgba,split[src][alphasrc];[alphasrc]alphaextract[originalalpha];"
+                 f"[1:v]select=eq(n\\,0),scale={frame_w}:{frame_h}:flags=bilinear," + bgr_matte_filters(bgr) + "[matte];"
+                 "[originalalpha][matte]blend=all_mode=multiply[alpha];[src][alpha]alphamerge,format=rgba[out]")
+        cmd += ["-filter_complex", graph, "-map", "[out]"]
+    else:
+        cmd += ["-map", "0:v:0", "-vf", "select=eq(n\\,0),format=rgba"]
+    cmd += ["-frames:v", "1", "-c:v", "png", "-pix_fmt", "rgba", "-f", "image2pipe", "-"]
+    r = subprocess.run(cmd, capture_output=True, timeout=180, creationflags=NO_WINDOW)
+    if r.returncode or not (r.stdout or b"").startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError((r.stderr or b"").decode("utf-8", "replace")[-600:] or "FFmpeg could not decode that frame.")
+    return r.stdout
 
 
 @app.post("/api/clip/<cid>/freeze")
@@ -6266,9 +6274,13 @@ def api_clip_freeze(cid):
     t = _fnum(d.get("t"), 0, 0, max(0.0, (c.get("duration") or 0) - 0.5 / FPS))
     uid = uuid.uuid4().hex[:12]
     path = os.path.join(UPLOAD_DIR, uid + ".png")
-    r = run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t + c.get('v0', 0):.6f}", "-i", c["path"], "-map", "0:v:0", "-frames:v", "1", path], timeout=180)
-    if r.returncode != 0 or not os.path.isfile(path):
-        return err("Could not grab that frame: " + (r.stderr or "")[-300:])
+    try:
+        bgr = parse_bgr(d.get("bgr"))
+        with open(path, "wb") as out:
+            out.write(extract_video_frame_png(cid, c, t, bgr))
+    except Exception as e:
+        _rm(path)
+        return err("Could not create Freeze Frame: " + (str(e) or "frame extraction failed"))
     mm, ss = divmod(int(t), 60)
     CLIPS[uid] = {"path": path, "play_path": path, "play_mime": "video/mp4",
                   "name": f"{os.path.splitext(c.get('name') or 'clip')[0]} (freeze {mm}:{ss:02d}).png",
@@ -6945,7 +6957,7 @@ def gif_matte(c, src, pw, ph, rate, out, st):
     own = bool(gif and os.path.exists(gif) and c.get("gif_alpha"))
     if c.get("kind") == "photo":                        # a picture: the picture model once (sharp edges), the same cut-out on every frame
         from PIL import Image
-        st["stage"] = "Finding the subject"
+        st.update(stage="Finding the subject", pct=1)
         img_p = c.get("image") if c.get("image") and os.path.exists(c.get("image")) else None
         if img_p:
             with Image.open(img_p) as im0:
@@ -6961,10 +6973,12 @@ def gif_matte(c, src, pw, ph, rate, out, st):
             with _REMBG["lock"]:
                 fm = np.asarray(_still_mask(Image.fromarray(np.frombuffer(r.stdout, np.uint8).reshape(ph, pw, 3))), np.uint8)
         fm = fm.reshape(-1)
+        st.update(stage="Writing the matte", pct=10)
         total = max(1, int(round((c.get("duration") or 1) * 30)))
         try:
             for i in range(total):
                 enc.stdin.write(fm.tobytes())
+                st["pct"] = 10 + min(89, int((i + 1) / total * 89))
         finally:
             enc.stdin.close()
             enc.wait()
@@ -7025,6 +7039,20 @@ def gif_matte(c, src, pw, ph, rate, out, st):
     return n
 
 
+def matte_browser_copy(cid, path, key="base"):
+    """Make a browser-decodable preview stream from the lossless matte cache."""
+    out = os.path.join(UPLOAD_DIR, f"{cid}_matte_preview_{key}.mp4")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-an",
+                        "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-crf", "8", "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "+faststart", out],
+                       capture_output=True, timeout=600, creationflags=NO_WINDOW)
+    if r.returncode or not os.path.isfile(out):
+        _rm(out)
+        raise RuntimeError("The background-removal matte was created, but its browser preview could not be prepared: " +
+                           (r.stderr or b"").decode("utf-8", "replace")[-400:])
+    return out
+
+
 def make_matte(cid):
     """The raw matte (white = the person / subject) for the whole clip, at its own frame rate."""
     import numpy as np
@@ -7035,9 +7063,6 @@ def make_matte(cid):
         with MATTE_SEM:
             if cid not in CLIPS:
                 return
-            st.update(stage="Loading the AI model", pct=0)
-            sess, prov = rvm_session()
-            st["provider"] = prov
             src = c["path"]
             w, h, fps, vd, rate = _video_info(src)
             if not w or not h:
@@ -7052,8 +7077,15 @@ def make_matte(cid):
                     _rm(out)
                     st["status"] = "cancelled"
                     return
-                st.update(status="ready", path=out, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
+                preview = matte_browser_copy(cid, out)
+                st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
                 return
+            # Stills and GIFs use Kiru's existing image/GIF mask pipeline above;
+            # loading the recurrent video model first only delayed those jobs and
+            # left their progress reporting at 0 while CUDA initialized.
+            st.update(stage="Loading the video AI model", pct=0)
+            sess, prov = rvm_session()
+            st["provider"] = prov
             dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", src, "-map", "0:v:0", "-vf", f"scale={pw}:{ph}:flags=bilinear",
                                     "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
@@ -7094,7 +7126,8 @@ def make_matte(cid):
                 _rm(out)
                 raise RuntimeError("The AI found no person in this clip, so nothing was removed. (Background removal on videos looks for people; "
                                    "for a drawn character, a logo or an object use Green Screen, or cut it out in the Image Editor.)")
-            st.update(status="ready", path=out, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
+            preview = matte_browser_copy(cid, out)
+            st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
     except Exception as e:
         if "out" in locals():
             _rm(out)
@@ -7139,7 +7172,7 @@ def refine_matte(cid, expand, clean):
     key = matte_key(expand, clean)
     ref = c.setdefault("mref", {})
     if key == "e0c0":
-        ref[key] = {"status": "ready", "path": m["path"]}
+        ref[key] = {"status": "ready", "path": m["path"], "preview_path": m.get("preview_path")}
         return
     st = ref[key]
     cap = enc = None
@@ -7176,7 +7209,8 @@ def refine_matte(cid, expand, clean):
         if enc.returncode != 0 or not n:
             detail = (enc.stderr.read() if enc.stderr else b"").decode("utf-8", "replace").strip()
             raise RuntimeError("Couldn't refine the matte." + (" " + detail[-400:] if detail else ""))
-        st.update(status="ready", path=out, pct=100)
+        preview = matte_browser_copy(cid, out, key)
+        st.update(status="ready", path=out, preview_path=preview, pct=100)
     except Exception as e:
         if "out" in locals():
             _rm(out)
@@ -8250,8 +8284,10 @@ def api_clip_matte(cid):
 @app.get("/media/matte/<cid>/<key>")
 def media_matte(cid, key):
     r = ((CLIPS.get(cid) or {}).get("mref") or {}).get(key)
-    if r and r.get("status") == "ready":
-        return send_file(r["path"], mimetype="video/x-matroska", conditional=True)
+    if r and r.get("status") == "ready" and r.get("preview_path") and os.path.isfile(r["preview_path"]):
+        # FFV1/Matroska stays the lossless source for final rendering and PNG
+        # extraction; browsers consume this H.264 preview copy instead.
+        return send_file(r["preview_path"], mimetype="video/mp4", conditional=True)
     return err("Not found.", 404)
 
 
@@ -23727,7 +23763,7 @@ function tlRazor(c, f) {
 /* a saved project: a freeze-frame still is grabbed again from its video (as soon as that video is there) */
 async function tlFreezeRemake(x) {
   const src = x.fz && TL.mediaById[x.fz.src]; if (!src || src.status !== 'ready' || x.status === 'ready' || x._mk) return; x._mk = true;
-  try { let j = await fetch(`/api/clip/${src.id}/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: x.fz.t }) }).then(r => r.json());
+  try { let j = await fetch(`/api/clip/${src.id}/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: x.fz.t, bgr: x.fz.bgr || null }) }).then(r => r.json());
     while (j.status === 'processing') { await new Promise(res => setTimeout(res, 300)); j = await fetch('/api/clip/' + j.id).then(q => q.json()); }
     if (j.status === 'ready') { Object.assign(x, { id: j.id, url: j.url, thumb: j.thumb, image: j.image, w: j.width, h: j.height, status: 'ready' }); x.img = new Image(); x.img.src = x.image || x.url;
       if (x.thumb) { x.thumbImg = new Image(); x.thumbImg.src = x.thumb; x.thumbImg.onload = () => { TL.dirtyTL = true; }; } tlChanged(); } } catch (e) {}
@@ -23743,11 +23779,12 @@ async function tlFreeze(c) {
   const k = f - c.start, t = clamp(tlSrcTime(c, f / FPS) + 0.5 / FPS, 0, Math.max(0, m.dur - 0.5 / FPS)), id = c.id;
   toast('Grabbing that frame&hellip;');
   try {
-    const r = await fetch(`/api/clip/${m.id}/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t }) }); let j = await r.json();
+    const bgr = c.p.bgr && c.p.bgr.on ? JSON.parse(JSON.stringify(c.p.bgr)) : null;
+    const r = await fetch(`/api/clip/${m.id}/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, bgr }) }); let j = await r.json();
     if (!r.ok) throw new Error(j.error || 'failed');
     while (j.status === 'processing') { await new Promise(res => setTimeout(res, 300)); j = await fetch('/api/clip/' + j.id).then(x => x.json()); }
     if (j.status !== 'ready') throw new Error(j.error || 'the frame could not be read');
-    const sm = { lid: 'm' + (++TL.seq), name: j.name, kind: 'photo', dur: j.duration, w: j.width, h: j.height, audio: false, id: j.id, url: j.url, thumb: j.thumb, image: j.image, status: 'ready', freeze: true, fz: { src: m.lid, t } };
+    const sm = { lid: 'm' + (++TL.seq), name: j.name, kind: 'photo', dur: j.duration, w: j.width, h: j.height, audio: false, id: j.id, url: j.url, thumb: j.thumb, image: j.image, status: 'ready', freeze: true, fz: { src: m.lid, t, bgr } };
     sm.img = new Image(); sm.img.src = sm.image || sm.url; if (sm.thumb) { sm.thumbImg = new Image(); sm.thumbImg.src = sm.thumb; sm.thumbImg.onload = () => { TL.dirtyTL = true; }; }
     await new Promise(res => { if (sm.img.complete) res(); else { sm.img.onload = res; sm.img.onerror = res; } });
     c = TL.clips.find(x => x.id === id); if (!c || f < c.start || f >= c.start + c.dur) { toast('The clip changed while the frame was being grabbed. Try again.', 'bad'); return false; }
@@ -24007,10 +24044,13 @@ function tlDrawClip(x, c, k, src, s) {
   if (c.text) return tlDrawText(x, c, k, s);
   const m0 = tlMediaOf(c);
   if (c.p.bgr && c.p.bgr.on && src.videoWidth) {        // AI background removal (the cached matte, same frame)
+    const mk = m0 && m0.id && m0.id + ':' + bgrKey(c.p.bgr);
+    if (mk && !MATTE[mk]) bgrEnsure(m0, c.p.bgr);       // a saved project may not have this runtime's matte URL cached yet
     const url = bgrUrl(m0, c.p.bgr);
     if (url) { const mv = matteEl(url); syncMatte(mv, src.currentTime, TL.playing);
       if (mv.readyState >= 2) { const w = Math.min(960, src.videoWidth), h = Math.max(2, Math.round(w * src.videoHeight / src.videoWidth));
-        src = bgrCompose(w, h, (cx, el) => cx.drawImage(el, 0, 0, w, h), src, mv, c.p.bgr, w / (m0.w || w), cx => tlBgDraw(cx, c.p.bgr, w, h)); } }
+        if (!mv.seeking && Math.abs(mv.currentTime - src.currentTime) <= 0.1)
+          src = bgrCompose(w, h, (cx, el) => cx.drawImage(el, 0, 0, w, h), src, mv, c.p.bgr, w / (m0.w || w), cx => tlBgDraw(cx, c.p.bgr, w, h)); } }
   }
   const posterize = tlFx(c, 'posterize'), pr = tlEls.get(c.id);
   if (posterize && pr) {                                                   // hold the sampled picture only; the media element keeps its own clock and continuous audio
@@ -25231,7 +25271,9 @@ bgrWire('bs', () => { const s = selSec(), rec = recOf(s); if (!rec) return null;
 const MEL = new Map();
 function matteEl(url, who) {          // who: a second player of the same matte (an overlay showing the clip the cut itself uses) gets its own element, or the two would fight over the time
   const key = who ? url + '|' + who : url; let v = MEL.get(key);
-  if (!v) { v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url; MEL.set(key, v); }
+  if (!v) { v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const repaint = () => { if (typeof TL !== 'undefined') TL.dirtyTL = true; };
+    v.addEventListener('loadeddata', repaint); v.addEventListener('seeked', repaint); v.addEventListener('error', repaint); v.src = url; MEL.set(key, v); }
   return v;
 }
 function syncMatte(mv, t, playing) {
