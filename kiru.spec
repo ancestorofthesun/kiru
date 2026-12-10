@@ -16,7 +16,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(SPECPATH)
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 COPYRIGHT = "© 2026 Aden. All rights reserved."
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 
@@ -87,6 +87,16 @@ for pkg in ("webview", "librosa", "rembg", "rapidocr_onnxruntime", "onnxruntime"
     datas += d
     binaries += b
     hiddenimports += h
+
+# CUDA 12 and cuDNN 9 are installed by build_windows.bat for the Windows
+# package. ONNX Runtime 1.20 does not preload these pip DLLs itself, so carry
+# the runtime DLLs into the one-folder app and let app.py add their folders to
+# Windows' DLL search path before importing ONNX Runtime.
+if WIN:
+    import glob
+    site_root = os.path.join(sys.prefix, "Lib", "site-packages")
+    for dll in glob.glob(os.path.join(site_root, "nvidia", "*", "bin", "*.dll")):
+        binaries.append((dll, os.path.relpath(os.path.dirname(dll), site_root)))
 
 
 def installed(mod):

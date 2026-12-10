@@ -6211,6 +6211,51 @@ def api_reveal():
     return jsonify(ok=True, path=path, original=mid in ORIGIN)
 
 
+@app.post("/api/clip/<cid>/frame.png")
+def api_clip_frame_png(cid):
+    """Export one source-resolution RGBA frame, merging Kiru's existing removal matte when requested."""
+    clip = CLIPS.get(cid)
+    if not clip or clip.get("status") != "ready" or clip.get("kind") != "video":
+        return err("Frame export needs a ready video clip.")
+    try:
+        data = request.get_json(force=True) or {}
+        t = _fnum(data.get("t"), 0, 0, max(0, float(clip.get("duration") or 0) - 0.001))
+        source_seek = t + float(clip.get("v0") or 0)
+        cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{source_seek:.6f}", "-i", clip["path"]]
+        bgr = parse_bgr(data.get("bgr"))
+        if bgr:
+            # A snapshot can be requested before preview has finished generating the
+            # matte. Start/reuse Kiru's normal RVM job and wait for that exact cache
+            # entry instead of returning the uncut source or a premature error.
+            state = matte_state(cid, bgr["expand"], bgr["clean"], start=True)
+            deadline = time.monotonic() + 600
+            while state.get("status") == "processing" and time.monotonic() < deadline:
+                time.sleep(0.1)
+                state = matte_state(cid, bgr["expand"], bgr["clean"], start=False)
+            if state.get("status") != "ready":
+                if state.get("status") == "processing":
+                    raise RuntimeError("Background removal is still processing. Wait for it to finish, then save the frame again.")
+                raise RuntimeError(state.get("error") or "Background removal could not prepare this frame.")
+            matte = bgr_matte_clip(cid, bgr, clip.get("name") or "this clip")
+            frame_w, frame_h = int(clip.get("width") or 0), int(clip.get("height") or 0)
+            if frame_w < 1 or frame_h < 1:
+                frame_w, frame_h = _video_info(clip["path"])[:2]
+            cmd += ["-ss", f"{t + float(matte.get('v0') or 0):.6f}", "-i", matte["path"]]
+            graph = ("[0:v]format=rgba,split[src][alphasrc];[alphasrc]alphaextract[originalalpha];"
+                     f"[1:v]select=eq(n\\,0),scale={frame_w}:{frame_h}:flags=bilinear," + bgr_matte_filters(bgr) + "[matte];"
+                     "[originalalpha][matte]blend=all_mode=multiply[alpha];[src][alpha]alphamerge,format=rgba[out]")
+            cmd += ["-filter_complex", graph, "-map", "[out]"]
+        else:
+            cmd += ["-map", "0:v:0", "-vf", "select=eq(n\\,0),format=rgba"]
+        cmd += ["-frames:v", "1", "-c:v", "png", "-pix_fmt", "rgba", "-f", "image2pipe", "-"]
+        r = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=NO_WINDOW)
+        if r.returncode or not (r.stdout or b"").startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError((r.stderr or b"").decode("utf-8", "replace")[-600:] or "FFmpeg could not decode that frame.")
+        return Response(r.stdout, mimetype="image/png", headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        return err(str(e) or "Could not export that frame.")
+
+
 @app.post("/api/clip/<cid>/freeze")
 def api_clip_freeze(cid):
     """Freeze Frame: one exact frame of a video clip becomes a picture in the bin (and behaves like any imported picture)."""
@@ -6389,6 +6434,7 @@ def rvm_model():
 
 
 _GPU_LIBS = {"done": False}
+_GPU_DLL_HANDLES = []
 AI_STATE = {"provider": None, "fallback": False, "reason": "", "probing": False}
 AI_LOCK = threading.Lock()
 
@@ -6402,6 +6448,10 @@ def _nvidia_dirs():
     import glob
     import site
     roots = list(getattr(site, "getsitepackages", lambda: [])()) + [site.getusersitepackages()]
+    # PyInstaller's one-folder build stores collected CUDA DLLs under
+    # _internal/nvidia/<package>/bin, not under a normal site-packages directory.
+    roots += [os.path.join(getattr(sys, "_MEIPASS", ""), "site-packages"),
+              getattr(sys, "_MEIPASS", ""), BASE_DIR]
     roots += [p for p in sys.path if p.endswith("site-packages")]
     dirs = []
     for r in dict.fromkeys(roots):
@@ -6422,7 +6472,7 @@ def setup_gpu_libs():
         for d in dirs:
             if hasattr(os, "add_dll_directory"):
                 try:
-                    os.add_dll_directory(d)
+                    _GPU_DLL_HANDLES.append(os.add_dll_directory(d))
                 except OSError:
                     pass
         if dirs:
@@ -6571,6 +6621,8 @@ def _gpu_stages(model=None):
     P(f"[7/8] CUDA session on {os.path.basename(model)} ...")
     so_opt = ort.SessionOptions()
     so_opt.log_severity_level = 1
+    so_opt.enable_profiling = not fake
+    so_opt.profile_file_prefix = os.path.join(AI_DIR, "gpu_inference_check")
     try:
         cuda_opts = json.loads(os.environ.get("VE_CUDA_OPTS") or "{}")
     except ValueError:
@@ -6590,6 +6642,18 @@ def _gpu_stages(model=None):
     if fake and os.environ.get("VE_TEST_INFER_CRASH") and cuda_opts.get("cudnn_conv_algo_search") != os.environ["VE_TEST_INFER_CRASH"]:
         faulthandler._sigsegv()
     so.run(None, feeds)
+    if not fake:
+        profile = so.end_profiling()
+        try:
+            with open(profile, encoding="utf-8") as fh:
+                events = json.load(fh)
+            cuda_nodes = sum(1 for event in events if event.get("cat") == "Node" and
+                             event.get("args", {}).get("provider") == "CUDAExecutionProvider")
+        finally:
+            _rm(profile)
+        if not cuda_nodes:
+            raise RuntimeError("The RVM session loaded CUDA but ONNX Runtime executed no model nodes on CUDA.")
+        P(f"        RVM model nodes executed on CUDA: {cuda_nodes}")
     P("        GPU OK")
     print("GPUCHECK " + json.dumps({"provider": "CUDAExecutionProvider", "error": ""}), flush=True)
     return 0
@@ -6966,6 +7030,7 @@ def make_matte(cid):
     import numpy as np
     c = CLIPS.get(cid)
     st = c["matte"]
+    dec = enc = None
     try:
         with MATTE_SEM:
             if cid not in CLIPS:
@@ -6980,7 +7045,7 @@ def make_matte(cid):
             k = min(1.0, 1280 / max(w, h))
             pw, ph = max(2, int(round(w * k / 2)) * 2), max(2, int(round(h * k / 2)) * 2)
             ds = np.array([min(1.0, 384 / min(pw, ph))], np.float32)
-            out = os.path.join(UPLOAD_DIR, f"{cid}_matte.mp4")
+            out = os.path.join(UPLOAD_DIR, f"{cid}_matte.mkv")
             if c.get("kind") in ("gif", "photo"):
                 n = gif_matte(c, src, pw, ph, rate, out, st)
                 if st.get("cancel") or cid not in CLIPS:
@@ -6991,10 +7056,10 @@ def make_matte(cid):
                 return
             dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", src, "-map", "0:v:0", "-vf", f"scale={pw}:{ph}:flags=bilinear",
                                     "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
             enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{pw}x{ph}", "-r", rate, "-i", "-",
-                                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p", "-g", str(max(1, int(fps))), out],
-                                   stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                                     "-c:v", "ffv1", "-level", "3", "-pix_fmt", "gray", out],
+                                    stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
             st.update(proc=dec, proc2=enc, stage="Finding the subject")
             total = max(1, int(round((c.get("duration") or 1) * fps)))
             rec = [np.zeros((1, 1, 1, 1), np.float32)] * 4
@@ -7014,21 +7079,49 @@ def make_matte(cid):
                 st["pct"] = min(99, int(n / total * 100))
             enc.stdin.close()
             enc.wait()
-            dec.kill()
+            dec.wait()
+            enc_error = (enc.stderr.read() if enc.stderr else b"").decode("utf-8", "replace").strip()
+            dec_error = (dec.stderr.read() if dec.stderr else b"").decode("utf-8", "replace").strip()
             if st.get("cancel") or cid not in CLIPS:
                 _rm(out)
                 st["status"] = "cancelled"
                 return
+            if dec.returncode != 0:
+                raise RuntimeError("Couldn't decode the source video for background removal: " + dec_error[-400:])
             if enc.returncode != 0 or n == 0:
-                raise RuntimeError("Couldn't write the matte.")
+                raise RuntimeError("Couldn't write the lossless matte: " + enc_error[-400:])
             if peak < 40:                                  # nothing found in any frame: never cut the whole clip away
                 _rm(out)
                 raise RuntimeError("The AI found no person in this clip, so nothing was removed. (Background removal on videos looks for people; "
                                    "for a drawn character, a logo or an object use Green Screen, or cut it out in the Image Editor.)")
             st.update(status="ready", path=out, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
     except Exception as e:
+        if "out" in locals():
+            _rm(out)
         st.update(status="error", error=str(e))
     finally:
+        # Always reap both FFmpeg children and close every pipe. A failed
+        # encoder used to leave the decoder running and keep source files locked.
+        for proc in (enc, dec):
+            if not proc:
+                continue
+            try:
+                if proc.stdin and not proc.stdin.closed:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                try:
+                    if stream and not stream.closed:
+                        stream.close()
+                except OSError:
+                    pass
         st.pop("proc", None)
         st.pop("proc2", None)
 
@@ -7049,14 +7142,17 @@ def refine_matte(cid, expand, clean):
         ref[key] = {"status": "ready", "path": m["path"]}
         return
     st = ref[key]
+    cap = enc = None
     try:
-        out = os.path.join(UPLOAD_DIR, f"{cid}_matte_{key}.mp4")
+        out = os.path.join(UPLOAD_DIR, f"{cid}_matte_{key}.mkv")
         w, h, fps, _, rate = _video_info(m["path"])
         k = w / max(1, c.get("width") or w)                        # settings are in clip pixels; the matte may be smaller
         cap = cv2.VideoCapture(m["path"])
+        if not cap.isOpened():
+            raise RuntimeError("Couldn't read the cached matte for edge refinement.")
         enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", rate, "-i", "-",
-                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p", "-g", str(max(1, int(fps))), out],
-                               stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                                "-c:v", "ffv1", "-level", "3", "-pix_fmt", "gray", out],
+                               stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
         ker = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
         rc = max(1, round(clean * k)) if clean else 0
         re_ = max(1, round(abs(expand) * k)) if expand else 0
@@ -7078,10 +7174,34 @@ def refine_matte(cid, expand, clean):
         enc.stdin.close()
         enc.wait()
         if enc.returncode != 0 or not n:
-            raise RuntimeError("Couldn't refine the matte.")
+            detail = (enc.stderr.read() if enc.stderr else b"").decode("utf-8", "replace").strip()
+            raise RuntimeError("Couldn't refine the matte." + (" " + detail[-400:] if detail else ""))
         st.update(status="ready", path=out, pct=100)
     except Exception as e:
+        if "out" in locals():
+            _rm(out)
         st.update(status="error", error=str(e))
+    finally:
+        if cap:
+            cap.release()
+        if enc:
+            try:
+                if enc.stdin and not enc.stdin.closed:
+                    enc.stdin.close()
+            except OSError:
+                pass
+            if enc.poll() is None:
+                enc.kill()
+            try:
+                enc.wait(timeout=5)
+            except Exception:
+                pass
+            for stream in (enc.stdin, enc.stdout, enc.stderr):
+                try:
+                    if stream and not stream.closed:
+                        stream.close()
+                except OSError:
+                    pass
 
 
 def matte_job(cid, expand, clean):
@@ -8131,7 +8251,7 @@ def api_clip_matte(cid):
 def media_matte(cid, key):
     r = ((CLIPS.get(cid) or {}).get("mref") or {}).get(key)
     if r and r.get("status") == "ready":
-        return send_file(r["path"], mimetype="video/mp4", conditional=True)
+        return send_file(r["path"], mimetype="video/x-matroska", conditional=True)
     return err("Not found.", 404)
 
 
@@ -8302,7 +8422,7 @@ def chan_filter(chan, pan):
     return f",pan=stereo|c0={a[0]:.6f}*c0+{a[1]:.6f}*c1|c1={a[2]:.6f}*c0+{a[3]:.6f}*c1"
 
 
-TL_FX = ("mirror", "flipv", "kmirror", "gkey", "zblur", "rgb", "chroma", "glitch", "vhs", "bloom", "leak", "vig", "bars", "mblur", "shake", "pulse", "wiggle")     # also the order they are applied in
+TL_FX = ("mirror", "flipv", "kmirror", "gkey", "zblur", "rgb", "chroma", "glitch", "vhs", "bloom", "leak", "vig", "bars", "mblur", "shake", "pulse", "wiggle", "posterize")     # also the order they are applied in
 
 
 def tl_parse_fx(fx):
@@ -8311,6 +8431,8 @@ def tl_parse_fx(fx):
     for e in (fx if isinstance(fx, list) else [])[:20]:
         if isinstance(e, dict) and e.get("t") in TL_FX and e.get("on", True):
             out[e["t"]] = {"a": _fnum(e.get("a"), 50, 0, 100) / 100, "s": _fnum(e.get("s"), 50, 0, 100) / 100}
+            if e["t"] == "posterize":
+                out[e["t"]]["fps"] = int(_fnum(e.get("fps"), 12, 1, FPS))
             if isinstance(e.get("win"), list):               # only for these local frames (a transition's motion blur)
                 out[e["t"]]["win"] = [(int(_fnum(w[0], 0, 0, 10 ** 7)), int(_fnum(w[1], 0, 0, 10 ** 7))) for w in e["win"][:16]
                                       if isinstance(w, (list, tuple)) and len(w) == 2]
@@ -8319,6 +8441,26 @@ def tl_parse_fx(fx):
                 out["gkey"]["col"] = col[1:] if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "00ff00"
                 out["gkey"]["sp"] = _fnum(e.get("sp"), 0, 0, 100) / 100      # Spill Suppression
     return out
+
+
+def tl_posterize_filter(fps, frames):
+    """Sample timeline frames at fps, hold each sample, and return exactly frames at 30 fps.
+
+    Use the same sample boundaries as the preview: for local frame k, display the
+    picture sampled at floor(k * fps / FPS) * FPS / fps.  Chaining two fps filters
+    shifts some boundaries because FFmpeg rounds their timestamps independently,
+    especially at rates that do not divide 30.
+    """
+    rate = int(_fnum(fps, 12, 1, FPS))
+    count = max(1, int(frames))
+    # Keep input frames at their original 30 fps timestamps.  Select exactly
+    # source frame floor(j * FPS / rate) for each low-rate sample j, then give
+    # those selected pictures evenly-spaced timestamps before holding them at
+    # the timeline rate.  ceil/floor are FFmpeg expression functions.
+    sample = f"floor(ceil(n*{rate}/{FPS})*{FPS}/{rate})"
+    return (f"select='eq(n,{sample})',settb=expr=1/{rate},setpts=N,"
+            f"tpad=stop_mode=clone:stop_duration=5,fps=fps={FPS}:start_time=0:round=up,"
+            f"trim=end_frame={count},setpts=PTS-STARTPTS")
 
 
 def tl_parse_style(o):
@@ -8666,6 +8808,11 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     fxm = p.get("fx") or {}
     if fxm:                                            # Effects Library: on the clip's own picture, before crop / scale
         ch = tl_fx_source(fxm, ch, mw, mh, N, inputs, n_in, chains, li, tag)
+    pt = fxm.get("posterize")
+    if pt:
+        # Sample the already-retimed clip picture, then hold those samples at the timeline rate.
+        # This leaves clip duration, speed curves, and the separately-rendered audio stream alone.
+        ch += "," + tl_posterize_filter(pt.get("fps"), N)
     if fxm.get("mblur") and fxm["mblur"]["a"] > 0 and ("pos" in c["kf"] or any(k_ in c["kf"] for k_ in tl_scale_props(c))):
         # Motion blur: every frame is smeared along the way the clip is moving right then (speed from its keyframes)
         cmd = f"{tag}_mb{li}.txt"
@@ -15933,7 +16080,7 @@ html.framed body.desktop .win-ctl{display:none}
 #tlapp .tl-mon{position:relative}
 body.tl-full #tlapp .tl-mon,body.tl-zen #tlapp .tl-mon{position:fixed;inset:0;z-index:45;border-radius:0;margin:0;background:#000;backdrop-filter:none;border:0}
 body.tl-full #tlapp .tl-bin,body.tl-full #tlapp .tl-fx,body.tl-full #tlapp .tl-tlwrap,body.tl-full #tlapp .tl-split,body.tl-zen #tlapp .tl-bin,body.tl-zen #tlapp .tl-fx,body.tl-zen #tlapp .tl-tlwrap,body.tl-zen #tlapp .tl-split{visibility:hidden}
-body.tl-zen #tlapp .tl-mon .tl-ph,body.tl-zen #tlapp .tl-transport > :not(#tl-play){display:none}
+ body.tl-zen #tlapp .tl-mon .tl-ph,body.tl-zen #tlapp .tl-transport > :not(#tl-play):not(#tl-snapshot){display:none}
 body.tl-zen #tlapp .tl-transport{position:absolute;left:0;right:0;bottom:18px;justify-content:center;background:none;border:0;opacity:.55;transition:opacity .2s}
 body.tl-zen #tlapp .tl-transport:hover{opacity:1}
 body.tl-zen #tlapp .tl-stagewrap,body.tl-full #tlapp .tl-stagewrap{background:#000}
@@ -17311,6 +17458,7 @@ body.booting > :not(#boot){visibility:hidden}
       <button class="btn sm icon" id="tl-prev" title="Back one frame (&larr;)">&#9664;&#8203;|</button>
       <button class="btn sm icon tl-playbtn" id="tl-play" title="Play / pause (Space)">&#9654;</button>
       <button class="btn sm icon" id="tl-next" title="Forward one frame (&rarr;)">|&#8203;&#9654;</button>
+      <button class="btn sm icon" id="tl-snapshot" title="Save the frame at the playhead as a PNG" aria-label="Save frame as PNG">&#128247;</button>
       <button class="btn sm icon" id="tl-end" title="Go to end (End)">&#9197;</button>
       <span class="spacer"></span>
       <span class="tl-dur" id="tl-dur">00:00:00:00</span>
@@ -23864,6 +24012,15 @@ function tlDrawClip(x, c, k, src, s) {
       if (mv.readyState >= 2) { const w = Math.min(960, src.videoWidth), h = Math.max(2, Math.round(w * src.videoHeight / src.videoWidth));
         src = bgrCompose(w, h, (cx, el) => cx.drawImage(el, 0, 0, w, h), src, mv, c.p.bgr, w / (m0.w || w), cx => tlBgDraw(cx, c.p.bgr, w, h)); } }
   }
+  const posterize = tlFx(c, 'posterize'), pr = tlEls.get(c.id);
+  if (posterize && pr) {                                                   // hold the sampled picture only; the media element keeps its own clock and continuous audio
+    const sample = Math.floor(k * posterize.fps / FPS), sig = JSON.stringify([c.p.bgr, c.fx || []]);
+    const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
+    const scale = Math.min(1, 960 / Math.max(1, sw)), pw = Math.max(2, Math.round(sw * scale)), ph = Math.max(2, Math.round(sh * scale));
+    if (!pr.ptCanvas || pr.ptCanvas.width !== pw || pr.ptCanvas.height !== ph) { pr.ptCanvas = document.createElement('canvas'); pr.ptCanvas.width = pw; pr.ptCanvas.height = ph; pr.ptFrame = -1; }
+    if (pr.ptFrame !== sample || pr.ptSig !== sig) { const pc = pr.ptCanvas.getContext('2d'); pc.clearRect(0, 0, pw, ph); pc.drawImage(src, 0, 0, pw, ph); pr.ptFrame = sample; pr.ptSig = sig; }
+    src = pr.ptCanvas; k = Math.floor(sample * FPS / posterize.fps);
+  } else if (pr) { pr.ptFrame = -1; pr.ptSig = ''; }
   src = tlFxSource(c, k, src);                                           // Effects Library (picture effects, on the clip's own frame)
   const maskView = !!(c.p.bgr && c.p.bgr.on && c.p.bgr.mask);            // Preview Mask shows the plain matte
   const gr = maskView ? null : c.p.grade, lut = gr && grLut(gr, false);          // (curves, HSL secondary and the imported LUT: one LUT)
@@ -25701,9 +25858,9 @@ function tlGradeFilter(c) {             // one SVG filter per clip, updated when
   return `url(#${id})`;
 }
 const LUTC = document.createElement('canvas');
-function lutCanvas(src, lut, filt) {     // the colour steps, then the 3D LUT (trilinear), at preview size
+function lutCanvas(src, lut, filt, fullResolution = false) {     // the colour steps, then the 3D LUT (trilinear)
   const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
-  const w = Math.min(640, sw), h = Math.max(2, Math.round(w * sh / sw));
+  const w = Math.min(fullResolution ? sw : 640, sw), h = Math.max(2, Math.round(w * sh / sw));
   if (LUTC.width !== w || LUTC.height !== h) { LUTC.width = w; LUTC.height = h; }
   const cx = LUTC.getContext('2d', { willReadFrequently: true }); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, w, h); cx.filter = filt || 'none'; cx.drawImage(src, 0, 0, w, h); cx.filter = 'none';
   const id = cx.getImageData(0, 0, w, h), d = id.data, N = lut.size, T = lut.data, n1 = N - 1;
@@ -26138,6 +26295,7 @@ $('#tl-s-time').addEventListener('toggle', () => tlPaintGraph());
    tl_fx_shake / tl_fx_pulse in the renderer use the same numbers. Applied in TL_FXORDER, on the clip's own picture. */
 const FXI = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const TL_FXDEF = {
+  posterize: ['Posterize Time', 'hold sampled frames at a lower frame rate without changing clip speed', [], FXI('<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 10h16M4 14h16"/>')],
   glitch: ['Glitch', 'digital RGB bursts', ['Intensity', 'Speed'], FXI('<path d="M4 7h9M11 12h9M4 17h7M15 7h5M4 12h4M14 17h6"/>')],
   vhs: ['VHS', 'tape colours, scanlines, grain', ['Intensity'], FXI('<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="8.5" cy="12" r="2"/><circle cx="15.5" cy="12" r="2"/>')],
   shake: ['Shake', 'handheld camera shake', ['Intensity', 'Speed'], FXI('<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M3 9v6M21 9v6M9 3h6M9 21h6"/>')],
@@ -26156,15 +26314,17 @@ const TL_FXDEF = {
   gkey: ['Green Screen', 'removes one colour (chroma key)', ['Threshold', 'Softness', 'Spill Suppression'], FXI('<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="12" cy="10.5" r="2.4"/><path d="M7.5 19c.6-3 2.4-4.5 4.5-4.5s3.900 1.500 4.500 4.500"/>')],
   mblur: ['Motion Blur', 'smears the clip while its keyframes move it', ['Intensity'], FXI('<rect x="11" y="7" width="10" height="10" rx="2"/><path d="M3 9h5M2 12h6M3 15h5"/>')],
 };
-const TL_FXORDER = ['mirror', 'flipv', 'gkey', 'kmirror', 'zblur', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', 'mblur', 'shake', 'pulse', 'wiggle'];
+const TL_FXORDER = ['mirror', 'flipv', 'gkey', 'kmirror', 'zblur', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', 'mblur', 'shake', 'pulse', 'wiggle', 'posterize'];
 const TL_FXSRC = ['mirror', 'flipv', 'gkey', 'kmirror', 'zblur', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars'];
-function tlFx(c, t) { const L = c.fx; if (!L || !L.length) return null; const e = L.find(x => x.t === t && x.on !== false); return e ? (e.win ? { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100, win: e.win } : { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100 }) : null; }
+function tlFx(c, t) { const L = c.fx; if (!L || !L.length) return null; const e = L.find(x => x.t === t && x.on !== false); if (!e) return null;
+  if (t === 'posterize') return { fps: clamp(Math.round(+e.fps || 12), 1, FPS) };
+  return e.win ? { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100, win: e.win } : { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100 }; }
 const tlFxOk = c => !!c && !c.text && !c.audioOnly && tlMediaOf(c) && tlMediaOf(c).kind !== 'audio';
 function tlFxAdd(c, t) {
   if (!tlFxOk(c)) { toast('Effects go on video clips, pictures, GIFs and Adjustment Layers.', 'bad'); return false; }
   if (c.adj && t === 'gkey') { toast('Green Screen goes on the clip that has the green background, not on an Adjustment Layer.', 'bad'); return false; }
   tlPush(); c.fx = c.fx || []; const e = c.fx.find(x => x.t === t);
-  if (e) { e.on = true; delete e.win; } else c.fx.push(t === 'gkey' ? { t, on: true, a: 50, s: 25, sp: 50, col: '#00ff00' } : { t, on: true, a: t === 'bars' ? 65 : 50, s: 50 });
+  if (e) { e.on = true; delete e.win; } else c.fx.push(t === 'gkey' ? { t, on: true, a: 50, s: 25, sp: 50, col: '#00ff00' } : t === 'posterize' ? { t, on: true, fps: 12 } : { t, on: true, a: t === 'bars' ? 65 : 50, s: 50 });
   TL.sel = c.id; tlRTab('ec'); tlChanged(); toast(`<b>${TL_FXDEF[t][0]}</b> added. Its sliders are in Effect Controls.`, 'ok'); return true;
 }
 function tlRTab(t) { $('#tl-rtabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
@@ -26318,6 +26478,7 @@ const TL_LIBG = [
   ['Loops', 'run for the whole clip', ['float', 'swing', 'beat'].map(k => ['pre', k])],
   ['Motion', '', [['pre', 'kenburns'], ['pre', 'kenout'], ['pre', 'camshake'], ['fx', 'shake'], ['fx', 'wiggle'], ['fx', 'pulse'], ['fx', 'mblur']]],
   ['Visuals', '', ['gkey', 'glitch', 'vhs', 'rgb', 'chroma', 'leak', 'bloom', 'vig', 'zblur', 'bars', 'mirror', 'flipv', 'kmirror'].map(k => ['fx', k])],
+  ['Temporal', 'sample and hold video frames without changing clip speed', [['fx', 'posterize']]],
   ['Text Styles', 'a new text layer at the playhead', Object.keys(TL_TEXTI).map(k => ['tx', k])],
   ['Graphics', 'arrows and marks, added as PNG layers', Object.keys(TL_GFX).map(k => ['gfx', k])],
   ['Sound FX', 'double-click, or drag onto A1 / A2', TL_SFXI.map(([k]) => ['sfx', k])],
@@ -26575,6 +26736,7 @@ function tlClipMenu(c, x, y) {
     { label: 'Link', ic: I('M9 15l6-6M10 6l1-1a4 4 0 016 6l-1 1M14 18l-1 1a4 4 0 01-6-6l1-1'), dis: ls !== 'unlinked', run: () => tlSetLink(c, true) },
     { label: 'Unlink', ic: I('M10 6l1-1a4 4 0 016 6l-1 1M14 18l-1 1a4 4 0 01-6-6l1-1M4 4l16 16'), dis: !(ls === 'linked' || ls === 'embedded'), run: () => { if (ls === 'embedded') tlDetachAudio(c, false); else tlSetLink(c, false); } }, '-',
     { label: 'Freeze Frame (5 s still here)', ic: I('M6 5v14M10 5v14M15 7h4v10h-4z'), key: keyLabel('freeze'), dis: !(m.kind === 'video' && !c.audioOnly && tlFrame() >= c.start && tlFrame() < c.start + c.dur), run: () => tlFreeze(c) },
+    { label: 'Save Frame as PNG', ic: I('M4 5h16v14H4zM8 5l1-2h6l1 2M12 9a3 3 0 100 6 3 3 0 000-6'), dis: !(m.kind === 'video' && !c.audioOnly && tlFrame() >= c.start && tlFrame() < c.start + c.dur), run: () => tlSaveClipSnapshot(c, tlFrame()) },
     { label: 'Punch-In here', ic: I('M12 5v14M5 12h14'), dis: !vis, run: () => tlLibApply(c, 'pre:punch') },
     { label: 'Split at playhead', ic: I('M12 3v18M6 8l-3 4 3 4M18 8l3 4-3 4'), key: keyLabel('split'), dis: !(tlFrame() > c.start && tlFrame() < c.start + c.dur), run: () => { tlPush(); tlRazor(c, tlFrame()); tlChanged(); } },
     { label: 'Delete', ic: I('M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13'), key: 'Del', run: act(() => { TL.clips = TL.clips.filter(x => x.id !== c.id); TL.sel = null; }) },
@@ -26709,8 +26871,9 @@ tlCv.addEventListener('contextmenu', e => { e.preventDefault();
   if (c) tlClipMenu(c, e.clientX, e.clientY); else toast('Nothing is on screen at the playhead to right-click.', 'bad'); });
 /* Active effects, in Effect Controls */
 $('#tl-fx-on').insertAdjacentHTML('beforeend', `<details class="adv" id="tl-s-afx" open><summary>Effects <span class="tagc hidden" id="tl-afx-n"></span></summary><div class="advbody" id="tl-afx"></div></details>`);
+$('#tl-s-afx').insertAdjacentHTML('beforebegin', `<details class="adv hidden" id="tl-frame-export"><summary>Transparent Frame Export</summary><div class="advbody"><div class="sub">Save the frame under the playhead as a full-resolution PNG. Existing clip alpha and background-removal matte are preserved.</div><label class="chk" style="margin:8px 0"><input type="checkbox" id="tl-frame-add"> Add the PNG as a separate image clip at the playhead</label><button class="btn sm primary" id="tl-frame-go">Export Frame as PNG…</button></div></details>`);
 function tlPaintAfx(c) {
-  tlPaintMg(c); tlPaintLib(); const box = $('#tl-afx'), sec = $('#tl-s-afx'), ok = tlFxOk(c); sec.classList.toggle('hidden', !ok); if (!ok) return;
+  tlPaintMg(c); tlPaintLib(); const box = $('#tl-afx'), sec = $('#tl-s-afx'), ok = tlFxOk(c), m = c && tlMediaOf(c); sec.classList.toggle('hidden', !ok); $('#tl-frame-export').classList.toggle('hidden', !c || c.audioOnly || !m || m.kind !== 'video'); if (!ok) return;
   const L = c.fx || [], n = L.filter(e => e.on !== false).length; $('#tl-afx-n').textContent = n; $('#tl-afx-n').classList.toggle('hidden', !n);
   if (box.contains(document.activeElement) && document.activeElement.type === 'range' && box.dataset.sig === c.id + ':' + L.map(e => e.t).join()) {   // mid-drag: just the numbers
     L.forEach((e, i) => box.querySelectorAll(`[data-fv^="${i}:"]`).forEach(v => { v.textContent = Math.round(e[v.dataset.fv.split(':')[1]]) + '%'; })); return; }
@@ -26718,24 +26881,109 @@ function tlPaintAfx(c) {
   box.innerHTML = L.length ? L.map((e, i) => { const d = TL_FXDEF[e.t]; if (!d) return '';
     return `<div class="fxact${e.on === false ? ' off' : ''}"><div class="fxact-h"><label class="switch"><input type="checkbox" data-fon="${i}"${e.on !== false ? ' checked' : ''}><span></span></label>${d[0]}<button class="x" data-fdel="${i}" title="Remove this effect">&#10005;</button></div>` +
       (e.t === 'gkey' ? `<div class="srow"><span class="sl" style="min-width:74px">Colour</span><input type="color" data-fcol="${i}" value="${/^#[0-9a-f]{6}$/i.test(e.col || '') ? e.col : '#00ff00'}" title="The colour that is removed"><button class="btn sm${TL.pickKey && TL.pickKey.id === c.id ? ' primary' : ''}" data-fpick="${i}" title="Then click the background in the picture: that colour is removed">&#128167; Eyedropper</button></div>` : '') +
+      (e.t === 'posterize' ? `<div class="sub" style="margin:7px 0 5px">Samples per second · playback speed and clip length stay the same</div><div class="seg" style="flex-wrap:wrap">${[8,10,12,15,20].map(v => `<button class="btn sm${(+e.fps || 12) === v ? ' primary' : ''}" data-fps-preset="${i}:${v}">${v} FPS</button>`).join('')}</div><div class="srow"><span class="sl" style="min-width:74px">Custom FPS</span><input type="range" min="1" max="30" step="1" value="${clamp(+e.fps || 12, 1, 30)}" data-fps="${i}"><span class="val" data-fps-val="${i}">${clamp(+e.fps || 12, 1, 30)} FPS</span></div>` : '') +
       d[2].map((lab, j) => { const key = ['a', 's', 'sp'][j]; if (e[key] == null) e[key] = 0; return `<div class="srow"><span class="sl" style="min-width:74px"${key === 'sp' ? ' title="Takes the green (or blue) glow of the screen off the edges, skin and hair of what is left. 0 = off."' : ''}>${lab}</span><input type="range" min="0" max="100" step="1" value="${Math.round(e[key])}" data-fk="${i}:${key}"><span class="val" data-fv="${i}:${key}">${Math.round(e[key])}%</span></div>`; }).join('') + '</div>'; }).join('')
     : `<div class="tl-fxnote">No effects on this clip yet. Open the <b>Effects</b> tab and drag one onto the clip.</div><button class="btn sm" id="tl-afx-open">Open the Effects Library</button>`;
 }
 $('#tl-afx').addEventListener('input', e => { const c = tlSelClip(), k = e.target.dataset.fk;
+  if (c && e.target.dataset.fps != null) { if (!TL.fxEdit) { tlPush(); TL.fxEdit = true; } const i = +e.target.dataset.fps, fps = clamp(Math.round(+e.target.value || 12), 1, FPS); c.fx[i].fps = fps; const v = $('#tl-afx').querySelector(`[data-fps-val="${i}"]`); if (v) v.textContent = fps + ' FPS'; $('#tl-afx').querySelectorAll(`[data-fps-preset^="${i}:"]`).forEach(b => b.classList.toggle('primary', +b.dataset.fpsPreset.split(':')[1] === fps)); TL.dirtyTL = true; return; }
   if (c && e.target.dataset.fcol != null) { if (!TL.fxEdit) { tlPush(); TL.fxEdit = true; } c.fx[+e.target.dataset.fcol].col = e.target.value; TL.dirtyTL = true; return; }
   if (!c || !k) return; const [i, key] = k.split(':'); if (!TL.fxEdit) { tlPush(); TL.fxEdit = true; } c.fx[+i][key] = +e.target.value; TL.dirtyTL = true; tlPaintAfx(c); });
 $('#tl-afx').addEventListener('change', e => { TL.fxEdit = false; const c = tlSelClip(); if (!c) return;
+  if (e.target.dataset.fps != null) { tlChanged(); return; }
   if (e.target.dataset.fon != null) { tlPush(); c.fx[+e.target.dataset.fon].on = e.target.checked; $('#tl-afx').dataset.sig = ''; tlChanged(); } });
 $('#tl-afx').addEventListener('click', e => { const c = tlSelClip(); if (e.target.id === 'tl-afx-open') { tlRTab('lib'); return; }
+  if (e.target.id === 'tl-frame-go') { tlExportFrame(); return; }
+  const preset = e.target.closest('[data-fps-preset]'); if (preset && c) { const [i, fps] = preset.dataset.fpsPreset.split(':').map(Number); tlPush(); c.fx[i].fps = fps; $('#tl-afx').dataset.sig = ''; tlChanged(); return; }
   { const pk = e.target.closest('[data-fpick]'); if (pk && c) { TL.pickKey = TL.pickKey ? null : { id: c.id, i: +pk.dataset.fpick }; tlCv.classList.toggle('picking', !!TL.pickKey); $('#tl-afx').dataset.sig = ''; tlPaintAfx(c);
       if (TL.pickKey) toast('Click the colour to remove (the green background) in the picture.', 'ok'); return; } } const d = e.target.closest('[data-fdel]'); if (!c || !d) return; tlPush(); c.fx.splice(+d.dataset.fdel, 1); tlChanged(); });
+async function tlSaveFramePng(blob, filename) {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.save_frame_png) {
+    const bytes = new Uint8Array(await blob.arrayBuffer()); let binary = ''; const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    const path = await api.save_frame_png(btoa(binary), filename); if (!path) throw new DOMException('Save cancelled', 'AbortError'); return path;
+  }
+  if (typeof window.showSaveFilePicker === 'function') {
+    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }] });
+    const writer = await handle.createWritable(); await writer.write(blob); await writer.close(); return handle.name;
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); return filename;
+}
+async function tlCaptureFramePng(c, frame) {
+  const m = tlMediaOf(c);
+  if (!m || m.kind !== 'video' || c.audioOnly || frame < c.start || frame >= c.start + c.dur) throw new Error('Put the playhead on a frame inside a video clip.');
+  const k = frame - c.start, p = tlFx(c, 'posterize');
+  const sample = p ? Math.floor(k * p.fps / FPS) : k;
+  const sampleLocal = p ? sample * FPS / p.fps : k;
+  const effectFrame = p ? Math.floor(sample * FPS / p.fps) : k;
+  const t = clamp(tlSrcTime(c, (c.start + sampleLocal) / FPS + 0.5 / FPS), 0, Math.max(0, m.dur - 0.5 / FPS));
+  const r = await fetch(`/api/clip/${encodeURIComponent(m.id)}/frame.png`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, bgr: c.p.bgr || null }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Kiru could not extract that frame.'); }
+  let blob = await r.blob(); if (blob.type !== 'image/png') throw new Error('The frame export did not return a PNG.');
+  blob = await tlSnapshotWithPreviewLook(c, effectFrame, blob);
+  return { blob, media: m, filename: `${((m.name || 'frame').replace(/\.[^.]+$/, '').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 60) || 'frame')}_frame_${frame}.png` };
+}
+async function tlSnapshotWithPreviewLook(c, frame, blob) {
+  const fx = (c.fx || []).some(e => e && e.on !== false && TL_FXSRC.includes(e.t));
+  const p = c.p || {}, grade = p.grade,
+    hasLook = fx || !!grade || !!p.hue || !!p.sat || !!p.bri;
+  // An untouched clip keeps the source PNG byte-for-byte; canvas decode/encode
+  // is only needed when Kiru has a preview look to reproduce.
+  if (!hasLook) return blob;
+  const image = await createImageBitmap(blob);
+  try {
+    let src = image;
+    if (fx) src = tlFxSource(c, frame, src, true);
+    const gr = grade, lut = gr && grLut(gr, false);
+    let colF = (p.hue ? `hue-rotate(${p.hue}deg) ` : '') + (p.sat ? `saturate(${100 + p.sat}%) ` : '') +
+      (p.bri ? `brightness(${100 + p.bri}%) ` : '') + (gr ? tlGradeFilter(c) + ' ' : '');
+    if (lut) { src = lutCanvas(src, lut, colF.trim(), true); colF = ''; }
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const ctx = canvas.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.filter = colF.trim() || 'none';
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height); ctx.filter = 'none';
+    const result = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!result) throw new Error('Kiru could not encode the processed frame as a PNG.');
+    return result;
+  } finally { image.close(); }
+}
+async function tlSaveClipSnapshot(c, frame, add = false, button = null) {
+  if (!c) { toast('Put the playhead on a video clip to save a frame as PNG.', 'bad'); return; }
+  if (TL.playing) tlPause();
+  const busy = button || $('#tl-snapshot'); if (busy) busy.disabled = true;
+  try {
+    const { blob, filename } = await tlCaptureFramePng(c, frame);
+    const saved = await tlSaveFramePng(blob, filename);
+    if (add) {
+      const before = new Set(TL.media), file = new File([blob], filename, { type: 'image/png' }); if (typeof saved === 'string' && /[\\/]/.test(saved)) file.localPath = saved; await tlImport([file]);
+      const image = TL.media.find(x => !before.has(x) && x.kind === 'photo' && x.status === 'ready');
+      if (!image) throw new Error(`Saved ${filename}, but Kiru could not import it for the timeline.`);
+      const duration = 5 * FPS, track = tlFreeTrack('V', frame, frame + duration);
+      if (!track) throw new Error(`Saved ${filename}, but there is no free video track at the playhead.`);
+      const placed = tlDropMedia(image.lid, track, frame); if (placed) toast(`Saved <b>${esc(filename)}</b> and added it as a separate image clip on ${track}.`, 'ok');
+    } else toast(`Saved transparent frame PNG: <b>${esc(String(saved).split(/[\\/]/).pop())}</b>.`, 'ok');
+  } catch (e) { if (e.name !== 'AbortError') toast('Frame export failed: ' + esc(e.message || String(e)), 'bad'); }
+  finally { if (busy) busy.disabled = false; }
+}
+async function tlExportFrame() {
+  const c = tlSelClip(), frame = tlFrame();
+  if (!c || !tlMediaOf(c) || tlMediaOf(c).kind !== 'video' || c.audioOnly || frame < c.start || frame >= c.start + c.dur) { toast('Select a video clip and put the playhead on a frame inside it.', 'bad'); return; }
+  return tlSaveClipSnapshot(c, frame, $('#tl-frame-add').checked, $('#tl-frame-go'));
+}
+function tlSnapshotTarget(frame) {
+  const valid = c => { const m = tlMediaOf(c); return !!(m && m.kind === 'video' && !c.audioOnly && frame >= c.start && frame < c.start + c.dur); };
+  const selected = tlSelClip(); if (selected && valid(selected)) return selected;
+  return TL.clips.filter(valid).sort((a, b) => (+String(b.track).slice(1) || 0) - (+String(a.track).slice(1) || 0)).at(0) || null;
+}
+$('#tl-frame-go').addEventListener('click', tlExportFrame);
+$('#tl-snapshot').addEventListener('click', () => tlSaveClipSnapshot(tlSnapshotTarget(tlFrame()), tlFrame()));
 /* the picture effects on the preview (same order + numbers as tl_fx_source) */
 const tlFxC = [0, 1, 2].map(() => document.createElement('canvas'));
 let tlNoise = null, tlLeak = {};
-function tlFxSource(c, k, src) {
+function tlFxSource(c, k, src, fullResolution = false) {
   if (!c.fx || !c.fx.length || !TL_FXSRC.some(t => tlFx(c, t))) return src;
   const sw0 = src.videoWidth || src.naturalWidth || src.width, sh0 = src.videoHeight || src.naturalHeight || src.height; if (!sw0 || !sh0) return src;
-  const m = c._m || tlMediaOf(c), w = Math.min(960, sw0), h = Math.max(2, Math.round(w * sh0 / sw0)), mw = m.w || sw0, mh = m.h || sh0, r = w / mw;
+  const m = c._m || tlMediaOf(c), w = Math.min(fullResolution ? sw0 : 960, sw0), h = Math.max(2, Math.round(w * sh0 / sw0)), mw = m.w || sw0, mh = m.h || sh0, r = w / mw;
   for (const cv of tlFxC) if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   let A = tlFxC[0], B = tlFxC[1]; const tmp = tlFxC[2], tx = tmp.getContext('2d');
   const fresh = cv => { const x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.clearRect(0, 0, w, h); return x; };

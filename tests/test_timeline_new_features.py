@@ -1,0 +1,377 @@
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import app
+import kiru
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FFMPEG = ROOT / "vendor" / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+FFPROBE = ROOT / "vendor" / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+
+
+def run(args):
+    return subprocess.run(args, check=True, capture_output=True)
+
+
+class PosterizeTimeTests(unittest.TestCase):
+    def test_parser_keeps_preset_and_custom_fps(self):
+        for fps in (8, 10, 12, 15, 20, 17):
+            parsed = app.tl_parse_fx([{"t": "posterize", "on": True, "fps": fps}])
+            self.assertEqual(parsed["posterize"]["fps"], fps)
+        self.assertEqual(app.tl_parse_fx([{"t": "posterize", "fps": 60}])["posterize"]["fps"], 30)
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_sampling_matches_preview_boundaries_for_all_rates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "indexed.mkv"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i",
+                 "nullsrc=size=32x32:rate=30:duration=2,geq=r='mod(N*71,256)':g='mod(N*113,256)':b='mod(N*173,256)'",
+                 "-c:v", "ffv1", str(src)])
+
+            def hashes(path):
+                raw = run([str(FFMPEG), "-v", "error", "-i", str(path), "-f", "framemd5", "-"]).stdout
+                return [line.rsplit(",", 1)[-1].strip() for line in raw.decode().splitlines()
+                        if line and not line.startswith("#")]
+
+            source_hashes = hashes(src)
+            self.assertEqual(len(source_hashes), 60)
+            self.assertEqual(len(set(source_hashes)), 60)
+            source_index = {digest: i for i, digest in enumerate(source_hashes)}
+            for fps in (1, 8, 10, 12, 15, 17, 20, 29, 30):
+                with self.subTest(fps=fps):
+                    out = Path(tmp) / f"posterized-{fps}.mkv"
+                    run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf",
+                         app.tl_posterize_filter(fps, 60), "-c:v", "ffv1", str(out)])
+                    observed = [source_index[digest] for digest in hashes(out)]
+                    # This is the exact frame boundary used by tlDrawClip in the preview.
+                    expected = [(k * fps // 30) * 30 // fps for k in range(60)]
+                    self.assertEqual(observed, expected)
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_posterize_is_applied_after_constant_and_variable_speed_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "indexed.mkv"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i",
+                 "nullsrc=size=32x32:rate=30:duration=4,geq=r='mod(N*71,256)':g='mod(N*113,256)':b='mod(N*173,256)'",
+                 "-c:v", "ffv1", str(src)])
+
+            def hashes(path):
+                raw = run([str(FFMPEG), "-v", "error", "-i", str(path), "-f", "framemd5", "-"]).stdout
+                return [line.rsplit(",", 1)[-1].strip() for line in raw.decode().splitlines()
+                        if line and not line.startswith("#")]
+
+            cases = ((0.75, None), (1.5, None),
+                     (1.0, app.tl_parse_curve({"on": True, "v": [0.5, 1.8, 0.7], "u": [0, 0.55, 1], "ease": False}, 60, "video")))
+            for idx, (speed, curve) in enumerate(cases):
+                with self.subTest(speed=speed, curve=bool(curve)):
+                    clip = {"media": {"kind": "video", "path": str(src), "name": src.name,
+                                      "w": 32, "h": 32, "v0": 0},
+                            "dur": 60, "speed": speed, "in": 0, "curve": curve}
+                    before = json.loads(json.dumps(clip))
+                    _, source_chain = app.tl_source(clip, [], [0])
+                    self.assertEqual(clip, before)
+                    source_filter = source_chain.replace("[0:v]", "", 1)
+                    base, out = Path(tmp) / f"base-{idx}.mkv", Path(tmp) / f"poster-{idx}.mkv"
+                    run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf", source_filter,
+                         "-c:v", "ffv1", str(base)])
+                    run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf",
+                         source_filter + "," + app.tl_posterize_filter(12, 60), "-c:v", "ffv1", str(out)])
+                    base_frames = hashes(base)
+                    rendered = hashes(out)
+                    self.assertEqual(len(rendered), 60)
+                    expected = [base_frames[(k * 12 // 30) * 30 // 12] for k in range(60)]
+                    self.assertEqual(rendered, expected)
+
+    @unittest.skipUnless(FFMPEG.is_file() and FFPROBE.is_file(), "bundled FFmpeg is unavailable")
+    def test_sampling_holds_frames_without_changing_duration_or_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "source.mkv", Path(tmp) / "posterized.mkv"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=30:duration=2",
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", "-map", "0:v", "-map", "1:a",
+                 "-c:v", "ffv1", "-c:a", "pcm_s16le", str(src)])
+            run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf", app.tl_posterize_filter(12, 60),
+                 "-c:v", "ffv1", "-c:a", "copy", str(out)])
+            probe = run([str(FFPROBE), "-v", "error", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames,duration", "-of", "json", str(out)])
+            streams = json.loads(probe.stdout)["streams"]
+            video = next(row for row in streams if row["codec_type"] == "video")
+            self.assertEqual(int(video["nb_read_frames"]), 60)
+            audio = run([str(FFMPEG), "-v", "error", "-i", str(out), "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le", "-"]).stdout
+            self.assertGreaterEqual(len(audio) / 2 / 48000, 1.99)
+            original_audio = run([str(FFMPEG), "-v", "error", "-i", str(src), "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le", "-"]).stdout
+            self.assertEqual(audio, original_audio)
+            raw = run([str(FFMPEG), "-v", "error", "-i", str(out), "-map", "0:v:0", "-f", "framemd5", "-"]).stdout
+            digests = [line.rsplit(",", 1)[-1].strip() for line in raw.decode().splitlines() if line and not line.startswith("#")]
+            self.assertEqual(len(digests), 60)
+            self.assertEqual(len(set(digests)), 24)
+            for fps in (8, 10, 15, 20, 17):
+                with self.subTest(fps=fps):
+                    preset = Path(tmp) / f"posterized-{fps}.mkv"
+                    run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf", app.tl_posterize_filter(fps, 60),
+                         "-c:v", "ffv1", "-c:a", "copy", str(preset)])
+                    raw = run([str(FFMPEG), "-v", "error", "-i", str(preset), "-map", "0:v:0", "-f", "framemd5", "-"]).stdout
+                    digests = [line.rsplit(",", 1)[-1].strip() for line in raw.decode().splitlines() if line and not line.startswith("#")]
+                    self.assertEqual(len(digests), 60)
+                    self.assertEqual(len(set(digests)), 2 * fps)
+                    preset_audio = run([str(FFMPEG), "-v", "error", "-i", str(preset), "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le", "-"]).stdout
+                    self.assertEqual(preset_audio, original_audio)
+
+
+class TransparentFrameExportTests(unittest.TestCase):
+    def test_native_save_dialog_distinguishes_cancel_from_save_errors(self):
+        import base64
+
+        png = b"\x89PNG\r\n\x1a\nvalid test payload"
+
+        class FakeWindow:
+            target = None
+
+            def create_file_dialog(self, *_args, **_kwargs):
+                return self.target
+
+        api = kiru.WindowApi.__new__(kiru.WindowApi)
+        api._win = FakeWindow()
+        with patch.dict("sys.modules", {"webview": SimpleNamespace(SAVE_DIALOG=1)}):
+            self.assertIsNone(api.save_frame_png("", "frame.png"))
+            api._win.target = ["unused.png"]
+            with self.assertRaises(ValueError):
+                api.save_frame_png("not-base64", "frame.png")
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "frame with spaces – Å.png"
+                api._win.target = [str(path)]
+                self.assertEqual(api.save_frame_png(base64.b64encode(png).decode(), "frame.png"), str(path))
+                self.assertEqual(path.read_bytes(), png)
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_png_is_full_resolution_and_matte_becomes_alpha(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, matte = Path(tmp) / "source.mkv", Path(tmp) / "matte.mkv"
+            alpha_image, alpha_video = Path(tmp) / "alpha.png", Path(tmp) / "alpha.mov"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=30:duration=1",
+                 "-c:v", "ffv1", str(source)])
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=64x48:rate=30:duration=1",
+                 "-vf", "format=gray,geq=lum='if(lt(X,W/3),0,if(lt(X,2*W/3),128,255))'", "-c:v", "ffv1", "-pix_fmt", "gray", str(matte)])
+            rgba = Image.new("RGBA", (64, 48), (240, 40, 20, 128))
+            for y in range(48):
+                for x in range(32):
+                    rgba.putpixel((x, y), (240, 40, 20, 0))
+            rgba.save(alpha_image)
+            run([str(FFMPEG), "-v", "error", "-y", "-loop", "1", "-framerate", "30", "-i", str(alpha_image), "-t", "1",
+                 "-c:v", "qtrle", "-pix_fmt", "argb", str(alpha_video)])
+            posterized_alpha = Path(tmp) / "posterized-alpha.mov"
+            run([str(FFMPEG), "-v", "error", "-y", "-i", str(alpha_video), "-vf", app.tl_posterize_filter(12, 30),
+                 "-c:v", "qtrle", "-pix_fmt", "argb", str(posterized_alpha)])
+            alpha_png = run([str(FFMPEG), "-v", "error", "-i", str(posterized_alpha), "-frames:v", "1",
+                             "-f", "image2pipe", "-c:v", "png", "-pix_fmt", "rgba", "-"]).stdout
+            with Image.open(io.BytesIO(alpha_png)) as im:
+                self.assertEqual(im.getchannel("A").getpixel((8, 24)), 0)
+                self.assertGreater(im.getchannel("A").getpixel((56, 24)), 120)
+                self.assertLess(im.getchannel("A").getpixel((56, 24)), 136)
+            app.CLIPS["frame-export-test"] = {"status": "ready", "kind": "video", "path": str(source), "name": source.name, "duration": 1, "v0": 0}
+            try:
+                client = app.app.test_client()
+                ordinary = client.post("/api/clip/frame-export-test/frame.png", json={"t": 0.3})
+                self.assertEqual(ordinary.status_code, 200)
+                with Image.open(io.BytesIO(ordinary.data)) as im:
+                    self.assertEqual(im.size, (64, 48))
+                    self.assertEqual(im.mode, "RGBA")
+                    self.assertEqual(im.getchannel("A").getextrema(), (255, 255))
+                bgr = {"on": True, "bg": "transparent", "expand": 0, "clean": 0, "thresh": 0, "feather": 0}
+                with patch.object(app, "matte_state", return_value={"status": "ready"}), patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                    removed = client.post("/api/clip/frame-export-test/frame.png", json={"t": 0.3, "bgr": bgr})
+                self.assertEqual(removed.status_code, 200, removed.get_data(as_text=True) if removed.status_code != 200 else "")
+                with Image.open(io.BytesIO(removed.data)) as im:
+                    alpha = im.getchannel("A")
+                    self.assertEqual(im.size, (64, 48))
+                    self.assertLess(alpha.getpixel((8, 24)), 10)
+                    self.assertGreater(alpha.getpixel((56, 24)), 245)
+                    self.assertGreater(alpha.getpixel((32, 24)), 120)
+                    self.assertLess(alpha.getpixel((32, 24)), 136)
+                app.CLIPS["alpha-frame-test"] = {"status": "ready", "kind": "video", "path": str(alpha_video), "name": alpha_video.name, "duration": 1, "v0": 0}
+                transparent = client.post("/api/clip/alpha-frame-test/frame.png", json={"t": 0.3})
+                self.assertEqual(transparent.status_code, 200)
+                with Image.open(io.BytesIO(transparent.data)) as im:
+                    alpha = im.getchannel("A")
+                    self.assertLess(alpha.getpixel((8, 24)), 10)
+                    self.assertGreater(alpha.getpixel((56, 24)), 120)
+                    self.assertLess(alpha.getpixel((56, 24)), 140)
+                with patch.object(app, "matte_state", return_value={"status": "ready"}), patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                    combined = client.post("/api/clip/alpha-frame-test/frame.png", json={"t": 0.3, "bgr": bgr})
+                self.assertEqual(combined.status_code, 200)
+                with Image.open(io.BytesIO(combined.data)) as im:
+                    alpha = im.getchannel("A")
+                    self.assertLess(alpha.getpixel((8, 24)), 10)
+                    self.assertGreater(alpha.getpixel((32, 24)), 55)
+                    self.assertLess(alpha.getpixel((32, 24)), 73)
+                    self.assertGreater(alpha.getpixel((56, 24)), 120)
+                    self.assertLess(alpha.getpixel((56, 24)), 140)
+            finally:
+                app.CLIPS.pop("frame-export-test", None)
+                app.CLIPS.pop("alpha-frame-test", None)
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_extracts_the_requested_frame_from_unicode_path(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "media with spaces – Å"
+            folder.mkdir()
+            source = folder / "résumé.mkv"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i",
+                 "nullsrc=size=32x32:rate=30:duration=1,geq=r='mod(N*71,256)':g='mod(N*113,256)':b='mod(N*173,256)'",
+                 "-c:v", "ffv1", str(source)])
+            app.CLIPS["unicode-frame-test"] = {"status": "ready", "kind": "video", "path": str(source),
+                                                  "name": source.name, "duration": 1, "v0": 0}
+            try:
+                client = app.app.test_client()
+                for t, frame in ((0.3, 9), (0.6, 18)):
+                    with self.subTest(t=t):
+                        response = client.post("/api/clip/unicode-frame-test/frame.png", json={"t": t})
+                        self.assertEqual(response.status_code, 200)
+                        with Image.open(io.BytesIO(response.data)) as im:
+                            self.assertEqual(im.size, (32, 32))
+                            self.assertEqual(im.mode, "RGBA")
+                            self.assertEqual(im.getpixel((0, 0)), ((frame * 71) % 256, (frame * 113) % 256,
+                                                                  (frame * 173) % 256, 255))
+            finally:
+                app.CLIPS.pop("unicode-frame-test", None)
+
+
+class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file() and FFPROBE.is_file(), "bundled FFmpeg is unavailable")
+    def test_00_real_rvm_pipeline_generates_lossless_cache_and_snapshot_alpha(self):
+        from PIL import Image
+        import numpy as np
+
+        model = Path(app.AI_DIR) / app.RVM_FILE
+        if not model.is_file():
+            self.skipTest("RVM model has not been downloaded")
+        ort = app._import_ort()
+        if "CUDAExecutionProvider" not in ort.get_available_providers():
+            self.skipTest("CUDA Execution Provider is unavailable")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "rvm test source.mp4"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i",
+                 "testsrc2=size=1920x1080:rate=10:duration=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(source)])
+            cid = "actual-rvm-snapshot-test"
+            app.CLIPS[cid] = {"status": "ready", "kind": "video", "path": str(source), "name": source.name,
+                              "duration": 1, "v0": 0, "width": 1920, "height": 1080, "matte": {}, "mref": {}}
+            try:
+                client = app.app.test_client()
+                settings = {"on": True, "bg": "transparent", "expand": 0, "clean": 0,
+                            "thresh": 0, "feather": 0}
+                # First request exercises uncached RVM inference and matte creation.
+                removed = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.15, "bgr": settings})
+                self.assertEqual(removed.status_code, 200, removed.data[:300])
+                matte = app.CLIPS[cid]["matte"]
+                self.assertEqual(matte["status"], "ready", matte.get("error"))
+                self.assertEqual(matte["provider"], "GPU (CUDA)")
+                self.assertTrue(matte["path"].endswith(".mkv"))
+                probe = run([str(FFPROBE), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "stream=codec_name,pix_fmt", "-of", "json", matte["path"]])
+                stream = json.loads(probe.stdout)["streams"][0]
+                self.assertEqual((stream["codec_name"], stream["pix_fmt"]), ("ffv1", "gray"))
+                with Image.open(io.BytesIO(removed.data)) as im:
+                    alpha = im.getchannel("A")
+                    self.assertEqual((im.size, im.mode), ((1920, 1080), "RGBA"))
+                    lo, hi = alpha.getextrema()
+                    self.assertLess(lo, 255)
+                    self.assertGreater(hi, lo)
+                    pixels = np.asarray(alpha)
+                    self.assertTrue(np.any((pixels > 0) & (pixels < 255)), "soft matte edge was lost")
+
+                # A second seek must reuse the ready matte but select the new source frame.
+                ordinary = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.65})
+                cached = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.65, "bgr": settings})
+                self.assertEqual(ordinary.status_code, 200)
+                self.assertEqual(cached.status_code, 200, cached.data[:300])
+                with Image.open(io.BytesIO(ordinary.data)) as plain, Image.open(io.BytesIO(cached.data)) as cut:
+                    self.assertEqual(plain.convert("RGB").tobytes(), cut.convert("RGB").tobytes())
+                    self.assertEqual(cut.size, (1920, 1080))
+                    self.assertLess(cut.getchannel("A").getextrema()[0], 255)
+            finally:
+                app.CLIPS.pop(cid, None)
+                for path in Path(app.UPLOAD_DIR).glob(f"{cid}_matte*"):
+                    path.unlink(missing_ok=True)
+
+    def test_cpu_fallback_still_runs_the_rvm_model(self):
+        model = Path(app.AI_DIR) / app.RVM_FILE
+        if not model.is_file():
+            self.skipTest("RVM model has not been downloaded")
+        import numpy as np
+
+        old_state, old_session = dict(app.AI_STATE), dict(app._rvm)
+        try:
+            app._rvm.clear()
+            app.AI_STATE.update(provider=None, fallback=False, reason="", probing=False)
+            with patch.dict(os.environ, {"VE_FORCE_CPU": "1"}):
+                session, provider = app.rvm_session()
+                self.assertEqual(provider, "CPU (slow)")
+                feeds = {}
+                for item in session.get_inputs():
+                    shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in item.shape]
+                    if item.name == "src" or len(shape) == 4 and shape[1] == 3:
+                        shape = [1, 3, 192, 192]
+                    feeds[item.name] = np.array([1.0], np.float32) if item.name == "downsample_ratio" else np.zeros(shape, np.float32)
+                output = session.run(None, feeds)
+                self.assertIsNotNone(output[0])
+        finally:
+            app._rvm.clear()
+            app._rvm.update(old_session)
+            app.AI_STATE.clear()
+            app.AI_STATE.update(old_state)
+
+
+class SnapshotPreviewLookTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable for the inline renderer check")
+    def test_snapshot_reuses_full_resolution_preview_color_and_effect_path(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        start = page.index("async function tlSnapshotWithPreviewLook")
+        end = page.index("\nasync function tlSaveClipSnapshot", start)
+        renderer = page[start:end]
+        harness = r"""
+const events = [];
+globalThis.TL_FXSRC = ['rgb'];
+globalThis.createImageBitmap = async () => ({width: 3840, height: 2160, close() { events.push('close'); }});
+globalThis.document = {createElement() {
+  return {width: 0, height: 0, getContext() { return {set imageSmoothingQuality(v) {}, set filter(v) { events.push('filter:' + v); }, drawImage(src, x, y, w, h) { events.push(`draw:${w}x${h}`); }}; },
+          toBlob(done) { done(new Blob(['encoded'], {type: 'image/png'})); }};
+}};
+globalThis.tlFxSource = (c, frame, src, full) => { events.push(`fx:${frame}:${full}`); return src; };
+globalThis.grLut = grade => grade && grade.lut ? {size: 2} : null;
+globalThis.tlGradeFilter = () => { events.push('grade'); return 'url(#grade)'; };
+globalThis.lutCanvas = (src, lut, filter, full) => { events.push(`lut:${full}:${filter}`); return src; };
+""" + renderer + r"""
+(async () => {
+  const raw = new Blob(['source'], {type: 'image/png'});
+  const unchanged = await tlSnapshotWithPreviewLook({fx: [], p: {}}, 0, raw);
+  if (unchanged !== raw) throw new Error('an unmodified clip was re-encoded');
+  const adjusted = await tlSnapshotWithPreviewLook({fx: [{t: 'rgb', on: true}], p: {hue: 12, sat: 25, bri: 8, grade: {}}}, 17, raw);
+  if (adjusted.type !== 'image/png') throw new Error('processed snapshot was not PNG');
+  if (!events.includes('fx:17:true') || !events.includes('draw:3840x2160')) throw new Error('effect path did not use full source dimensions');
+  if (!events.some(x => x.includes('hue-rotate(12deg)') && x.includes('saturate(125%)') && x.includes('brightness(108%)') && x.includes('url(#grade)'))) throw new Error('preview color filters or grade were skipped');
+  events.length = 0;
+  await tlSnapshotWithPreviewLook({fx: [], p: {grade: {lut: true}}}, 0, raw);
+  if (!events.some(x => x.startsWith('lut:true:'))) throw new Error('LUT was not applied at full resolution');
+  console.log('snapshot renderer checks passed');
+})().catch(e => { console.error(e); process.exitCode = 1; });
+"""
+        result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn("snapshot renderer checks passed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

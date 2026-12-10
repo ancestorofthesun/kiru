@@ -33,7 +33,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 OUT = os.path.join(ROOT, "dist", "installer")
 
@@ -59,13 +59,13 @@ def find_ffmpeg(required):
 
 
 def add_payload(folder):
-    """Next to the program: the AI models (when present), the built-in templates, licence. (FFmpeg is bundled by kiru.spec.)"""
-    models = os.path.join(ROOT, "ai_model")
+    """Next to the program: the AI models (when present), built-in templates, licence. (FFmpeg is bundled by kiru.spec.)"""
+    models = os.path.join(ROOT, "ai_models")
     if os.path.isdir(models):                           # (Qwen3-TTS installs itself on the user's PC and is never packed into the app; your cloned-voice clips stay yours)
-        skip = lambda d, names: [n for n in names if os.path.normpath(os.path.join(d, n)).replace("\\", "/").endswith(("voice/qwen", "voice/clones"))]
-        shutil.copytree(models, os.path.join(folder, "ai_model"), dirs_exist_ok=True, ignore=skip)
+        skip = lambda d, names: [n for n in names if n in ("gpu_check.log", "gpu_options.json", "gpu_force_cpu.txt") or n.startswith("gpu_tried_")]
+        shutil.copytree(models, os.path.join(folder, "ai_models"), dirs_exist_ok=True, ignore=skip)
     else:
-        print("[build] note: no ai_model/ folder - the installed app downloads the AI models on first use (run Kiru once from source to fetch them, then build again for a fully offline installer).")
+        print("[build] note: no ai_models/ folder - the installed app downloads the AI models on first use (run Kiru once from source to fetch them, then build again for a fully offline installer).")
     for name in ("templates", "locales"):               # built-in templates, the language files (Settings > Language)
         if os.path.isdir(os.path.join(ROOT, name)):
             shutil.copytree(os.path.join(ROOT, name), os.path.join(folder, name), dirs_exist_ok=True)

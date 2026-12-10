@@ -42,6 +42,8 @@ A Photopea-style editor: layers, blend modes, clipping masks, AI subject cut-out
 ### Manga Layout Studio
 *New in 1.2.0.* A layout and assembly tool for **manga (B5)**, **comics (A4)** and **webtoons**. Bring in panel art made anywhere, drop it into industry-standard page grids, slice panels at any angle, letter them with speech, thought, shout and narration bubbles, add a watermark, read it back in a page-turn or scroll preview, and export **PDF**, **CBZ**, **TIFF** or **WEBTOON Canvas slices**.
 
+*Updated in 1.2.1.* The Timeline adds Posterize Time and transparent PNG frame snapshots, including the existing background-removal matte.
+
 
 ### Voice
 Text to speech with captions, on your PC. Type a script, pick a voice, and the take lands on a Beat Sync cut or the Timeline playhead, with captions already timed to the words. **Kokoro** runs on any PC, **Qwen3-TTS** shows up when your graphics card can carry it, and **Fish Audio** and **Gemini** are there as free cloud options with your own key.
