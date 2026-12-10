@@ -7,24 +7,24 @@
       "name": "Windows 10 / 11",
       "filename": "Kiru-1.2.3-Windows-Setup.exe",
       "downloadUrl": "",
-      "sizeBytes": null,
-      "sha256": ""
+      "sizeBytes": 2186412501,
+      "sha256": "01058e88c24b25298b1cfacf95b70c1d6380b3e3e04dbdd5a1c56641397eb5de"
     },
     {
       "id": "macos",
       "name": "macOS 12+",
       "filename": "Kiru-1.2.3-macOS-arm64.dmg",
       "downloadUrl": "",
-      "sizeBytes": null,
-      "sha256": ""
+      "sizeBytes": 274861202,
+      "sha256": "edcfea14677b6de6d9855af1b82409cee15046d52e751c0b818a5807e8400e43"
     },
     {
       "id": "linux",
       "name": "Linux x86_64",
       "filename": "Kiru-1.2.3-linux-x86_64.tar.gz",
       "downloadUrl": "",
-      "sizeBytes": null,
-      "sha256": ""
+      "sizeBytes": 611848239,
+      "sha256": "aba4cd85afffdc520e42e41699d8846e1264a9aade89eac7072f6c08b095b6d3"
     }
   ]
 }
