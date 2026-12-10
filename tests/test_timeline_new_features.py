@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -178,7 +179,9 @@ class TransparentFrameExportTests(unittest.TestCase):
                 self.assertEqual(im.getchannel("A").getpixel((8, 24)), 0)
                 self.assertGreater(im.getchannel("A").getpixel((56, 24)), 120)
                 self.assertLess(im.getchannel("A").getpixel((56, 24)), 136)
-            app.CLIPS["frame-export-test"] = {"status": "ready", "kind": "video", "path": str(source), "name": source.name, "duration": 1, "v0": 0}
+            # Normal video uploads intentionally omit `kind` in CLIPS; clip_json
+            # publishes them as video via its default.
+            app.CLIPS["frame-export-test"] = {"status": "ready", "path": str(source), "name": source.name, "duration": 1, "v0": 0}
             try:
                 client = app.app.test_client()
                 ordinary = client.post("/api/clip/frame-export-test/frame.png", json={"t": 0.3})
@@ -283,6 +286,16 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
                              "stream=codec_name,pix_fmt", "-of", "json", matte["path"]])
                 stream = json.loads(probe.stdout)["streams"][0]
                 self.assertEqual((stream["codec_name"], stream["pix_fmt"]), ("ffv1", "gray"))
+                self.assertTrue(os.path.isfile(matte.get("preview_path", "")))
+                preview = run([str(FFPROBE), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                               "format=format_name:stream=codec_name,pix_fmt", "-of", "json", matte["preview_path"]])
+                preview_info = json.loads(preview.stdout)
+                self.assertEqual(preview_info["streams"][0]["codec_name"], "h264")
+                self.assertIn("mp4", preview_info["format"]["format_name"])
+                media_response = client.get(f"/media/matte/{cid}/e0c0")
+                self.assertEqual(media_response.status_code, 200)
+                self.assertEqual(media_response.mimetype, "video/mp4")
+                media_response.close()
                 with Image.open(io.BytesIO(removed.data)) as im:
                     alpha = im.getchannel("A")
                     self.assertEqual((im.size, im.mode), ((1920, 1080), "RGBA"))
@@ -306,6 +319,113 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
                 for path in Path(app.UPLOAD_DIR).glob(f"{cid}_matte*"):
                     path.unlink(missing_ok=True)
 
+
+class FreezeFrameBackgroundRemovalTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_freeze_endpoint_bakes_matte_into_rgba_png(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, matte = Path(tmp) / "freeze source.mkv", Path(tmp) / "freeze matte.mkv"
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=30:duration=1",
+                 "-c:v", "ffv1", str(source)])
+            run([str(FFMPEG), "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=64x48:rate=30:duration=1",
+                 "-vf", "format=gray,geq=lum='if(lt(X,W/3),0,if(lt(X,2*W/3),128,255))'", "-c:v", "ffv1", "-pix_fmt", "gray", str(matte)])
+            cid = "freeze-background-test"
+            freeze_id = None
+            app.CLIPS[cid] = {"status": "ready", "path": str(source), "name": source.name, "duration": 1,
+                              "v0": 0, "width": 64, "height": 48, "audio": True}
+            bgr = {"on": True, "bg": "transparent", "expand": 0, "clean": 0, "thresh": 0, "feather": 0}
+            try:
+                with patch.object(app, "matte_state", return_value={"status": "ready"}), \
+                     patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                    response = app.app.test_client().post(f"/api/clip/{cid}/freeze", json={"t": 0.3, "bgr": bgr})
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+                record = response.get_json()
+                freeze_id = record["id"]
+                self.assertEqual(record["kind"], "photo")
+                deadline = time.monotonic() + 15
+                while app.CLIPS[freeze_id]["status"] == "processing" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertEqual(app.CLIPS[freeze_id]["status"], "ready", app.CLIPS[freeze_id].get("error"))
+                with Image.open(app.CLIPS[freeze_id]["image"]) as im:
+                    self.assertEqual((im.size, im.mode), ((64, 48), "RGBA"))
+                    alpha = im.getchannel("A")
+                    self.assertLess(alpha.getpixel((8, 24)), 10)
+                    self.assertGreater(alpha.getpixel((56, 24)), 245)
+                    self.assertGreater(alpha.getpixel((32, 24)), 120)
+                    self.assertLess(alpha.getpixel((32, 24)), 136)
+            finally:
+                app.CLIPS.pop(cid, None)
+                created = app.CLIPS.pop(freeze_id, {}) if freeze_id else {}
+                for key in ("path", "image", "thumb"):
+                    if created.get(key) and str(created[key]).startswith(app.UPLOAD_DIR):
+                        app._rm(created[key])
+                if freeze_id:
+                    app._rm(os.path.join(app.UPLOAD_DIR, freeze_id + "_clip.mp4"))
+
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_freeze_still_uses_existing_image_mask_path_without_video_rvm_startup(self):
+        from PIL import Image
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "freeze image.png"
+            Image.new("RGB", (64, 48), (60, 120, 180)).save(source)
+            cid = "freeze-still-matte-test"
+            record = {"status": "ready", "kind": "photo", "path": str(source), "image": str(source),
+                      "name": source.name, "duration": 0.1, "width": 64, "height": 48,
+                      "matte": {}, "mref": {}}
+            app.CLIPS[cid] = record
+            preview = str(Path(tmp) / "preview.mp4")
+            try:
+                with patch.object(app, "_video_info", return_value=(64, 48, 30.0, 0.0, "30")), \
+                     patch.object(app, "_still_mask", return_value=np.full((48, 64), 180, np.uint8)) as still_mask, \
+                     patch.object(app, "matte_browser_copy", return_value=preview), \
+                     patch.object(app, "rvm_session", side_effect=AssertionError("video RVM must not initialize for a still")):
+                    app.make_matte(cid)
+                self.assertEqual(record["matte"]["status"], "ready", record["matte"].get("error"))
+                self.assertEqual(record["matte"]["pct"], 100)
+                self.assertEqual(record["matte"]["preview_path"], preview)
+                still_mask.assert_called_once()
+            finally:
+                app.CLIPS.pop(cid, None)
+                for path in Path(app.UPLOAD_DIR).glob(f"{cid}_matte*"):
+                    path.unlink(missing_ok=True)
+
+
+class TimelineBackgroundPreviewTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable for the inline renderer check")
+    def test_preview_reloads_missing_matte_url_and_repaints_on_seek(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        start = page.index("const MEL = new Map();")
+        end = page.index("function syncMatte", start)
+        renderer = page[start:end]
+        harness = r"""
+const events = {};
+globalThis.TL = {dirtyTL: false};
+globalThis.document = {createElement() { return {addEventListener(name, fn) { events[name] = fn; }, set src(v) { this._src = v; }}; }};
+""" + renderer + r"""
+const video = matteEl('/media/matte/clip/e0c0');
+if (video._src !== '/media/matte/clip/e0c0') throw new Error('matte URL was not assigned');
+for (const name of ['loadeddata', 'seeked', 'error']) { TL.dirtyTL = false; events[name](); if (!TL.dirtyTL) throw new Error(`${name} did not repaint the timeline preview`); }
+console.log('matte preview repaint checks passed');
+"""
+        result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn("matte preview repaint checks passed", result.stdout)
+        self.assertIn("if (mk && !MATTE[mk]) bgrEnsure(m0, c.p.bgr)", page)
+
+
+class FreezeFrameProjectPersistenceTests(unittest.TestCase):
+    def test_freeze_matte_settings_are_serialized_and_reused_on_remake(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        self.assertIn("fz: { src: m.lid, t, bgr }", page)
+        self.assertIn("bgr: x.fz.bgr || null", page)
+        self.assertIn("fz: m.fz || undefined", page)
+
+
+class CPUFallbackTests(unittest.TestCase):
     def test_cpu_fallback_still_runs_the_rvm_model(self):
         model = Path(app.AI_DIR) / app.RVM_FILE
         if not model.is_file():
@@ -371,6 +491,13 @@ globalThis.lutCanvas = (src, lut, filter, full) => { events.push(`lut:${full}:${
         result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         self.assertIn("snapshot renderer checks passed", result.stdout)
+
+    def test_preview_button_and_context_menu_use_the_shared_snapshot_action(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        self.assertIn('id="tl-snapshot"', page)
+        self.assertIn("$('#tl-snapshot').addEventListener('click', () => tlSaveClipSnapshot(tlSnapshotTarget(tlFrame()), tlFrame()))", page)
+        self.assertIn("{ label: 'Save Frame as PNG'", page)
+        self.assertIn("run: () => tlSaveClipSnapshot(c, tlFrame())", page)
 
 
 if __name__ == "__main__":
