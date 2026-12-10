@@ -1,0 +1,30 @@
+{
+  "version": "1.2.3",
+  "releaseNotesUrl": "https://github.com/ancestorofthesun/kiru/blob/main/CHANGELOG.md#123",
+  "platforms": [
+    {
+      "id": "windows",
+      "name": "Windows 10 / 11",
+      "filename": "Kiru-1.2.3-Windows-Setup.exe",
+      "downloadUrl": "",
+      "sizeBytes": null,
+      "sha256": ""
+    },
+    {
+      "id": "macos",
+      "name": "macOS 12+",
+      "filename": "Kiru-1.2.3-macOS-arm64.dmg",
+      "downloadUrl": "",
+      "sizeBytes": null,
+      "sha256": ""
+    },
+    {
+      "id": "linux",
+      "name": "Linux x86_64",
+      "filename": "Kiru-1.2.3-linux-x86_64.tar.gz",
+      "downloadUrl": "",
+      "sizeBytes": null,
+      "sha256": ""
+    }
+  ]
+}

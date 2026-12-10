@@ -1,6 +1,6 @@
 # Builds one installer per system and attaches them to the release:
 #   Windows  KiruSetup.exe          macOS  Kiru-<version>-macOS-<arch>.dmg          Linux  .tar.gz + .AppImage
-# Runs when you push a tag like v1.0.0, or by hand from the Actions tab. Nothing opens a window: the runners are headless.
+# Builds on manual dispatch. A tag publishes a release only after every platform job succeeds.
 #
 # Python is pinned to 3.12 on all three: Kiru's AI packages (onnxruntime, rapidocr, numba...) have no builds for newer Pythons yet.
 name: Build installers
@@ -31,15 +31,14 @@ jobs:
         env:
           KIRU_PYTHON: ${{ steps.py.outputs.python-path }}
         run: build_windows.bat --ci
+      - name: Regression tests
+        shell: cmd
+        run: .venv-build\Scripts\python.exe -m unittest discover -s tests -v
       - uses: actions/upload-artifact@v4
         with:
           name: Kiru-Windows
           path: dist/installer/*
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/installer/*
+          if-no-files-found: error
 
   macos:
     runs-on: macos-latest
@@ -55,11 +54,7 @@ jobs:
         with:
           name: Kiru-macOS
           path: dist/installer/*
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/installer/*
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-22.04
@@ -82,8 +77,26 @@ jobs:
         with:
           name: Kiru-Linux
           path: dist/installer/*
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+          if-no-files-found: error
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Kiru-*
+          path: dist/installer
+          merge-multiple: true
+      - name: Verify complete platform set
+        shell: bash
+        run: |
+          test -f dist/installer/KiruSetup.exe
+          compgen -G 'dist/installer/Kiru-*-macOS-*.dmg' >/dev/null
+          compgen -G 'dist/installer/Kiru-*-linux-*.tar.gz' >/dev/null
+          compgen -G 'dist/installer/Kiru-*.AppImage' >/dev/null
+          sha256sum dist/installer/* > dist/installer/SHA256SUMS
+      - uses: softprops/action-gh-release@v2
         with:
           files: dist/installer/*

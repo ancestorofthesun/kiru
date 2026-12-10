@@ -5734,7 +5734,7 @@ def api_i18n(code):
 @app.route("/api/status")
 def api_status():
     return jsonify({
-        "app": "kiru", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
+        "app": "kiru", "version": "1.2.3", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
         "ffmpeg": tool_version("ffmpeg"),
         "ffprobe": tool_version("ffprobe"),
         "librosa": importlib.util.find_spec("librosa") is not None,
@@ -6675,13 +6675,21 @@ def gpu_check_main():
     """`python app.py --gpu-check [--verbose]`: test the GPU for real in a child process (a broken CUDA / cuDNN can
     hard-crash the process that loads it). Exit 0 = the GPU works. --verbose prints the whole step-by-step report;
     the report is always saved to ai_models\\gpu_check.log."""
+    def emit(message):
+        # A windowed PyInstaller process can have an invalid stdout handle.
+        # The model check and its log are authoritative; console reporting must
+        # not turn a successful CUDA test into an unhandled startup exception.
+        try:
+            print(message, flush=True)
+        except (OSError, ValueError):
+            pass
+
     if "--stages" in sys.argv:
         try:
             return _gpu_stages()
         except Exception:
             import traceback
-            traceback.print_exc()
-            sys.stdout.flush()
+            emit(traceback.format_exc())
             return 2
     verbose = "--verbose" in sys.argv
 
@@ -6745,9 +6753,9 @@ def gpu_check_main():
     except Exception:
         pass
     if verbose:
-        print(report, flush=True)
-        print(("\n  [ok] The GPU works." if ok else f"\n  [!] {res['error']}\n  (saved to {os.path.join(AI_DIR, 'gpu_check.log')})"), flush=True)
-    print("GPUCHECK " + json.dumps(res), flush=True)
+        emit(report)
+        emit("\n  [ok] The GPU works." if ok else f"\n  [!] {res['error']}\n  (saved to {os.path.join(AI_DIR, 'gpu_check.log')})")
+    emit("GPUCHECK " + json.dumps(res))
     return 0 if ok else 2
 
 
@@ -8834,9 +8842,14 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     if p.get("bgr"):                                   # AI background removal: the matte becomes the alpha
         mc = dict(c, media=dict(m, **bgr_matte_clip(m["cid"], p["bgr"], m.get("name") or "a clip")))
         _, mch = tl_source(mc, inputs, n_in)
-        chains.append(ch + f"[tla{li}]")
+        # A removal matte is another alpha factor. Keep any alpha already in
+        # the source (for example ProRes 4444) and multiply the two together.
+        chains.append(ch + f"[tla{li}rgba]")
+        chains.append(f"[tla{li}rgba]split=2[tla{li}src][tla{li}asrc]")
+        chains.append(f"[tla{li}asrc]alphaextract[tla{li}sourcealpha]")
         chains.append(mch + f",scale={mw}:{mh}:flags=bicubic,{bgr_matte_filters(p['bgr'])}[tlm{li}]")
-        ch = f"[tla{li}][tlm{li}]alphamerge,format=rgba"
+        chains.append(f"[tla{li}sourcealpha][tlm{li}]blend=all_mode=multiply[tla{li}alpha]")
+        ch = f"[tla{li}src][tla{li}alpha]alphamerge,format=rgba"
         bg = bgr_background(p["bgr"], mw, mh, N, inputs, n_in, chains, f"tlg{li}")
         if bg:
             chains.append(ch + f"[tlf{li}]")
@@ -20359,7 +20372,7 @@ function drawLayout(i, r, g) {
   if (!r.tri) { const cl = claims.get(String(i)); if (!(cl && vok(cl.p.v))) return;
     const rec = recOf(S.sections[i]), url = rec && rec.bgr && rec.bgr.on && bgrUrl(r.e, rec.bgr);
     if (url) {                                 // AI background removal (the cached matte, same frame)
-      const mv = matteEl(url); syncMatte(mv, cl.p.v.currentTime, S.playing);
+      const mv = matteEl(url); syncMatte(mv, cl.p.v.currentTime, S.playing, cl.p.v.playbackRate);
       if (mv.readyState >= 2) {
         const out = bgrCompose(W, H, (cx, el) => drawFitCtx(cx, el, r.c.fill, 0, 0, W, H, tfOff(rec.tf)), cl.p.v, mv, rec.bgr, W / OW, cx => bsBgDraw(cx, rec.bgr, W, H));
         sctx.drawImage(out, -W / 2, -H / 2, W, H); return;
@@ -20908,7 +20921,7 @@ function drawOverlays(s, g) {
     const b = ovBox(v, e), fa = v.fade ? clamp((g - s.f0 + 1) / v.fade, 0, 1) : 1;
     let img = src;
     if (v.bgr && v.bgr.on) { const url = bgrUrl(e, v.bgr);          // AI background removal on the overlay: its matte becomes its alpha
-      if (url) { const mv = matteEl(url, 'ov' + j), sw = src.videoWidth || src.naturalWidth || 2, sh = src.videoHeight || src.naturalHeight || 2; syncMatte(mv, src.currentTime || 0, S.playing && e.kind !== 'photo');
+      if (url) { const mv = matteEl(url, 'ov' + j), sw = src.videoWidth || src.naturalWidth || 2, sh = src.videoHeight || src.naturalHeight || 2; syncMatte(mv, src.currentTime || 0, S.playing && e.kind !== 'photo', src.playbackRate);
         if (mv.readyState >= 2) { const w = Math.min(640, sw), h = Math.max(2, Math.round(w * sh / sw)); img = bgrCompose(w, h, (cx, el) => cx.drawImage(el, 0, 0, w, h), src, mv, v.bgr, w / (e.w || sw), null); } } }
     if (v.fx && v.fx.length) img = tlFxSource({ id: 'ov', fx: v.fx, _m: e }, Math.round(g - s.clipF0 + (v._t0 || 0)), img);     // the layer's own effects
     const M = moOn(v.mo) ? moSer(v._key ? (OVMOH[v._key + '@' + s.key] = OVMOH[v._key + '@' + s.key] || {}) : v, v.mo, Math.max(1, Math.round(s.L)), { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }) : null;
@@ -24047,7 +24060,7 @@ function tlDrawClip(x, c, k, src, s) {
     const mk = m0 && m0.id && m0.id + ':' + bgrKey(c.p.bgr);
     if (mk && !MATTE[mk]) bgrEnsure(m0, c.p.bgr);       // a saved project may not have this runtime's matte URL cached yet
     const url = bgrUrl(m0, c.p.bgr);
-    if (url) { const mv = matteEl(url); syncMatte(mv, src.currentTime, TL.playing);
+    if (url) { const mv = matteEl(url); syncMatte(mv, src.currentTime, TL.playing, src.playbackRate);
       if (mv.readyState >= 2) { const w = Math.min(960, src.videoWidth), h = Math.max(2, Math.round(w * src.videoHeight / src.videoWidth));
         if (!mv.seeking && Math.abs(mv.currentTime - src.currentTime) <= 0.1)
           src = bgrCompose(w, h, (cx, el) => cx.drawImage(el, 0, 0, w, h), src, mv, c.p.bgr, w / (m0.w || w), cx => tlBgDraw(cx, c.p.bgr, w, h)); } }
@@ -25276,9 +25289,19 @@ function matteEl(url, who) {          // who: a second player of the same matte 
     v.addEventListener('loadeddata', repaint); v.addEventListener('seeked', repaint); v.addEventListener('error', repaint); v.src = url; MEL.set(key, v); }
   return v;
 }
-function syncMatte(mv, t, playing) {
-  if (playing) { if (mv.paused) { mv.currentTime = t; mv.play().catch(() => {}); } else if (Math.abs(mv.currentTime - t) > 0.12) mv.currentTime = t; }
-  else { if (!mv.paused) mv.pause(); if (!mv.seeking && Math.abs(mv.currentTime - t) > 0.01) mv.currentTime = t; }
+function syncMatte(mv, t, playing, sourceRate = 1) {
+  if (playing) {
+    // The matte is the same source-time stream as the clip. Advancing it at
+    // 1x while the clip follows a speed graph makes its mask trail or race.
+    const rate = clamp(+sourceRate || 1, 0.07, 15);
+    if (Math.abs(mv.playbackRate - rate) > 0.005) mv.playbackRate = rate;
+    if (mv.paused) { mv.currentTime = t; mv.play().catch(() => {}); }
+    else if (Math.abs(mv.currentTime - t) > 0.12) mv.currentTime = t;
+  } else {
+    if (!mv.paused) mv.pause();
+    if (Math.abs(mv.playbackRate - 1) > 0.005) mv.playbackRate = 1;
+    if (!mv.seeking && Math.abs(mv.currentTime - t) > 0.01) mv.currentTime = t;
+  }
 }
 const BGRC = { f: document.createElement('canvas'), m: document.createElement('canvas'), m2: document.createElement('canvas'), o: document.createElement('canvas') };
 function bgrCompose(w, h, draw, src, mv, b, k, bgDraw) {

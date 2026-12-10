@@ -44,6 +44,8 @@ A Photopea-style editor: layers, blend modes, clipping masks, AI subject cut-out
 
 *Updated in 1.2.1.* The Timeline adds Posterize Time and transparent PNG frame snapshots, including the existing background-removal matte.
 
+*Updated in 1.2.3.* Timeline background-removal preview follows clip retiming, source alpha is preserved when a removal matte is applied, and snapshot / Freeze Frame exports share the source-resolution matte extraction path.
+
 
 ### Voice
 Text to speech with captions, on your PC. Type a script, pick a voice, and the take lands on a Beat Sync cut or the Timeline playhead, with captions already timed to the words. **Kokoro** runs on any PC, **Qwen3-TTS** shows up when your graphics card can carry it, and **Fish Audio** and **Gemini** are there as free cloud options with your own key.
@@ -107,8 +109,8 @@ One script per system. Each installs what it needs, builds the app **without a c
 | System | Run | You get |
 |---|---|---|
 | **Windows** | `build_windows.bat` | `dist\Kiru\Kiru.exe` and the installer **`dist\installer\KiruSetup.exe`** |
-| **macOS** | `./build_mac.sh` | `dist/Kiru.app` and **`dist/installer/Kiru-1.0.0-macOS-<arch>.dmg`** |
-| **Linux** | `./build_linux.sh` | **`dist/installer/Kiru-1.0.0-linux-<arch>.tar.gz`** (with `install.sh`) and, when `appimagetool` is installed, a double-clickable **`.AppImage`** |
+| **macOS** | `./build_mac.sh` | `dist/Kiru.app` and **`dist/installer/Kiru-1.2.3-macOS-<arch>.dmg`** |
+| **Linux** | `./build_linux.sh` | **`dist/installer/Kiru-1.2.3-linux-<arch>.tar.gz`** (with `install.sh`) and, when `appimagetool` is installed, a double-clickable **`.AppImage`** |
 
 **Windows.** Install Python **3.10, 3.11 or 3.12** (not 3.13 or newer yet: the AI packages have no builds for them) and double-click `build_windows.bat`. That is all: it makes its own build environment, installs the packages, puts FFmpeg into `vendor\ffmpeg\` (it copies yours or downloads it), installs [Inno Setup](https://jrsoftware.org/isinfo.php) with `winget` if it is not there, and builds. If something it needs cannot be fetched, it says exactly what is missing and waits; it never fails silently.
 
@@ -124,7 +126,7 @@ What the scripts do under the hood is `python scripts/build_installer.py`, which
 - On Windows the build **stops with a clear message** when FFmpeg is not there to bundle. If an `ai_model/` folder exists (Kiru fills it the first time you use an AI feature), the models are bundled too and the installed app needs no internet at all.
 - Windows: `scripts/installer.iss` (Inno Setup, per-user, dark). macOS: `hdiutil`. Linux: `scripts/install_linux.sh` plus an AppDir for the AppImage.
 
-PyInstaller cannot build for another system, so **`.github/workflows/build.yml` builds all three for you**: push a tag such as `v1.0.0` and `KiruSetup.exe`, the `.dmg`, the `.tar.gz` and the `.AppImage` are attached to the release. Nothing needs a screen.
+PyInstaller cannot build for another system, so **`.github/workflows/build.yml` builds all three for you**. A tagged release is published only after the Windows, macOS and Linux build jobs all pass; manual runs upload test artifacts without publishing a release.
 
 ## Tech stack
 
