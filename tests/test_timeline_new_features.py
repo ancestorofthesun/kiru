@@ -15,6 +15,12 @@ import app
 import kiru
 
 
+def setUpModule():
+    # Match the normal application startup path. The unit tests call the Flask
+    # endpoints directly, so they must initialize Kiru's temp/output folders.
+    app.make_temp()
+
+
 ROOT = Path(__file__).resolve().parents[1]
 FFMPEG = ROOT / "vendor" / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
 FFPROBE = ROOT / "vendor" / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
