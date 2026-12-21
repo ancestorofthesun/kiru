@@ -7188,6 +7188,35 @@ def api_settings():
     return jsonify(ok=True)
 
 
+def default_language():
+    """The language Kiru starts in until you pick one in Settings: the one chosen in the installer (language.txt next to
+    Kiru), otherwise the language of the computer if Kiru has it, otherwise English."""
+    for d in (BASE_DIR, os.path.dirname(os.path.abspath(sys.executable))):
+        for fn in ("language.ini", "language.txt"):          # the installer writes language.ini ([Kiru] language=sv)
+            try:
+                with open(os.path.join(d, fn), encoding="utf-8-sig", errors="replace") as fh:
+                    txt = fh.read()
+            except OSError:
+                continue
+            m = re.search(r"(?im)^\s*language\s*=\s*([a-z]{2,3})\b", txt) or re.fullmatch(r"\s*([A-Za-z]{2,3})\s*", txt)
+            code = m.group(1).lower() if m else ""
+            if code == "en" or (code and locale_read(code)):
+                return code
+    sysl = ""
+    try:
+        if os.name == "nt":
+            import ctypes, locale as _loc
+            sysl = _loc.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        else:
+            sysl = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+            if not sysl and sys.platform == "darwin":
+                sysl = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=3).stdout.replace("(", "").replace('"', "").strip().split(",")[0].strip()
+    except Exception:
+        sysl = ""
+    code = sysl.replace("-", "_").split("_")[0].split(".")[0].lower()
+    return code if code and code != "en" and locale_read(code) else "en"
+
+
 @app.get("/api/i18n")
 def api_i18n_list():
     """The languages Kiru can show: English (built in) plus every locales/<code>.json."""
@@ -7200,7 +7229,7 @@ def api_i18n_list():
                 if j:
                     seen.add(code)
                     out.append({"code": code, "name": str(j.get("name") or code), "count": len(j["strings"])})
-    return jsonify(languages=out)
+    return jsonify(languages=out, default=default_language())
 
 
 @app.get("/api/i18n/<code>")
@@ -9009,7 +9038,8 @@ def make_matte(cid):
                     st["status"] = "cancelled"
                     return
                 preview = matte_browser_copy(cid, out)
-                st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
+                st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done",
+                          provider=ai_label() or st.get("provider"))          # (which processor made it: shown in the panel, like the video model's)
                 return
             # Stills and GIFs use Kiru's existing image/GIF mask pipeline above;
             # loading the recurrent video model first only delayed those jobs and
@@ -15109,6 +15139,7 @@ PAGE = r"""<!doctype html>
   :root.lite #tlapp .tl-mon.tl-panel,:root.lite #tlapp .tl-tlwrap.tl-panel{background:#0c0c16}
   #tlapp .tl-ph{display:flex;align-items:center;gap:10px;padding:13px 16px 11px;border-bottom:1px solid var(--line);min-height:52px;flex:none}
   #tlapp .tl-ph b{font-size:16px;font-weight:600;letter-spacing:-.02em} #tlapp .tl-sub{font-size:12.5px;color:var(--dim2)}
+  #tlapp .tl-ph{flex-wrap:wrap;row-gap:6px} #tlapp .tl-ph>b,#tlapp .tl-ph>.btn,#tlapp .tl-sub{white-space:nowrap}      /* longer words (other languages): the buttons go to a second row instead of being cut off */
   #tlapp .tl-split{grid-area:split;height:8px;margin:-4px 30%;border-radius:8px;cursor:ns-resize;position:relative;z-index:3;transition:background .15s}
   #tlapp .tl-split:hover,#tlapp .tl-split.drag{background:var(--accent)}
   #tlapp .tl-stagewrap{background:none;padding:10px} #tlapp .tl-stagewrap canvas{border-radius:12px;box-shadow:0 30px 70px -28px #000,0 0 0 1px rgba(255,255,255,.07)}
@@ -32132,7 +32163,7 @@ if (!KNEST) {
   try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!KTAB && /^kiru\.(autosave|timeline)\.(t[0-9a-z]+|nest)$/.test(k)) localStorage.removeItem(k); } } catch (e) {}      // (browser-side saves of tabs that are long closed)
 }
 const SET_KEY = 'kiru.settings', SET_MIRROR = ['kiru.settings', 'kiru.theme', 'kiru.accent', 'kiru.device', 'videoedit.perf', 'kiru.assist', 'kiru.fxPresets', 'videoedit.tlpres', 'kiru.tlPresets', 'kiru.tour', 'kiru.fe', 'kiru.styles', 'kiru.edits'];
-const SET = Object.assign({ lang: 'en', out: '', mic: '', vol: 100, mute: false, recent: [], undo: 80, fps: 30, keyLayout: 'kiru', keys: {}, customTrans: [], macros: [], scrubLow: false, layout: '' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) { return {}; } })());
+const SET = Object.assign({ lang: '', out: '', mic: '', vol: 100, mute: false, recent: [], undo: 80, fps: 30, keyLayout: 'kiru', keys: {}, customTrans: [], macros: [], scrubLow: false, layout: '' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) { return {}; } })());
 let setTm = 0, setSent = '';
 function setSave() {
   try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (e) {}
@@ -32283,7 +32314,9 @@ const TIP_K = { 'pos.0': 'Position across the frame (px)', 'pos.1': 'Position do
   'st.sd': 'Shadow distance', 'st.sa': 'Shadow direction', 'st.sb': 'Shadow softness', blur: 'Blur', hue: 'Shift every colour round the colour wheel', sat: 'Colour strength (-100 = black and white)', bri: 'Brightness', volume: 'Volume' };
 const TIP_RS = { motion: 'position, size and rotation', opacity: 'opacity', color: 'colour', crop: 'the crop', style: 'the Clip Style', fx: 'blur, hue, saturation and brightness' };
 function tipFor(el) {
-  const d = el.dataset || {}, tx = (el.textContent || '').replace(/\s+/g, ' ').trim(), tag = el.tagName, ty = el.type;
+  const d = el.dataset || {}, tag = el.tagName, ty = el.type, parts = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) { const p = w.currentNode.nodeValue.replace(/\s+/g, ' ').trim(); if (p) parts.push(p); }
+  const tx = parts.join(' · ');                  // "Every beat" + "1 cut per beat" -> "Every beat · 1 cut per beat" (each part can then be translated)
   if (el.id && TIP_ID[el.id]) return TIP_ID[el.id];
   if (tag === 'BUTTON' && d.t && TIP_TR[d.t] && el.closest('#tdef, .tseg, #p-trans')) return tx.replace(/^[^A-Za-z0-9]+/, '') + ': ' + TIP_TR[d.t];
   if (d.k && TIP_K[d.k]) return TIP_K[d.k] + (ty === 'range' ? '. Drag to change it; the number next to it can be typed.' : '');
@@ -32297,7 +32330,7 @@ function tipFor(el) {
   if (d.fon != null || d.fxon != null) return 'Switch this effect on or off';
   if (d.fk) return 'Drag to change this effect';
   if (d.r && tag === 'BUTTON') return 'How often: ' + tx;
-  if (d.v && tag === 'BUTTON' && /x/.test(tx)) return 'Set the speed to ' + tx;
+  if (d.v && tag === 'BUTTON' && /^[\d.]+x\b/.test(tx)) return 'Set the speed to ' + tx;
   if (d.s && tag === 'BUTTON' && /%/.test(tx)) return 'Set the speed to ' + tx;
   if (el.classList.contains('crow')) return 'Click to select this cut. Drag its marker on the waveform to move it; the ✕ removes it.';
   if (tag === 'SUMMARY') return 'Click to open or fold this section';
@@ -32456,13 +32489,20 @@ const KP_BASE = ['#ffffff', '#000000', '#ff3b30', '#ff9500', '#ffd60a', '#34c759
 const I18N = { lang: 'en', dict: null, pats: [], seen: new WeakMap(), attrs: new WeakMap(), obs: null, list: [{ code: 'en', name: 'English' }], ATTR: ['title', 'placeholder', 'aria-label'] };
 const I18N_SKIP = 'script,style,textarea,[contenteditable],[data-noi18n],.nm,code,kbd';
 const i18nSplit = k => /^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u.exec(k);
-function i18nLook(key) {             // -> the translation, or null (= leave the English)
+function i18nLook(key, depth = 0) {             // -> the translation, or null (= leave the English)
   const D = I18N.dict; if (!D || !key) return null;
   if (typeof D[key] === 'string') return D[key];
   const m = i18nSplit(key);                                   // "➤ Selection", "Export…", "Theme:" -> look up the words, keep the signs around them
   if (m && m[2] && m[2] !== key && typeof D[m[2]] === 'string') return m[1] + D[m[2]] + m[3];
+  const cc = key.indexOf(': ');                                // "Choose: Anime pop", "Glow: drag to change it": both halves are looked up on their own
+  if (cc > 0 && depth < 2) { const ta = i18nLook(key.slice(0, cc), depth + 1), tb = i18nLook(key.slice(cc + 2), depth + 1);
+    if (ta != null || tb != null) return (ta ?? key.slice(0, cc)) + (typeof D.__sep__ === 'string' ? D.__sep__ : ': ') + (tb ?? key.slice(cc + 2)); }      // (a name half, like a font, stays as it is)
   const core = m && m[2] ? m[2] : key;
-  for (const [re, out, names] of I18N.pats) { const r = re.exec(core); if (r) { const v = {}; names.forEach((nm, i) => { v[nm] = r[i + 1]; }); return (m ? m[1] : '') + out.replace(/\{(\d|t)\}/g, (_, nm) => v[nm] != null ? v[nm] : '') + (m ? m[3] : ''); } }
+  for (const [re, out, names] of I18N.pats) { for (const [txt, pre, post] of [[key, '', ''], [core, m ? m[1] : '', m ? m[3] : '']]) { const r = re.exec(txt);      // "Set the speed to 50%": the % belongs to the pattern
+    if (r) { const v = {}; names.forEach((nm, i) => { v[nm] = r[i + 1]; }); return pre + out.replace(/\{(\d|t)\}/g, (_, nm) => v[nm] != null ? v[nm] : '') + post; } } }
+  const cd = key.indexOf(' · ');                               // "61 cuts · 0:30 long", "Save project · Ctrl+S": every part on its own
+  if (cd > 0 && depth < 4) { const ps = key.split(' · '), tr = ps.map(p => i18nLook(p, depth + 1));
+    if (tr.some(x => x != null)) return ps.map((p, i) => tr[i] ?? p).join(' · '); }
   return null;
 }
 function i18nStr(src) {              // one string -> what to show
@@ -32514,10 +32554,12 @@ async function i18nSet(code, save) {
   $('#set-lang-note').textContent = code === 'en' ? 'Kiru\'s own words change at once. Anything not translated yet stays in English.' : `${it && it.count ? it.count + ' phrases are translated. ' : ''}Anything not translated yet stays in English. The files are in the "locales" folder: you can correct or add to them.`;
 }
 (async function i18nInit() {
-  try { const j = await fetch('/api/i18n').then(r => r.json()); if (j.languages && j.languages.length) I18N.list = j.languages; } catch (e) {}
+  let def = 'en';                       // until a language is picked in Settings: the installer's choice, else the computer's language
+  try { const j = await fetch('/api/i18n').then(r => r.json()); if (j.languages && j.languages.length) I18N.list = j.languages; if (j.default) def = j.default; } catch (e) {}
   $('#set-lang').innerHTML = I18N.list.map(l => `<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
   $('#set-lang').onchange = e => i18nSet(e.target.value, true);
-  if (SET.lang && SET.lang !== 'en' && I18N.list.some(l => l.code === SET.lang)) i18nSet(SET.lang, false); else $('#set-lang').value = 'en';
+  const want = SET.lang || def;
+  if (want !== 'en' && I18N.list.some(l => l.code === want)) i18nSet(want, false); else $('#set-lang').value = 'en';
 })();
 volApply(); setMirror();
 setInterval(gPaint, 400);

@@ -1,5 +1,13 @@
 # Kiru release notes
 
+## Local build: Six languages
+
+- Kiru is fully translated into Svenska, Français, Español, 日本語 and Português (new), next to English: every window, tab, button, tooltip, guide step and message. Anything that is a name (fonts, keys, file names) stays as it is. German and Korean are gone.
+- The Windows installer starts by asking for your language (it picks the language of the PC first) and shows every page in it. Kiru then starts in that language; Settings > Language still changes it any time. On macOS and Linux Kiru starts in the computer's language when it has it.
+- Tooltips made from a button's text keep its parts apart ("Every beat · 1 cut per beat"), so each part is translated; numbers inside messages (cut counts, speeds, times) are kept while the words around them are translated.
+- Fixed: the Timeline's Project panel header cut off its buttons when the words got longer (also "Import" in English on narrow windows). The buttons go to a second row instead.
+- Download site: a language picker on the first visit (and behind the globe in the top bar) and the whole site, with screenshots taken in each language, in all six languages.
+
 ## Local build: Three modes, smaller installer
 
 - Kiru is now three modes: Beat Sync, Timeline and Image Editor. The separate Manga and Voice tabs are gone; voice-overs are still made inside Beat Sync (Clips) and the Timeline (Voice tab).

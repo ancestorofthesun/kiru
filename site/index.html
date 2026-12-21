@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07070d">
-<title>Kiru — edit to the beat</title>
-<meta name="description" content="Kiru is a free video and image editor for your PC. Give it a song and your clips, and it cuts the edit on the beat for you. Windows, macOS and Linux.">
+<title data-t="title">Kiru — edit to the beat</title>
+<meta name="description" data-tc="desc" content="Kiru is a free video and image editor for your PC. Give it a song and your clips, and it cuts the edit on the beat for you. Windows, macOS and Linux.">
 <meta property="og:title" content="Kiru — edit to the beat">
 <meta property="og:description" content="A free video and image editor that cuts your clips on the beat of your song. Windows, macOS and Linux.">
 <meta property="og:image" content="assets/beat-sync.jpg">
@@ -13,117 +13,211 @@
 <link rel="icon" href="assets/kiru.png" type="image/png">
 <link rel="apple-touch-icon" href="assets/kiru.png">
 <link rel="stylesheet" href="styles.css">
+<script src="i18n.js"></script>
 </head>
 <body>
 <div class="ambient" aria-hidden="true"></div>
 
 <header class="top">
   <a class="brand" href="#"><img src="assets/logo.svg" alt=""><span>Kiru</span></a>
-  <nav><a href="#beat-sync">Beat Sync</a><a href="#timeline">Timeline</a><a href="#image-editor">Image Editor</a></nav>
-  <a class="btn btn-small" href="#download">Download</a>
+  <nav><a href="#beat-sync" data-t="nav.bs">Beat Sync</a><a href="#timeline" data-t="nav.tl">Timeline</a><a href="#image-editor" data-t="nav.im">Image Editor</a></nav>
+  <button class="langbtn" id="langbtn" type="button" aria-haspopup="dialog" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9S9.4 5.5 12 3z"/></svg><span id="langcode">EN</span></button>
+  <a class="btn btn-small" href="#download" data-t="nav.dl">Download</a>
 </header>
 
 <main>
   <section class="hero">
-    <p class="kicker">Free · Windows, macOS and Linux</p>
-    <h1>Edit to the <span class="grad">beat.</span></h1>
-    <p class="lead">Kiru is a video and image editor for your PC. Give it a song and your clips, and it cuts the edit on every beat for you. Then make it yours.</p>
+    <p class="kicker" data-t="kicker">Free · Windows, macOS and Linux</p>
+    <h1 data-th="h1">Edit to the <span class="grad">beat.</span></h1>
+    <p class="lead" data-t="lead">Kiru is a video and image editor for your PC. Give it a song and your clips, and it cuts the edit on every beat for you. Then make it yours.</p>
     <div class="cta">
-      <a class="btn btn-primary" id="dl-main" href="#download">Download Kiru</a>
-      <a class="btn" href="https://github.com/ancestorofthesun/kiru">View on GitHub</a>
+      <a class="btn btn-primary" id="dl-main" href="#download" data-t="cta.dl">Download Kiru</a>
+      <a class="btn" href="https://github.com/ancestorofthesun/kiru" data-t="cta.gh">View on GitHub</a>
     </div>
-    <p class="fine" id="dl-hint">Never edited before? A built-in guide walks you through your first edit.</p>
-    <figure class="shot shot-hero"><img src="assets/beat-sync.jpg" alt="Kiru's Beat Sync editor: the song's beats on a strip at the top, the preview, and the cut list" width="1600" height="1000"></figure>
+    <p class="fine" id="dl-hint" data-t="hint">Never edited before? A built-in guide walks you through your first edit.</p>
+    <figure class="shot shot-hero"><img data-shot="beat-sync" data-ta="alt.hero" src="assets/en/beat-sync.jpg" alt="Kiru's Beat Sync editor: the song's beats on a strip at the top, the preview, and the cut list" width="1600" height="1000"></figure>
   </section>
 
   <section class="feature" id="beat-sync">
     <div class="copy">
       <p class="num">01</p>
-      <h2>Beat Sync</h2>
-      <p>Load a song and pick the part you want. Kiru finds every beat and turns them into cuts. Drop in your clips and every cut fills itself, already on the music.</p>
+      <h2 data-t="bs.h">Beat Sync</h2>
+      <p data-t="bs.p">Load a song and pick the part you want. Kiru finds every beat and turns them into cuts. Drop in your clips and every cut fills itself, already on the music.</p>
       <ul>
-        <li>Transitions, flashes and camera moves that land on the beat</li>
-        <li>Pulse: the picture punches with the kick</li>
-        <li>Velocity: fast, slow, fast speed ramps</li>
-        <li>Save the look of an edit as your style and reuse it</li>
+        <li data-t="bs.1">Transitions, flashes and camera moves that land on the beat</li>
+        <li data-t="bs.2">Pulse: the picture punches with the kick</li>
+        <li data-t="bs.3">Velocity: fast, slow, fast speed ramps</li>
+        <li data-t="bs.4">Save the look of an edit as your style and reuse it</li>
       </ul>
     </div>
-    <figure class="shot"><img src="assets/beat-sync-2.jpg" alt="Beat Sync with clips filled into every cut" loading="lazy" width="1600" height="1000"></figure>
+    <figure class="shot"><img data-shot="beat-sync-2" data-ta="alt.bs" src="assets/en/beat-sync-2.jpg" alt="Beat Sync with clips filled into every cut" loading="lazy" width="1600" height="1000"></figure>
   </section>
 
   <section class="feature flip" id="timeline">
     <div class="copy">
       <p class="num">02</p>
-      <h2>Timeline</h2>
-      <p>When you want full control, send the edit to the Timeline: a multi-track editor with keyframes for everything.</p>
+      <h2 data-t="tl.h">Timeline</h2>
+      <p data-t="tl.p">When you want full control, send the edit to the Timeline: a multi-track editor with keyframes for everything.</p>
       <ul>
-        <li>Motion, opacity, crop and keyframes with easing</li>
-        <li>Effects, colour grading, green screen and background removal</li>
-        <li>Text with gradients, outlines and animated letters</li>
-        <li>Real motion blur, in the preview and the export</li>
+        <li data-t="tl.1">Motion, opacity, crop and keyframes with easing</li>
+        <li data-t="tl.2">Effects, colour grading, green screen and background removal</li>
+        <li data-t="tl.3">Text with gradients, outlines and animated letters</li>
+        <li data-t="tl.4">Real motion blur, in the preview and the export</li>
       </ul>
     </div>
-    <figure class="shot"><img src="assets/timeline.jpg" alt="Kiru's Timeline editor with tracks and effect controls" loading="lazy" width="1600" height="1000"></figure>
+    <figure class="shot"><img data-shot="timeline" data-ta="alt.tl" src="assets/en/timeline.jpg" alt="Kiru's Timeline editor with tracks and effect controls" loading="lazy" width="1600" height="1000"></figure>
   </section>
 
   <section class="feature" id="image-editor">
     <div class="copy">
       <p class="num">03</p>
-      <h2>Image Editor</h2>
-      <p>Thumbnails, posters and covers, right next to your edit. Send a finished picture straight into your video.</p>
+      <h2 data-t="im.h">Image Editor</h2>
+      <p data-t="im.p">Thumbnails, posters and covers, right next to your edit. Send a finished picture straight into your video.</p>
       <ul>
-        <li>Layers, blend modes and masks</li>
-        <li>Select Subject cuts a person out in one click</li>
-        <li>Text and layer styles: outline, shadow, glow, bevel</li>
+        <li data-t="im.1">Layers, blend modes and masks</li>
+        <li data-t="im.2">Select Subject cuts a person out in one click</li>
+        <li data-t="im.3">Text and layer styles: outline, shadow, glow, bevel</li>
       </ul>
     </div>
-    <figure class="shot"><img src="assets/image-editor.jpg" alt="Kiru's Image Editor with layers and a cut-out subject" loading="lazy" width="1600" height="1000"></figure>
+    <figure class="shot"><img data-shot="image-editor" data-ta="alt.im" src="assets/en/image-editor.jpg" alt="Kiru's Image Editor with layers and a cut-out subject" loading="lazy" width="1600" height="1000"></figure>
   </section>
 
   <section class="strip">
-    <div><b>Runs on your PC</b><span>Nothing you load is uploaded. No account, no subscription.</span></div>
-    <div><b>Made for beginners too</b><span>A guide in the corner shows one step at a time, and Ctrl+Z undoes anything.</span></div>
-    <div><b>Open source</b><span>MIT licensed. Read the code, change it, share it.</span></div>
+    <div><b data-t="s1.b">Runs on your PC</b><span data-t="s1.s">Nothing you load is uploaded. No account, no subscription.</span></div>
+    <div><b data-t="s2.b">Made for beginners too</b><span data-t="s2.s">A guide in the corner shows one step at a time, and Ctrl+Z undoes anything.</span></div>
+    <div><b data-t="s3.b">Open source</b><span data-t="s3.s">MIT licensed. Read the code, change it, share it.</span></div>
+    <div><b data-t="s4.b">Six languages</b><span data-t="s4.s">English, Svenska, Français, Español, 日本語 and Português.</span></div>
   </section>
 
   <section class="download" id="download">
-    <h2>Download Kiru</h2>
-    <p class="lead">Free. Pick your system.</p>
+    <h2 data-t="dl.h">Download Kiru</h2>
+    <p class="lead" data-t="dl.lead">Free. Pick your system.</p>
     <div class="cards">
       <a class="card" data-os="windows" href="https://github.com/ancestorofthesun/kiru/releases/latest/download/Kiru-Windows-Setup.exe">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10 4.5v7H3zM11 4.3 21 3v8.5H11zM3 12.5h7v7l-7-1zM11 12.5h10V21l-10-1.4z"/></svg>
-        <b>Windows</b><span>Installer · Windows 10 and 11</span><i>Download</i></a>
+        <b>Windows</b><span data-t="dl.win">Installer · Windows 10 and 11</span><i data-t="dl.btn">Download</i></a>
       <a class="card" data-os="mac" href="https://github.com/ancestorofthesun/kiru/releases/latest/download/Kiru-macOS.dmg">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.9-.9-3.1-.8C6.8 7.4 5.3 8.3 4.5 9.8c-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3.1.7c1.3 0 2.1-1.2 2.8-2.3.9-1.3 1.3-2.6 1.3-2.7 0 0-2.5-1-2.4-4zM14.2 5.8c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.2z"/></svg>
-        <b>macOS</b><span>Disk image · Apple silicon</span><i>Download</i></a>
+        <b>macOS</b><span data-t="dl.mac">Disk image · Apple silicon</span><i data-t="dl.btn">Download</i></a>
       <a class="card" data-os="linux" href="https://github.com/ancestorofthesun/kiru/releases/latest/download/Kiru-Linux.AppImage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-2.2 0-3.4 1.9-3.4 4.4 0 1.5.4 2.6-.6 4.1-1.2 1.7-3 4-3 6.3 0 .8.3 1.5.8 2-.7.3-1.3.8-1.3 1.4 0 .9 1.6 1.2 3.4 1.2 1.3 0 2.2-.4 2.8-.8.4.1.8.1 1.3.1s.9 0 1.3-.1c.6.4 1.5.8 2.8.8 1.8 0 3.4-.3 3.4-1.2 0-.6-.6-1.1-1.3-1.4.5-.5.8-1.2.8-2 0-2.3-1.8-4.6-3-6.3-1-1.5-.6-2.6-.6-4.1 0-2.5-1.2-4.4-3.4-4.4zm-1.3 3.8c.4 0 .7.5.7 1s-.3 1-.7 1-.7-.4-.7-1 .3-1 .7-1zm2.6 0c.4 0 .7.5.7 1s-.3 1-.7 1-.7-.4-.7-1 .3-1 .7-1zM12 8.6c.9 0 2 .6 2 1s-1.1 1-2 1-2-.6-2-1 1.1-1 2-1z"/></svg>
-        <b>Linux</b><span>AppImage · x86_64</span><i>Download</i></a>
+        <b>Linux</b><span data-t="dl.lin">AppImage · x86_64</span><i data-t="dl.btn">Download</i></a>
     </div>
-    <p class="fine">Prefer a .tar.gz on Linux? <a href="https://github.com/ancestorofthesun/kiru/releases/latest/download/Kiru-Linux.tar.gz">Get the archive</a>. Every file and its checksum is on the <a href="https://github.com/ancestorofthesun/kiru/releases/latest">release page</a>.</p>
+    <p class="fine" data-th="dl.fine">Prefer a .tar.gz on Linux? <a href="https://github.com/ancestorofthesun/kiru/releases/latest/download/Kiru-Linux.tar.gz">Get the archive</a>. Every file and its checksum is on the <a href="https://github.com/ancestorofthesun/kiru/releases/latest">release page</a>.</p>
     <details class="howto">
-      <summary>Installing</summary>
-      <p><b>Windows:</b> run the setup file. Kiru installs for your account only, no administrator password needed.</p>
-      <p><b>macOS:</b> open the disk image and drag Kiru into Applications. The first time, right-click Kiru and choose Open.</p>
-      <p><b>Linux:</b> make the AppImage executable (<code>chmod +x Kiru-Linux.AppImage</code>) and double-click it.</p>
+      <summary data-t="how.s">Installing</summary>
+      <p data-th="how.w"><b>Windows:</b> run the setup file. Kiru installs for your account only, no administrator password needed.</p>
+      <p data-th="how.m"><b>macOS:</b> open the disk image and drag Kiru into Applications. The first time, right-click Kiru and choose Open.</p>
+      <p data-th="how.l"><b>Linux:</b> make the AppImage executable (<code>chmod +x Kiru-Linux.AppImage</code>) and double-click it.</p>
     </details>
   </section>
 </main>
 
 <footer>
   <a class="brand" href="#"><img src="assets/logo.svg" alt=""><span>Kiru</span></a>
-  <span>© 2026 Aden · <a href="https://github.com/ancestorofthesun/kiru/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/ancestorofthesun/kiru">Source code</a></span>
+  <span>© 2026 Aden · <a href="https://github.com/ancestorofthesun/kiru/blob/main/LICENSE" data-t="ft.lic">MIT License</a> · <a href="https://github.com/ancestorofthesun/kiru" data-t="ft.src">Source code</a></span>
 </footer>
+
+<div class="lp" id="lp" role="dialog" aria-modal="true" aria-labelledby="lp-h" hidden>
+  <div class="lp-bg" aria-hidden="true"><img id="lp-shot" alt=""><img id="lp-shot2" alt=""></div>
+  <div class="lp-card">
+    <img class="lp-mark" src="assets/logo.svg" alt="">
+    <div class="lp-h" id="lp-h" aria-live="polite"><span id="lp-say">Choose your language</span></div>
+    <p class="lp-sub" id="lp-sub"></p>
+    <div class="lp-grid" id="lp-grid"><i class="lp-head" id="lp-head" aria-hidden="true"></i></div>
+    <button class="btn btn-primary lp-go" id="lp-go" type="button">Continue</button>
+  </div>
+</div>
 
 <script>
 (function () {
-  var ua = (navigator.userAgent || '').toLowerCase(), p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
-  var os = /win/.test(p) || /windows/.test(ua) ? 'windows' : /mac/.test(p) || /mac os/.test(ua) ? 'mac' : /linux|x11/.test(p + ua) && !/android/.test(ua) ? 'linux' : '';
-  if (!os) return;
-  var card = document.querySelector('.card[data-os="' + os + '"]'); if (!card) return;
-  card.classList.add('mine');
-  var main = document.getElementById('dl-main');
-  main.href = card.href; main.textContent = 'Download for ' + card.querySelector('b').textContent;
+  var L = window.KIRU_LANGS, TX = window.KIRU_TEXT, KEY = 'kiru.site.lang', cur = 'en', osName = '';
+  var codes = L.map(function (l) { return l.code; });
+  function q(s, r) { return (r || document).querySelector(s); }
+  function all(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+  function guess() {
+    var ls = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']);
+    for (var i = 0; i < ls.length; i++) { var c = String(ls[i]).slice(0, 2).toLowerCase(); if (codes.indexOf(c) >= 0) return c; }
+    return 'en';
+  }
+  function apply(code) {
+    if (codes.indexOf(code) < 0) code = 'en';
+    cur = code; var t = TX[code], en = TX.en;
+    document.documentElement.lang = code;
+    all('[data-t]').forEach(function (el) { var k = el.getAttribute('data-t'); el.textContent = t[k] != null ? t[k] : en[k]; });
+    all('[data-th]').forEach(function (el) { var k = el.getAttribute('data-th'); el.innerHTML = t[k] != null ? t[k] : en[k]; });
+    all('[data-tc]').forEach(function (el) { var k = el.getAttribute('data-tc'); el.setAttribute('content', t[k] || en[k]); });
+    all('[data-ta]').forEach(function (el) { el.alt = t[el.getAttribute('data-ta')] || ''; });
+    all('img[data-shot]').forEach(function (el) { var src = 'assets/' + code + '/' + el.getAttribute('data-shot') + '.jpg'; if (el.getAttribute('src') !== src) el.setAttribute('src', src); });
+    q('#langcode').textContent = code.toUpperCase(); q('#langbtn').title = t.lang;
+    if (osName) { var main = q('#dl-main'); main.textContent = t['cta.dlfor'].replace('{os}', osName); }
+  }
+  /* the download button points at this visitor's system */
+  (function () {
+    var ua = (navigator.userAgent || '').toLowerCase(), p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
+    var os = /win/.test(p) || /windows/.test(ua) ? 'windows' : /mac/.test(p) || /mac os/.test(ua) ? 'mac' : /linux|x11/.test(p + ua) && !/android/.test(ua) ? 'linux' : '';
+    if (!os) return; var card = q('.card[data-os="' + os + '"]'); if (!card) return;
+    card.classList.add('mine'); q('#dl-main').href = card.href; osName = q('b', card).textContent;
+  })();
+
+  /* the language picker: shown on the first visit, and from the globe button in the top bar */
+  var lp = q('#lp'), grid = q('#lp-grid'), head = q('#lp-head'), say = q('#lp-say'), shotA = q('#lp-shot'), shotB = q('#lp-shot2'), pick = 'en', sug = guess(), cyc = 0, timer = 0, flip = false;
+  L.forEach(function (l, i) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'lp-t'; b.dataset.code = l.code; b.setAttribute('role', 'radio');
+    b.innerHTML = '<span class="lp-hello">' + l.hello + '</span><b>' + l.name + '</b><span class="lp-code">' + l.code.toUpperCase() + '</span>' + (l.code === sug ? '<em class="lp-sug"></em>' : '');
+    b.style.setProperty('--d', (i * 55) + 'ms');
+    b.addEventListener('mouseenter', function () { preview(l.code); });
+    b.addEventListener('focus', function () { preview(l.code); });
+    b.addEventListener('click', function () { choose(l.code); b.classList.remove('lock'); void b.offsetWidth; b.classList.add('lock'); clearTimeout(b._t); b._t = setTimeout(done, 420); });
+    grid.appendChild(b);
+  });
+  function tile(code) { return q('.lp-t[data-code="' + code + '"]', grid); }
+  function moveHead(code) { var b = tile(code); if (!b) return; head.style.transform = 'translate(' + b.offsetLeft + 'px,' + b.offsetTop + 'px)'; head.style.width = b.offsetWidth + 'px'; head.style.height = b.offsetHeight + 'px'; }
+  function headline(text, code) {
+    if (say.textContent === text) return;
+    var n = document.createElement('span'); n.textContent = text; n.lang = code; n.className = 'in';
+    var old = say; old.className = 'out'; old.removeAttribute('id'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 420);
+    n.id = 'lp-say'; old.parentNode.appendChild(n); say = n;
+  }
+  function preview(code) {
+    var l = L[codes.indexOf(code)], t = TX[code];
+    headline(l.pick, code); q('#lp-sub').textContent = t['pk.sub']; q('#lp-go').textContent = t['pk.go'];
+    all('.lp-sug').forEach(function (e) { e.textContent = t['pk.sug']; });
+    var src = 'assets/' + code + '/beat-sync.jpg', show = flip ? shotA : shotB, hide = flip ? shotB : shotA;
+    if (hide.getAttribute('src') !== src) { show.onload = function () { show.classList.add('on'); hide.classList.remove('on'); }; show.src = src; flip = !flip; }
+    moveHead(code);
+  }
+  function choose(code) {
+    pick = code; all('.lp-t').forEach(function (b) { var on = b.dataset.code === code; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); });
+    preview(code); apply(code);
+  }
+  function open() {
+    lp.hidden = false; document.body.classList.add('lp-open'); requestAnimationFrame(function () { lp.classList.add('show'); choose(cur); tile(cur).focus({ preventScroll: true }); });
+    clearInterval(timer); cyc = 0;
+    timer = setInterval(function () { if (lp.matches(':hover')) return; cyc = (cyc + 1) % L.length; headline(L[cyc].pick, L[cyc].code); }, 1700);
+  }
+  function done() {
+    try { localStorage.setItem(KEY, pick); } catch (e) {}
+    clearInterval(timer); lp.classList.remove('show'); lp.classList.add('leave'); document.body.classList.remove('lp-open');
+    setTimeout(function () { lp.hidden = true; lp.classList.remove('leave'); }, 520);
+    var u = new URL(location.href); u.searchParams.set('lang', pick); history.replaceState(null, '', u);
+  }
+  q('#lp-go').addEventListener('click', done);
+  q('#langbtn').addEventListener('click', open);
+  lp.addEventListener('keydown', function (e) {
+    var i = codes.indexOf(pick), cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    var mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (mv) { e.preventDefault(); var j = Math.max(0, Math.min(L.length - 1, i + mv)); choose(codes[j]); tile(codes[j]).focus(); }
+    else if (e.key === 'Enter') { e.preventDefault(); done(); }
+    else if (e.key === 'Escape') { done(); }
+  });
+  window.addEventListener('resize', function () { if (!lp.hidden) moveHead(pick); });
+
+  var fromUrl = new URLSearchParams(location.search).get('lang'), saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  var first = fromUrl && codes.indexOf(fromUrl) >= 0 ? fromUrl : saved && codes.indexOf(saved) >= 0 ? saved : null;
+  apply(first || sug);
+  if (!first) open();
 })();
 </script>
 </body>

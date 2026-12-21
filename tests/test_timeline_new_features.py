@@ -266,9 +266,10 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
         model = Path(app.AI_DIR) / app.RVM_FILE
         if not model.is_file():
             self.skipTest("RVM model has not been downloaded")
-        ort = app._import_ort()
-        if "CUDAExecutionProvider" not in ort.get_available_providers():
-            self.skipTest("CUDA Execution Provider is unavailable")
+        # The GPU package always lists CUDA, even on a PC without an NVIDIA card (like the build server):
+        # only a GPU that really passes Kiru's GPU test counts.
+        if app.ai_provider() != "CUDAExecutionProvider":
+            self.skipTest("no working NVIDIA GPU on this machine")
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "rvm test source.mp4"

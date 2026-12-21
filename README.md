@@ -20,6 +20,8 @@ Kiru is a free video and image editor for your PC. Give it a song and your clips
 
 Everything runs on your PC. Nothing you load is uploaded.
 
+Kiru speaks English, Svenska, Français, Español, 日本語 and Português. Pick one in the installer, or any time in Settings.
+
 ## License
 
 [MIT](LICENSE) © 2026 Aden
