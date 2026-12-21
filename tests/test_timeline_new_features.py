@@ -611,5 +611,183 @@ globalThis.lutCanvas = (src, lut, filter, full) => { events.push(`lut:${full}:${
         self.assertIn("run: () => tlSaveClipSnapshot(c, tlFrame())", page)
 
 
+class TimelineMosaicAlphaTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_mosaic_and_stylizers_preserve_post_key_alpha_and_change_rgb(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "alpha-pattern.png"
+            baseline_path = Path(tmp) / "keyed.png"
+            output_path = Path(tmp) / "mosaic-vhs.png"
+            mosaic_path = Path(tmp) / "mosaic.png"
+            image = Image.new("RGBA", (64, 48))
+            for y in range(48):
+                for x in range(64):
+                    # Fine RGB detail proves that pixel blocks are sampled;
+                    # a repeating alpha ramp exercises soft/source transparency.
+                    rgb = ((x * 53) % 256, (y * 71) % 256, ((x + y) * 29) % 256)
+                    alpha = (x * 4 + y * 3) % 256
+                    if x < 12:
+                        rgb = (0, 255, 0)  # exercise the existing chroma-key matte
+                    image.putpixel((x, y), (*rgb, alpha))
+            image.save(source)
+
+            def render(path, fx):
+                chains = []
+                out = app.tl_fx_source(fx, "[0:v]format=rgba", 64, 48, 1, [], [0], chains, 0, "qa")
+                run([str(FFMPEG), "-v", "error", "-y", "-i", str(source), "-filter_complex", ";".join(chains),
+                     "-frames:v", "1", "-map", out, "-c:v", "png", "-pix_fmt", "rgba", str(path)])
+                return Image.open(path).convert("RGBA")
+
+            key = {"gkey": {"a": 0.6, "s": 0.4, "sp": 0, "col": "00ff00"}}
+            expected = render(baseline_path, key)
+            fx = {
+                **key,
+                "mosaic": {"a": 1.0, "block": 8},
+                "zblur": {"a": 0.3}, "rgb": {"a": 0.4}, "chroma": {"a": 0.25},
+                "glitch": {"a": 0.3, "s": 0.5}, "vhs": {"a": 0.7},
+                "bloom": {"a": 0.4}, "vig": {"a": 0.35}, "bars": {"a": 0.2},
+            }
+            actual = render(output_path, fx)
+            mosaic = render(mosaic_path, {"mosaic": {"a": 1.0, "block": 8}})
+            self.assertEqual(actual.size, (64, 48))
+            self.assertEqual(list(actual.getchannel("A").get_flattened_data()), list(expected.getchannel("A").get_flattened_data()))
+            # 8px blocks should remove the source's pixel-scale RGB detail.
+            self.assertEqual(mosaic.getpixel((17, 1))[:3], mosaic.getpixel((23, 7))[:3])
+            self.assertNotEqual(mosaic.getpixel((17, 1))[:3], image.getpixel((17, 1))[:3])
+
+    def test_mosaic_is_in_effect_library_and_has_independent_controls(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        self.assertIn("mosaic: ['Mosaic / Pixelate'", page)
+        self.assertIn("['fx', k])", page)
+        self.assertIn("'mosaic', 'vhs'", page)
+        self.assertIn("data-fblock=", page)
+        self.assertIn("preservedAlpha", page)
+
+
+class TimelineSubjectOutlineTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_alpha_outline_tracks_cutout_and_preserves_subject_transparency(self):
+        from PIL import Image, ImageDraw
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                source = Image.new("RGBA", (64, 48), (0, 0, 0, 0))
+                ImageDraw.Draw(source).rectangle((24, 12, 39, 35), fill=(255, 255, 255, 255))
+                # Retain soft matte edges to ensure the output is not flattened.
+                for x in range(22, 24):
+                    for y in range(12, 36):
+                        source.putpixel((x, y), (255, 255, 255, (x - 21) * 80))
+                source_path = Path(tmp) / "cutout.png"
+                out_path = Path(tmp) / "outlined.png"
+                source.save(source_path)
+                style = app.tl_parse_style({"ow": 8, "oc": "#ff0000", "oo": 50})
+                self.assertEqual(style["oo"], 50)
+                kernel = app.tl_outline_kernel(64, 48, style, "qa", 0)
+                color = app.tl_outline_color(64, 48, style, "qa", 0)
+                graph = ("[0:v]format=rgba,split=2[base][alph];[alph]alphaextract,split=3[oa][da][keep];"
+                         "[1:v]format=gray[kern];[da][kern]morpho=mode=dilate:structure=first[di];"
+                         "[oa][di]blend=all_expr='if(eq(A,0),max(0,B-A),0)'[ringA];[2:v]format=rgb24[co];"
+                         "[co][ringA]alphamerge,colorchannelmixer=aa=0.5,split[ring][matte];"
+                         "[ring][base]overlay=shortest=1:format=auto[comp];[matte]alphaextract[ra];"
+                         "[keep][ra]blend=all_expr='max(A,B)'[finala];[comp][finala]alphamerge,format=rgba[out]")
+                run([str(FFMPEG), "-v", "error", "-y", "-i", str(source_path), "-loop", "1", "-framerate", "30", "-i", kernel,
+                     "-loop", "1", "-framerate", "30", "-i", color, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1",
+                     "-pix_fmt", "rgba", str(out_path)])
+                result = Image.open(out_path).convert("RGBA")
+                self.assertEqual(result.size, source.size)
+                self.assertEqual(result.getpixel((0, 0))[3], 0)  # no rectangular frame
+                self.assertEqual(result.getpixel((24, 20)), (255, 255, 255, 255))  # subject unchanged
+                self.assertEqual(result.getpixel((20, 20)), (255, 0, 0, 128))  # semitransparent outline outside the matte
+                self.assertEqual(result.getpixel((22, 20)), (255, 255, 255, 80))  # source's soft edge remains exact
+            finally:
+                os.chdir(old)
+
+    def test_cutout_outline_is_alpha_based_in_preview_and_has_opacity_control(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        self.assertIn("st.oo", page)
+        self.assertIn("tlAlphaOutline(q", page)
+        self.assertIn("cutout_outline", Path(app.__file__).read_text(encoding="utf-8"))
+
+
+class TimelineColorAdjustmentTests(unittest.TestCase):
+    @unittest.skipUnless(FFMPEG.is_file(), "bundled FFmpeg is unavailable")
+    def test_clip_adjustment_lut_changes_rgb_and_preserves_rgba_alpha(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory(dir=app.UPLOAD_DIR) as tmp:
+            old = os.getcwd()
+            try:
+                os.chdir(app.UPLOAD_DIR)
+                image = Image.new("RGBA", (32, 16))
+                for x in range(32):
+                    for y in range(16):
+                        image.putpixel((x, y), (x * 8, y * 16, 110, (x * 8) % 256))
+                source, output = Path(tmp) / "input.png", Path(tmp) / "output.png"
+                image.save(source)
+                parsed = app.parse_grade({"adj": {"temp": 28, "tint": -12, "sat": 10, "exposure": -4, "contrast": 9,
+                                                    "highlights": -18, "shadows": 8, "whites": -4, "blacks": 3, "brilliance": 15,
+                                                    "auto": {"gain": [1.08, .96, .91], "lift": [-.02, .01, .04]}}})
+                filters = app.grade_filters(parsed)
+                run([str(FFMPEG), "-v", "error", "-y", "-i", str(source), "-vf", ",".join(filters), "-frames:v", "1", "-pix_fmt", "rgba", str(output)])
+                result = Image.open(output).convert("RGBA")
+                self.assertEqual(list(result.getchannel("A").getdata()), list(image.getchannel("A").getdata()))
+                self.assertNotEqual(result.getpixel((20, 10))[:3], image.getpixel((20, 10))[:3])
+            finally:
+                os.chdir(old)
+
+    def test_adjustment_controls_are_available_in_clip_color_panel_and_saved(self):
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        self.assertIn("data-gadj=\"${k}\"", page)
+        self.assertIn("['temp','Temperature']", page)
+        self.assertIn("['brilliance','Brilliance']", page)
+        self.assertIn('id="tl-match-btn"', page)
+        self.assertIn("/api/tl/color-match", page)
+        parsed = app.parse_grade({"adj": {"temp": 42}})
+        self.assertEqual(parsed["adj"]["temp"], 42)
+        persisted = app.parse_grade({"auto": {"gain": [1.1, 0.9, 1.0], "lift": [0, .04, 0]}})
+        self.assertEqual(persisted["auto"]["gain"], [1.1, 0.9, 1.0])
+        self.assertIn("grade_lut_file", Path(app.__file__).read_text(encoding="utf-8"))
+
+    def test_reference_match_ignores_transparent_source_pixels_and_strength(self):
+        from PIL import Image
+        import io
+
+        subject = Image.new("RGBA", (32, 32), (255, 0, 0, 0))
+        for y in range(8, 24):
+            for x in range(8, 24):
+                subject.putpixel((x, y), (100, 120, 140, 255))
+        reference = Image.new("RGB", (32, 32), (155, 140, 125))
+        a, b = io.BytesIO(), io.BytesIO(); subject.save(a, "PNG"); reference.save(b, "PNG"); a.seek(0); b.seek(0)
+        response = app.app.test_client().post("/api/tl/color-match", data={"subject": (a, "subject.png"), "reference": (b, "ref.png"), "strength": "42"}, content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        result = response.get_json(); self.assertEqual(result["strength"], 42)
+        self.assertTrue(all(.5 <= v <= 1.8 for v in result["auto"]["gain"]))
+        self.assertTrue(all(-.3 <= v <= .3 for v in result["auto"]["lift"]))
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable for preview/export grade comparison")
+    def test_preview_adjustment_lut_matches_export_lut_sample(self):
+        adj = {"temp": 28, "tint": -12, "sat": 10, "exposure": -4, "contrast": 9,
+               "highlights": -18, "shadows": 8, "whites": -4, "blacks": 3, "brilliance": 15}
+        auto = {"gain": [1.08, .96, .91], "lift": [-.02, .01, .04]}
+        export = app.parse_grade({"adj": adj, "auto": auto})
+        lut_path = app.grade_lut_file(export["cv"], export["hsl"], export["adj"], export["auto"])
+        values = [tuple(map(float, line.split())) for line in Path(lut_path).read_text().splitlines() if line and not line.startswith(("TITLE", "LUT_"))]
+        idx = ((9 * 33 + 15) * 33 + 21)
+        page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
+        start = page.index("const GR_LUTS = new Map();")
+        end = page.index("/* ---- the panel", start)
+        grade_js = page[start:end]
+        script = """const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)); const grCvOn=()=>false; const grHslOn=()=>false; const grCurveFn=()=>v=>v; const gradeArrays=()=>null; const TL={luts:{}};\n""" + grade_js + f"""\nconst q=grLut({json.dumps({'adj': adj, 'auto': auto})},false); const i=((9*33+15)*33+21)*3; console.log(JSON.stringify(Array.from(q.data.slice(i,i+3))));"""
+        result = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        preview = json.loads(result.stdout.strip())
+        for actual, expected in zip(preview, values[idx]):
+            self.assertAlmostEqual(actual, expected, places=5)
+
+
 if __name__ == "__main__":
     unittest.main()

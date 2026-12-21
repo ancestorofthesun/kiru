@@ -4,9 +4,9 @@ _cache/
 _webview/
 # finished videos from the export queue
 Exports/
-# downloaded AI models + GPU test logs
-ai_models/
-ai_model/
+# downloaded background-removal models, voices and GPU test notes
+background_removal/
+voices/
 # fonts fetched on a click, or dropped in by you
 fonts/
 # builds
@@ -36,3 +36,8 @@ project.kiru_autosave_*
 # voice-overs you generated, and your cloud voice keys
 Voiceovers/
 voice_keys.json
+
+# footage used for the site screenshots (not part of Kiru)
+site_media/
+
+refs/

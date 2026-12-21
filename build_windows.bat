@@ -23,7 +23,7 @@ echo   Building Kiru for Windows. This takes 5-15 minutes the first time.
 echo.
 
 rem ---------------------------------------------------------------- 1. Python 3.10, 3.11 or 3.12
-rem Kiru's AI packages (onnxruntime...) have no builds for Python 3.13 and newer yet, so "the newest Python installed" is the
+rem Kiru's background-removal packages (onnxruntime...) have no builds for Python 3.13 and newer yet, so "the newest Python installed" is the
 rem wrong pick. The order:
 rem   a) KIRU_PYTHON, when it is set: the full path of a python.exe. The GitHub workflow sets it. It is used or the build stops.
 rem   b) "python" on PATH
@@ -206,7 +206,7 @@ goto :stop
 echo.
 echo   [X] Python 3.10, 3.11 or 3.12 was not found.
 echo.
-echo       Kiru's AI packages are not available for Python 3.13 and newer yet, so one of those three is needed
+echo       Kiru's background-removal packages are not available for Python 3.13 and newer yet, so one of those three is needed
 echo       ^(it can sit next to a newer Python^). Get 3.12 from https://www.python.org/downloads/release/python-31210/
 echo       ^(tick "Add python.exe to PATH" in its installer^),
 echo       then double-click build_windows.bat again.
@@ -229,7 +229,7 @@ goto :stop
 :fail_gpu_check
 echo.
 echo   [X] NVIDIA hardware is present, but the actual RVM CUDA inference check failed.
-echo       The installer was not built with an unverified CPU fallback. See ai_models\gpu_check.log.
+echo       The installer was not built with an unverified CPU fallback. See background_removal\gpu_check.log.
 goto :stop
 :no_ffmpeg
 echo.

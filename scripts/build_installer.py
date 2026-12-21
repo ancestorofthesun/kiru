@@ -18,8 +18,8 @@ PyInstaller does not cross-compile: build each one on its own system, or let .gi
 Needs (once):  pip install pyinstaller pywebview -r requirements.txt          (Linux: pip install "pywebview[qt]")
 FFmpeg:        Windows: put ffmpeg.exe + ffprobe.exe in vendor/ffmpeg/ (or have them on PATH) - they are bundled.
                macOS / Linux: bundled too when found in vendor/ffmpeg/ or on PATH; otherwise the app uses the system's FFmpeg.
-Offline:       if an ai_model/ folder exists (Kiru downloads the AI models there on first use), it is bundled,
-               so the installed app needs no internet at all.
+Cut-out models: the background-removal models (the sharp picture/any-subject one and the video one) are fetched once into
+               background_removal/ and always bundled, so nobody waits on a download the first time they cut something out.
 
 UPX is deliberately NOT used: UPX-packed executables are a common false positive in Windows Defender.
 
@@ -58,14 +58,94 @@ def find_ffmpeg(required):
     return out
 
 
+# The cut-out models every install needs from the first click: (folder, file, url, md5 or None, size in MB)
+MODELS = (
+    ("background_removal", "isnet-general-use.onnx", "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+     "fc16ebd8b0c10d971d3513d564d01e29", 171),
+    ("background_removal", "rvm_mobilenetv3_fp32.onnx", "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx",
+     None, 15),
+)
+
+MODEL_HELP = """
+  [X] The background-removal model {name} could not be downloaded ({why}).
+
+      The installer would make people wait on this download the first time they cut something out, so the build
+      stops here. Connect to the internet and run the build again, or download it yourself:
+            {url}
+      and put it in  {dest}
+"""
+
+
+def _md5(path):
+    import hashlib
+    h = hashlib.md5()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def move_old_model_folders():
+    """Older builds kept the models in ai_model/ and ai_models/: move them into background_removal/ so nothing is downloaded again."""
+    new = os.path.join(ROOT, "background_removal")
+    for old in ("ai_models", "ai_model"):
+        src = os.path.join(ROOT, old)
+        if not os.path.isdir(src):
+            continue
+        for n in os.listdir(src):
+            d = os.path.join(ROOT, "voices") if n == "voice" else os.path.join(new, n)
+            if not os.path.exists(d):
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                shutil.move(os.path.join(src, n), d)
+        shutil.rmtree(src, ignore_errors=True)
+
+
+def fetch_models():
+    """Download each cut-out model into the project once (kept for every later build)."""
+    import urllib.request
+    move_old_model_folders()
+    for sub, name, url, md5, mb in MODELS:
+        dest_dir = os.path.join(ROOT, sub)
+        dest = os.path.join(dest_dir, name)
+        if os.path.isfile(dest) and os.path.getsize(dest) > 1_000_000 and (md5 is None or _md5(dest) == md5):
+            print(f"[build] cut-out model ready: {sub}/{name}")
+            continue
+        os.makedirs(dest_dir, exist_ok=True)
+        print(f"[build] downloading the cut-out model {name} (about {mb} MB, once)...")
+        tmp = dest + ".part"
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as fh:
+                total, done, shown = int(r.headers.get("Content-Length") or 0), 0, -1
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    pct = done * 100 // total if total else -1
+                    if pct >= 0 and pct // 10 != shown:
+                        shown = pct // 10
+                        print(f"        {pct}%", flush=True)
+            if md5 and _md5(tmp) != md5:
+                raise RuntimeError("the file arrived damaged")
+            os.replace(tmp, dest)
+        except Exception as e:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            sys.exit(MODEL_HELP.format(name=name, why=e, url=url, dest=dest_dir))
+
+
 def add_payload(folder):
-    """Next to the program: the AI models (when present), built-in templates, licence. (FFmpeg is bundled by kiru.spec.)"""
-    models = os.path.join(ROOT, "ai_models")
-    if os.path.isdir(models):                           # (Qwen3-TTS installs itself on the user's PC and is never packed into the app; your cloned-voice clips stay yours)
-        skip = lambda d, names: [n for n in names if n in ("gpu_check.log", "gpu_options.json", "gpu_force_cpu.txt") or n.startswith("gpu_tried_")]
-        shutil.copytree(models, os.path.join(folder, "ai_models"), dirs_exist_ok=True, ignore=skip)
+    """Next to the program: the cut-out models (when present), built-in templates, licence. (FFmpeg is bundled by kiru.spec.)"""
+    models = os.path.join(ROOT, "background_removal")     # both cut-out models: pictures / any subject (rembg reads it from here) and video
+    if os.path.isdir(models):                           # (voices install themselves on the user's PC and are never packed into the app; your cloned-voice clips stay yours)
+        skip = lambda d, names: [n for n in names if n in ("gpu_check.log", "gpu_options.json", "gpu_force_cpu.txt", "voice") or n.startswith("gpu_tried_")
+                                 or n.startswith("gpu_inference_check") or n.endswith(".part")]
+        shutil.copytree(models, os.path.join(folder, "background_removal"), dirs_exist_ok=True, ignore=skip)
     else:
-        print("[build] note: no ai_models/ folder - the installed app downloads the AI models on first use (run Kiru once from source to fetch them, then build again for a fully offline installer).")
+        print("[build] note: no background_removal/ folder - the installed app downloads the cut-out models on first use (run Kiru once from source to fetch them, then build again for a fully offline installer).")
     for name in ("templates", "locales"):               # built-in templates, the language files (Settings > Language)
         if os.path.isdir(os.path.join(ROOT, name)):
             shutil.copytree(os.path.join(ROOT, name), os.path.join(folder, name), dirs_exist_ok=True)
@@ -92,6 +172,7 @@ def build_app():
             sys.exit(FFMPEG_HELP.format(what=", ".join(gone), vend=vend))
     else:
         find_ffmpeg(required=False)
+    fetch_models()
     for d in ("build", "dist"):
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     # everything about the app itself (hidden imports, bundled FFmpeg, no console, no UPX, icon, copyright) is in kiru.spec
@@ -101,7 +182,38 @@ def build_app():
     exe = os.path.join(ROOT, "dist", "Kiru.app", "Contents", "MacOS", "Kiru") if MAC else os.path.join(ROOT, "dist", "Kiru", "Kiru.exe" if WIN else "Kiru")
     if not os.path.isfile(exe):
         sys.exit(f"[build] PyInstaller finished but {exe} is not there - see the messages above.")
+    if WIN:
+        check_packaged_gpu(exe, folder)
     print(f"[build] app ready in {os.path.join(ROOT, 'dist')}")
+
+
+def check_packaged_gpu(exe, folder):
+    """On a PC with an NVIDIA card: run the GPU test inside the finished Kiru.exe (not just from source), so an installer
+    whose bundled CUDA libraries don't load is never made. Skipped on PCs without NVIDIA (like the CI runner)."""
+    if not shutil.which("nvidia-smi"):
+        print("[build] no NVIDIA card here: the packaged GPU test is skipped.")
+        return
+    print("[build] testing background removal on the GPU inside the finished Kiru.exe ...")
+    try:
+        r = subprocess.run([exe, "--gpu-check"], cwd=folder, timeout=600)
+        ok = r.returncode == 0
+    except Exception as e:
+        ok = False
+        print("[build]", e)
+    notes = os.path.join(folder, "background_removal")
+    log = os.path.join(notes, "gpu_check.log")
+    report = open(log, encoding="utf-8", errors="replace").read() if os.path.isfile(log) else ""
+    if os.path.isdir(notes):                              # the test's notes never go into the installer
+        for n in os.listdir(notes):
+            if n.startswith("gpu_") or n.endswith(".part"):
+                try:
+                    os.remove(os.path.join(notes, n))
+                except OSError:
+                    pass
+    if not ok:
+        print(report[-4000:])
+        sys.exit("\n  [X] The finished Kiru.exe could not use the NVIDIA GPU (report above). The installer was not made.\n")
+    print("[build] [ok] the finished Kiru.exe uses the GPU.")
 
 
 def installer_windows():

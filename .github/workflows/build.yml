@@ -1,8 +1,8 @@
-# Builds one installer per system and attaches them to the release:
-#   Windows  KiruSetup.exe          macOS  Kiru-<version>-macOS-<arch>.dmg          Linux  .tar.gz + .AppImage
+# Builds one installer per system and attaches them to the release as:
+#   Kiru-Windows-Setup.exe     Kiru-macOS.dmg     Kiru-Linux.AppImage + Kiru-Linux.tar.gz     (+ SHA256SUMS)
 # Builds on manual dispatch. A tag publishes a release only after every platform job succeeds.
 #
-# Python is pinned to 3.12 on all three: Kiru's AI packages (onnxruntime, rapidocr, numba...) have no builds for newer Pythons yet.
+# Python is pinned to 3.12 on all three: Kiru's packages (onnxruntime, rapidocr, numba...) have no builds for newer Pythons yet.
 name: Build installers
 on:
   push:
@@ -96,7 +96,14 @@ jobs:
           compgen -G 'dist/installer/Kiru-*-macOS-*.dmg' >/dev/null
           compgen -G 'dist/installer/Kiru-*-linux-*.tar.gz' >/dev/null
           compgen -G 'dist/installer/Kiru-*.AppImage' >/dev/null
-          sha256sum dist/installer/* > dist/installer/SHA256SUMS
+          # the same files under names that never change, so the download site can always link to
+          # https://github.com/ancestorofthesun/kiru/releases/latest/download/<name>
+          cd dist/installer
+          mv KiruSetup.exe Kiru-Windows-Setup.exe
+          mv $(ls Kiru-*-macOS-*.dmg | head -1) Kiru-macOS.dmg
+          mv $(ls Kiru-*-linux-*.tar.gz | head -1) Kiru-Linux.tar.gz
+          mv $(ls Kiru-*.AppImage | head -1) Kiru-Linux.AppImage
+          sha256sum * > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/installer/*

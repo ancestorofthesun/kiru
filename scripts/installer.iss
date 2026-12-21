@@ -30,8 +30,12 @@ SetupIconFile=..\assets\kiru.ico
 UninstallDisplayIcon={app}\Kiru.exe
 UninstallDisplayName=Kiru
 LicenseFile=..\LICENSE
-Compression=lzma2/max
+Compression=lzma2/ultra64
 SolidCompression=yes
+; a bigger window lets the compressor find more repeats across the (large) libraries: a smaller download, same files
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=262144
+LZMANumFastBytes=273
 ; the look: modern wizard, dark, Kiru's colours
 WizardStyle=modern dark
 WizardImageFile=..\assets\installer-side.bmp
@@ -72,6 +76,8 @@ Filename: "{app}\Kiru.exe"; Description: "Start Kiru"; Flags: nowait postinstall
 ; (Exported videos are the one thing you are asked about first: see [Code] below.)
 Type: filesandordirs; Name: "{app}\_temp"
 Type: filesandordirs; Name: "{app}\_webview"
+Type: filesandordirs; Name: "{app}\background_removal"
+Type: filesandordirs; Name: "{app}\voices"
 Type: filesandordirs; Name: "{app}\ai_models"
 Type: filesandordirs; Name: "{app}\ai_model"
 Type: filesandordirs; Name: "{app}\templates"

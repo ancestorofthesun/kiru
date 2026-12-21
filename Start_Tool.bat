@@ -52,43 +52,45 @@ if errorlevel 1 (
 )
 :csrt_ok
 
-rem ---------- AI video background removal model (Robust Video Matting, 15 MB) ----------
-if not exist "%~dp0ai_models" mkdir "%~dp0ai_models"
-if exist "%~dp0ai_models\rvm_mobilenetv3_fp32.onnx" goto rvm_ok
-echo  Downloading the background-removal model once - 15 MB, kept in the ai_models folder...
-%PY% -c "import urllib.request, os; d=r'%~dp0ai_models'; urllib.request.urlretrieve('https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx', os.path.join(d, 'rvm.part')); os.replace(os.path.join(d, 'rvm.part'), os.path.join(d, 'rvm_mobilenetv3_fp32.onnx'))"
+rem ---------- video background-removal model (Robust Video Matting, 15 MB) ----------
+rem (older versions kept these files in a folder with another name: take it over, so nothing is downloaded again)
+if exist "%~dp0ai_models" if not exist "%~dp0background_removal" ren "%~dp0ai_models" background_removal
+if not exist "%~dp0background_removal" mkdir "%~dp0background_removal"
+if exist "%~dp0background_removal\rvm_mobilenetv3_fp32.onnx" goto rvm_ok
+echo  Downloading the background-removal model once - 15 MB, kept in the background_removal folder...
+%PY% -c "import urllib.request, os; d=r'%~dp0background_removal'; urllib.request.urlretrieve('https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx', os.path.join(d, 'rvm.part')); os.replace(os.path.join(d, 'rvm.part'), os.path.join(d, 'rvm_mobilenetv3_fp32.onnx'))"
 if errorlevel 1 echo  [!] The model download failed - it is tried again when you first use Remove background.
 :rvm_ok
 
-rem ---------- ONNX Runtime (runs the AI): on the NVIDIA GPU when it passes the GPU test, else the CPU ----------
+rem ---------- ONNX Runtime (runs background removal): on the NVIDIA GPU when it passes the GPU test, else the CPU ----------
 rem 1.21.1 and 1.23.2 crashed (0xC000001D) on the first GPU inference here; 1.27+ on PyPI is CUDA 13.
-rem Tried in order, each one only once (ai_models\gpu_tried_*.txt), the first that passes the GPU test is kept:
+rem Tried in order, each one only once (background_removal\gpu_tried_*.txt), the first that passes the GPU test is kept:
 rem   1. onnxruntime-gpu 1.20.0 - CUDA 12.2 / cuDNN 9 build, uses the NVIDIA CUDA 12 libraries already installed
 rem   2. onnxruntime-gpu 1.18.0 - CUDA 11.8 / cuDNN 8 build, needs the CUDA 11 libraries (installed next to the CUDA 12 ones)
-rem   3. background removal on the CPU (ai_models\gpu_force_cpu.txt).
+rem   3. background removal on the CPU (background_removal\gpu_force_cpu.txt).
 rem The GPU test also retries each version with cuDNN's non-benchmarking modes before giving up on it.
 where nvidia-smi >nul 2>&1
 if errorlevel 1 goto ort_cpu
 for /f "delims=" %%g in ('nvidia-smi --query-gpu^=name^,driver_version --format^=csv^,noheader 2^>nul') do echo  [ok] NVIDIA %%g
 rem An earlier version switched the GPU off after 1.21.1 crashed: that switch is cleared once so 1.20.0 / 1.18.0 get their turn
-if not exist "%~dp0ai_models\gpu_stack_ort1.21.1.txt" goto ort_nomigrate
-del "%~dp0ai_models\gpu_force_cpu.txt" >nul 2>&1
-del "%~dp0ai_models\gpu_stack_ort1.21.1.txt" >nul 2>&1
-del "%~dp0ai_models\gpu_stack_cu12.txt" >nul 2>&1
+if not exist "%~dp0background_removal\gpu_stack_ort1.21.1.txt" goto ort_nomigrate
+del "%~dp0background_removal\gpu_force_cpu.txt" >nul 2>&1
+del "%~dp0background_removal\gpu_stack_ort1.21.1.txt" >nul 2>&1
+del "%~dp0background_removal\gpu_stack_cu12.txt" >nul 2>&1
 :ort_nomigrate
 if /i not "%~1"=="--repair-gpu" goto ort_norepair
-del "%~dp0ai_models\gpu_force_cpu.txt" >nul 2>&1
-del "%~dp0ai_models\gpu_tried_*.txt" >nul 2>&1
-del "%~dp0ai_models\gpu_options.json" >nul 2>&1
+del "%~dp0background_removal\gpu_force_cpu.txt" >nul 2>&1
+del "%~dp0background_removal\gpu_tried_*.txt" >nul 2>&1
+del "%~dp0background_removal\gpu_options.json" >nul 2>&1
 :ort_norepair
-if exist "%~dp0ai_models\gpu_force_cpu.txt" goto ort_forced_cpu
-if not exist "%~dp0ai_models\rvm_mobilenetv3_fp32.onnx" goto ort_nomodel
+if exist "%~dp0background_removal\gpu_force_cpu.txt" goto ort_forced_cpu
+if not exist "%~dp0background_removal\rvm_mobilenetv3_fp32.onnx" goto ort_nomodel
 if /i "%~1"=="--repair-gpu" goto ort_try_1200
-echo  Checking the NVIDIA GPU for the AI...
+echo  Checking the NVIDIA GPU for background removal...
 %PY% app.py --gpu-check >nul 2>&1
 if not errorlevel 1 goto ort_gpu_ok
 :ort_try_1200
-if exist "%~dp0ai_models\gpu_tried_1.20.0.txt" goto ort_try_1180
+if exist "%~dp0background_removal\gpu_tried_1.20.0.txt" goto ort_try_1180
 echo.
 echo  Trying ONNX Runtime GPU 1.20.0 ^(CUDA 12.2 / cuDNN 9 build^) with your CUDA 12 libraries...
 echo.
@@ -99,13 +101,13 @@ if errorlevel 1 goto ort_install_failed
 rem no --upgrade: the CUDA 12 libraries that are already there stay exactly as they are; only missing ones are added
 %PY% -m pip install "nvidia-cudnn-cu12>=9,<10" "nvidia-cublas-cu12>=12,<13" "nvidia-cuda-runtime-cu12>=12,<13" "nvidia-cufft-cu12>=11,<12" "nvidia-curand-cu12>=10,<11" "nvidia-cuda-nvrtc-cu12>=12,<13"
 if errorlevel 1 goto ort_install_failed
-echo %date% %time%> "%~dp0ai_models\gpu_tried_1.20.0.txt"
+echo %date% %time%> "%~dp0background_removal\gpu_tried_1.20.0.txt"
 echo  Testing the GPU with 1.20.0...
 %PY% app.py --gpu-check >nul 2>&1
 if not errorlevel 1 goto ort_gpu_ok
 call :ort_report
 :ort_try_1180
-if exist "%~dp0ai_models\gpu_tried_1.18.0.txt" goto ort_force_cpu
+if exist "%~dp0background_removal\gpu_tried_1.18.0.txt" goto ort_force_cpu
 echo.
 echo  Trying ONNX Runtime GPU 1.18.0 ^(CUDA 11.8 / cuDNN 8 build^).
 echo  It needs the CUDA 11 libraries - installed next to your CUDA 12 ones, which stay untouched. About 1.5 GB...
@@ -115,27 +117,27 @@ echo.
 if errorlevel 1 goto ort_install_failed
 %PY% -m pip install "nvidia-cudnn-cu11==8.9.5.29" "nvidia-cublas-cu11==11.11.3.6" "nvidia-cuda-runtime-cu11==11.8.89" "nvidia-cufft-cu11==10.9.0.58"
 if errorlevel 1 goto ort_install_failed
-echo %date% %time%> "%~dp0ai_models\gpu_tried_1.18.0.txt"
+echo %date% %time%> "%~dp0background_removal\gpu_tried_1.18.0.txt"
 echo  Testing the GPU with 1.18.0...
 %PY% app.py --gpu-check >nul 2>&1
 if not errorlevel 1 goto ort_gpu_ok
 call :ort_report
 :ort_force_cpu
-echo %date% %time% onnxruntime-gpu 1.20.0 and 1.18.0 failed the GPU test - see gpu_check.log> "%~dp0ai_models\gpu_force_cpu.txt"
+echo %date% %time% onnxruntime-gpu 1.20.0 and 1.18.0 failed the GPU test - see gpu_check.log> "%~dp0background_removal\gpu_force_cpu.txt"
 echo  [!] No ONNX Runtime version passes the GPU test on this PC, so background removal runs on the CPU from now on.
 echo      To try the GPU again later ^(e.g. after a driver update^): Start_Tool.bat --repair-gpu
 goto ort_done
 :ort_forced_cpu
-echo  [ok] AI background removal runs on the CPU ^(the GPU test crashed with every ONNX Runtime version - ai_models\gpu_check.log^)
+echo  [ok] Background removal runs on the CPU ^(the GPU test crashed with every ONNX Runtime version - background_removal\gpu_check.log^)
 echo       To try the GPU again: Start_Tool.bat --repair-gpu
 goto ort_done
 :ort_gpu_ok
 for /f "delims=" %%v in ('%PY% -c "import importlib.metadata as m; print(m.version('onnxruntime-gpu'))" 2^>nul') do set "ORTV=%%v"
-echo  [ok] AI runs on the NVIDIA GPU ^(ONNX Runtime %ORTV%^)
+echo  [ok] Background removal runs on the NVIDIA GPU ^(ONNX Runtime %ORTV%^)
 goto ort_done
 :ort_install_failed
 echo.
-echo  [!] The GPU packages could not be installed - see the messages above. The AI uses the CPU ^(slow^) for now;
+echo  [!] The GPU packages could not be installed - see the messages above. Background removal uses the CPU ^(slow^) for now;
 echo      it is tried again next start.
 %PY% -c "import onnxruntime" >nul 2>&1
 if not errorlevel 1 goto ort_done
@@ -143,7 +145,7 @@ if not errorlevel 1 goto ort_done
 %PY% -m pip install onnxruntime
 goto ort_done
 :ort_nomodel
-echo  [!] The AI model isn't downloaded yet, so the GPU test is skipped this time.
+echo  [!] The cut-out model isn't downloaded yet, so the GPU test is skipped this time.
 %PY% -c "import onnxruntime" >nul 2>&1
 if not errorlevel 1 goto ort_done
 %PY% -m pip install "onnxruntime-gpu==1.20.0"
@@ -151,16 +153,16 @@ goto ort_done
 :ort_cpu
 %PY% -c "import onnxruntime" >nul 2>&1
 if not errorlevel 1 goto ort_cpu_ok
-echo  Installing ONNX Runtime for the AI. One time only...
+echo  Installing ONNX Runtime for background removal. One time only...
 %PY% -m pip install onnxruntime
 :ort_cpu_ok
-echo  [ok] AI runs on the CPU ^(no NVIDIA card found^)
+echo  [ok] Background removal runs on the CPU ^(no NVIDIA card found^)
 :ort_done
 
-rem ---------- Image Editor: AI Select Subject (rembg). Installed without touching the onnxruntime chosen above ----------
+rem ---------- Image Editor: Select Subject (rembg). Installed without touching the onnxruntime chosen above ----------
 %PY% -c "import rembg" >nul 2>&1
 if not errorlevel 1 goto rembg_ok
-echo  Adding the Image Editor AI cut-out ^(rembg^). One time only...
+echo  Adding the Image Editor cut-out ^(rembg^). One time only...
 %PY% -m pip install --no-deps rembg
 %PY% -m pip install pooch pymatting scikit-image jsonschema tqdm
 %PY% -c "import rembg" >nul 2>&1
@@ -266,14 +268,14 @@ echo.
 pause
 exit /b 1
 
-rem ---------- Subroutine: the full GPU test report (the Python traceback / missing DLL), also saved to ai_models\gpu_check.log ----------
+rem ---------- Subroutine: the full GPU test report (the Python traceback / missing DLL), also saved to background_removal\gpu_check.log ----------
 :ort_report
 echo.
-echo  [!] The GPU test failed. Full report ^(also saved to ai_models\gpu_check.log^):
+echo  [!] The GPU test failed. Full report ^(also saved to background_removal\gpu_check.log^):
 echo  ------------------------------------------------------------------------
 %PY% app.py --gpu-check --verbose
 echo  ------------------------------------------------------------------------
-echo  The AI uses the CPU ^(slow^) until this is fixed. Nothing else breaks.
+echo  Background removal uses the CPU ^(slow^) until this is fixed. Nothing else breaks.
 echo  Most often fixed by updating the NVIDIA driver ^(nvidia.com / NVIDIA App^) and starting again.
 echo  To try the GPU install again: Start_Tool.bat --repair-gpu
 echo.

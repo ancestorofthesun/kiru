@@ -42,7 +42,7 @@ if missing and WIN:
 if missing:
     print("[Kiru build] note: " + ", ".join(missing) + " not found - the app will use the FFmpeg installed on the user's system.")
 
-# (templates, AI models, LICENSE and README are placed next to the program by scripts/build_installer.py, where Kiru looks for them)
+# (templates, cut-out models, LICENSE and README are placed next to the program by scripts/build_installer.py, where Kiru looks for them)
 
 # ---------------------------------------------------------------- modules
 hiddenimports = [
@@ -62,7 +62,7 @@ hiddenimports = [
     # pictures and video analysis
     "numpy", "cv2", "PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageOps", "PIL.ImageChops", "PIL.ImageEnhance",
     "scenedetect", "scenedetect.detectors", "pytesseract",
-    # AI (background removal, text reading)
+    # Background removal and text reading
     "onnxruntime", "onnxruntime.capi", "onnxruntime.capi.onnxruntime_pybind11_state", "rembg", "rembg.sessions", "pymatting", "skimage", "skimage.transform",
     "rapidocr_onnxruntime", "pyclipper", "shapely", "yaml", "six",
     # Voice (Kokoro text to speech)
@@ -122,6 +122,14 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+# PyInstaller also copies every CUDA DLL that onnxruntime's GPU provider links to into the top of _internal\ (found
+# wherever they sit on the build PC), next to the set under _internal\nvidia\ that app.py puts on the DLL path before the
+# GPU is used. Two copies of the same libraries were over 1 GB of the installer: keep only the nvidia\ set.
+if WIN:
+    _nv = {os.path.basename(d).lower() for d, *_ in a.binaries if os.path.normpath(d).lower().startswith("nvidia" + os.sep)}
+    _before = len(a.binaries)
+    a.binaries = [b for b in a.binaries if not (os.sep not in os.path.normpath(b[0]) and os.path.basename(b[0]).lower() in _nv)]
+    print(f"[kiru.spec] left out {_before - len(a.binaries)} duplicate CUDA DLLs (kept under nvidia\\)")
 pyz = PYZ(a.pure)
 
 icon = os.path.join(ROOT, "assets", "kiru.icns" if MAC else "kiru.ico" if WIN else "kiru.png")

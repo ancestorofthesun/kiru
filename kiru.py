@@ -584,14 +584,14 @@ def confirm_box(text):
 
 def main():
     add_bundled_ffmpeg()
-    if DATA != HERE:                                                       # Mac / Linux install: hand the bundled templates and AI models to the user's data folder once
+    if DATA != HERE:                                                       # Mac / Linux install: hand the bundled templates and cut-out models to the user's data folder once
         import shutil
-        for name in ("templates", "ai_model"):
+        for name in ("templates", "background_removal"):
             for src in (os.path.join(HERE, name), os.path.join(HERE, "..", "Resources", name)):
                 if os.path.isdir(src) and not os.path.isdir(os.path.join(DATA, name)):
                     shutil.copytree(src, os.path.join(DATA, name))
     os.chdir(DATA)
-    if "--gpu-check" in sys.argv or "--ai-selftest" in sys.argv:           # Kiru.exe re-runs itself for these two checks
+    if "--gpu-check" in sys.argv or "--cutout-selftest" in sys.argv or "--ai-selftest" in sys.argv:           # Kiru.exe re-runs itself for these two checks
         import app as kiru
         sys.exit(kiru.gpu_check_main() if "--gpu-check" in sys.argv else kiru.ai_selftest_main())
     try:
