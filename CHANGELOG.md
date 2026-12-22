@@ -1,5 +1,70 @@
 # Kiru release notes
 
+## 1.3.0
+
+Two new tools, Puppet and Animation, a new Slam effect, and a sweep through the whole app.
+
+### Animation (new tab)
+
+- Make whole animations and music videos from your own pictures. Everything runs on the beat: characters bounce, flowers pulse, the ground rolls by under a walking character.
+- A film is a row of scenes, each some beats long, with its own background, camera move and transition (cut, circle, wipe, slide, flash).
+- Layers: everything in a scene has its own row, the front one on top. Drag to reorder, lock, hide, rename or copy. Each row has a bar for when it is on screen and diamonds for the points it travels to.
+- New things land where they belong: skies, houses and ground behind the characters, letters in front. A full picture becomes the background by itself, and "Mirror every second one" makes any picture roll by without a seam.
+- Put in pictures, a character from Puppet, text, or one of 30 drawn props (road, hills, fence, flowers, moon, lamps...). Repeat a thing in a row, or as things coming towards you down a road.
+- **Sprites**, like in an old game: drop in a sprite sheet (even or uneven, with or without a colour behind it), a moving GIF or a set of frames, and Kiru cuts it into frames. Group them into actions such as idle, run, jump and hit, and switch between them along the scene. Each action runs in frames a second or to the beat, can play once and hold, and a sprite can turn around.
+- Crisp pixels: pixel art stays sharp however big you make it.
+- Ten moves on the beat (bop, hop, sway, step, pulse, float, spin, shake, flip, blink) that can be stacked, every half beat up to once a bar. Points let a thing travel from place to place.
+- Wide, vertical or square. Save it as a video with the song, or send it to Beat Sync or the Timeline.
+
+### Loudness
+
+- A song you load no longer blasts at full volume before the volume slider is reached, and loud and quiet songs play at about the same level. This is for listening only; the export keeps the song as it is.
+
+### Fixed in the sweep
+
+- The section list in Beat Sync was empty in every language except English.
+- Words drawn inside the timeline and previews, section names, tooltips and hints in text boxes stayed in English in the other languages.
+- The left bar ran out of a small window, the Timeline's Export button and the song's name could be cut off.
+- Puppet: drawings with pale colours on white paper are no longer hollowed out by Remove background, and an arm in front of the body leaves no hole behind it. Cutting out a leg no longer paints a block of colour or black where it stood.
+- The background-removal model is let go of when you leave Puppet or Animation (about 2 GB of memory).
+- Saving a puppet, a background or a film no longer crawls on a busy PC (each frame could wait seconds for its turn).
+- Save Project now keeps your puppet and your animation too.
+
+### Puppet: poses
+
+- **Poses**: animate a cut-up picture your own way. Drag the parts into a pose, press + Pose, drag them to the next one, and Kiru makes the movement in between. Pull a hand or a foot and the elbow or knee follows.
+- Every pose has its own time, hold and feel (Flow, Soft, Snappy, Bouncy, Jump), and its own front and back order, hidden parts and second drawings. Loop, there and back, or stop at the end.
+- Feet stay on the ground while the hips move. A faint ghost shows the pose before.
+- New Groove preset: one smooth swing that never stops.
+- Cut: round joints at elbows and knees, clean shoulders and hips, eyes and mouths come out of a face whole, and no rim of the old background.
+- Puppet clips are saved at 60 frames a second. The old Animate mode is now called Keyframes.
+
+### Slam, and exports that don't give up
+
+- Slam, a new thump: a hard zoom, a tilt, a jolt, a colour split and a zoom blur in one hit; heavy beats flash too. In Beat Sync it is the fourth thump style (Pulse, a single thump, or Tap to Beat). In the Timeline, "Slam on markers" puts it on every marker as one Adjustment Layer and one flash layer, so it can be trimmed, faded or deleted.
+- Fixed: a dense Timeline (about 15 layers or more, film grain or a keyframed Adjustment Layer over the whole edit) could run out of memory and fail with "FFmpeg failed". Exports are now cut into small pieces wherever there is a lot going on, also under effects and moving Adjustment Layers.
+- Pictures and text are prepared once instead of again for every frame, and motion blur uses one warp instead of twelve: less memory and less waiting, above all for edits made of pictures.
+- Fixed: effects that belong to a few frames only were on for the whole clip.
+- Fixed: the outline on a cut-out clip looked right in the preview but was exported as a rectangle round the frame.
+- Fixed: text in one of the PC's own fonts could be drawn, and exported, in a stand-in font until something was changed. Texts redraw when their font arrives and an export waits for it.
+- Puppet > Cut: dark clothes and soft shading no longer tear. When a limb and the body share their colours the loop you draw decides, the joint of an arm that hangs along the body is its shoulder (not its elbow), and no loose dots are left behind.
+- Fixed: Mosaic looked noisy in the Timeline preview (one pixel per block) while the export averaged each block. Both average now.
+- Layout: the help line under the timeline is readable in every step (it was cut off after a few words), the play bar no longer squashes or wraps, the cut list has its columns back, thin Timeline tracks have readable labels, the Image Editor's tool line wraps instead of running out of view.
+
+### Puppet (new tab)
+
+- New fourth tab, Puppet: cut-out characters that bounce to the beat, the Flash-tween music-video style. A character is a stack of parts (head, ears, eyes, mouth, body, arms, legs); every part hangs on another one and turns, moves and squashes round its own joint.
+- Parts come from PNGs (layers exported from one canvas keep their places), from the Image Editor's layers, or the built-in sample character. Roles are guessed from the names; Auto-attach links them (head and arms to the body, eyes, mouth and ears to the head; legs stay on the ground). Drag a part onto another in the list to attach it; Joint (P) sets the point it turns round.
+- Bounce: eight presets (Head bob, Sway, Leg kick, Laugh, Flail, Ride, Shock, Dance) with Bounciness, Follow-through (each part lags the one it hangs on, ears and hair the most), Swing and Squash, every half beat / beat / 2 beats / bar, at the song's tempo, a typed one or tapped.
+- Face: eyes blink once a loop, the mouth opens on the hits; a second drawing (closed eye, open mouth) is swapped in instead of squashing.
+- Animate: turn (R) or move a part at the playhead and a keyframe is made there (Smooth, Pop or Hold to the next one; the wheel squashes / grows); the bounce plays on top. The loop strip shows the keyframes.
+- The loop becomes a clip (see-through .mov or on a colour, with an optional circle / cloud / burst that pops on the beat) in Beat Sync's bin, the Timeline's Project panel, or saved as a file. Undo / Redo in the top bar, and the puppet is kept between sessions.
+- One whole drawing works too: Remove background, then Cut (C) — draw a loop round an arm, a leg, the head. The limb is lifted along the drawing's own shapes and outline, the body behind it is filled in with its flat colours, the joint is found where the loop crossed it, and the limb keeps a round end so no seam shows when it swings.
+- Motion: each move snaps out on the beat and drifts smoothly back (no more shaking); Flail and Ride swing continuously instead of popping.
+- Pick several parts: Ctrl+click (or Shift+click in the list), Ctrl+A for all, Esc to let go. Dragging moves or turns them all together, each round its own joint, as one undo step.
+- Smoothness (0–100) for every preset: from snappy hits on the beat to one long smooth swing from beat to beat.
+- Cutting a whole drawing: Remove background now leaves a clean edge (no halo of the old background); legs go under the body with a hidden top so a skirt or coat never shows a gap; long arms and legs get a smaller swing so they don't fly about (Moves, per part); roles (head, arms, legs) are guessed from which way the piece hangs off its joint.
+
 ## Local build: Six languages
 
 - Kiru is fully translated into Svenska, Français, Español, 日本語 and Português (new), next to English: every window, tab, button, tooltip, guide step and message. Anything that is a name (fonts, keys, file names) stays as it is. German and Korean are gone.

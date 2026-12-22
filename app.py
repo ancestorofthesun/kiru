@@ -2598,7 +2598,7 @@ def validate_plan(plan):
         if fill not in FILL_FILTERS:
             fill = "crop"
         beats = [(int(b["k"]), bool(b.get("h")),
-                  b.get("kind") if b.get("kind") in ("zoom", "flicker", "fade", "shake", "spark") else "zoom",
+                  b.get("kind") if b.get("kind") in ("zoom", "flicker", "fade", "shake", "spark", "slam") else "zoom",
                   min(1.0, max(0.0, float(b.get("str", 100) if b.get("str") is not None else 100) / 100.0)))
                  for b in (s.get("beats") or [])]
         speed = min(MAX_SPEED, max(MIN_SPEED, float(s.get("speed", 1) or 1)))
@@ -3465,6 +3465,9 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
 
 
 SHAKE_FRAMES = 10        # a Screen Shake thump lasts this long
+SLAM_FRAMES = 11         # a Slam: zoom + tilt + jolt + colour split + zoom blur in one hit (the page: slamAt, the same numbers)
+SLAM_LIGHT = 0.62        # how hard a Slam lands on an ordinary beat (1 = on a heavy one)
+SLAM_RGB = (1.0, 0.6, 0.3)
 SPARK_N = 12             # a Sparkle Burst thump lasts this long
 SPARK_RINGS = ((10, 0.55, 0.0), (14, 0.85, 0.7), (18, 1.15, 1.9))      # dots, how far they fly, turned by
 
@@ -3653,10 +3656,11 @@ def api_song_spectrum(sid):
     return jsonify({"frames": frames, "bands": VIS_BANDS, "wave": VIS_WAVE, "b": base64.b64encode(bands.tobytes()).decode(), "w": base64.b64encode(wave.tobytes()).decode()})
 
 
-def beat_thumps(secs, trans, pulse, total):
+def beat_thumps(secs, trans, pulse, total, frame0=0):
     """The thumps on the finished edit (cuts + transitions + overlays): zoom terms, Flicker / Fade Out shades,
     heavy-beat flash frames. Each beat belongs to one cut and only acts while that cut is on screen."""
     terms, shade, flashes = [], {}, []
+    pulse["_rot"], pulse["_rgb"], pulse["_slam"] = [], {}, []             # Slam: tilt terms, colour split {px: frames}, blur [(frame, amount)]
     pulse["_shx"], pulse["_shy"], pulse["_spark"] = [], [], []          # Screen Shake (shift terms) and Sparkle Burst (frames) of this graph
     if not (pulse["on"] and pulse["intensity"] > 0):
         return terms, shade, flashes
@@ -3679,6 +3683,26 @@ def beat_thumps(secs, trans, pulse, total):
                 terms.append(f"{0.05 * I * st:.4f}*{on}")
                 pulse["_shx"].append(f"{0.018 * I * st:.4f}*iw*sin((in-({G}))*2.9)*(1-(in-({G}))/{SHAKE_FRAMES})*{on}")
                 pulse["_shy"].append(f"{0.014 * I * st:.4f}*ih*cos((in-({G}))*3.7)*(1-(in-({G}))/{SHAKE_FRAMES})*{on}")
+                continue
+            if kind == "slam":
+                G = cf0 + k
+                p = (1.0 if heavy else SLAM_LIGHT) * I * st
+                on = f"between(in-({G}),0,{SLAM_FRAMES - 1})*between(in,{max(0, cf0)},{cf0 + L - 1})"
+                e = f"exp(-(in-({G}))/3.1)"
+                terms.append(f"{0.17 * p:.4f}*{e}*{on}")
+                pulse["_shx"].append(f"{0.012 * p:.4f}*iw*cos((in-({G}))*2.5)*{e}*{on}")
+                pulse["_shy"].append(f"{0.012 * p:.4f}*ih*cos((in-({G}))*2.1+0.9)*{e}*{on}")
+                sign = 1 if ((G + frame0) // 7) % 2 else -1
+                pulse["_rot"].append(f"{sign * 2.1 * p:.4f}*{e}*cos((in-({G}))*0.55)*{on}".replace("in", "n"))
+                for d, w in enumerate(SLAM_RGB):
+                    if inside(k + d):
+                        px = max(1, round(0.011 * p * w * OUTPUT_W))
+                        pulse["_rgb"].setdefault(px, []).append(cf0 + k + d)
+                        pulse["_slam"].append((cf0 + k + d, 0.08 * p * THUMP_BLUR_W[d]))
+                if heavy:
+                    for d, a in enumerate((0.5, 0.22)):
+                        if inside(k + d):
+                            shade.setdefault(("white", round(min(1.0, a * st * I), 2)), []).append(cf0 + k + d)
                 continue
             if kind in ("flicker", "fade"):
                 tab = enumerate(FLICKER_ALPHA) if kind == "flicker" else FADE_ALPHA.items()
@@ -4324,7 +4348,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
     if govs_:
         cur = gov_layers(cur, chains, inputs, n_in, govs_, frame0, total, pulse.get("tag") or os.path.join(WORK_DIR, "x"))
     # ...then the thumps act on everything, overlays included (zoom, Flicker / Fade Out, heavy flash)
-    zt, shade, flashes = beat_thumps(secs, trans, pulse, total)
+    zt, shade, flashes = beat_thumps(secs, trans, pulse, total, frame0)
     cflash = {}
     if pulse.get("cutflash"):                           # Camera velocity: a flash on every cut (= the page's VCAM_FLASH)
         for s in secs:
@@ -4337,10 +4361,14 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         cur = spark_layers(cur, chains, inputs, n_in, pulse["_spark"], total)
     th = []
     if zt:
+        if pulse.get("_rot"):                   # (turned first; the zoom of the same hit keeps the corners out of sight)
+            th.append(f"format=gbrp,rotate=a='({'+'.join(pulse['_rot'])})*PI/180':ow=iw:oh=ih:c=black:bilinear=1")
         shx = "+(" + "+".join(pulse["_shx"]) + ")" if pulse.get("_shx") else ""
         shy = "+(" + "+".join(pulse["_shy"]) + ")" if pulse.get("_shy") else ""
         th += [f"zoompan=z='1+{'+'.join(zt)}':x='iw/2-(iw/zoom/2){shx}':y='ih/2-(ih/zoom/2){shy}':d=1:s={OUTPUT_W}x{OUTPUT_H}:fps={FPS}",
                "setpts=PTS-STARTPTS"]
+    if pulse.get("_rgb"):
+        th.append("format=gbrp," + ",".join(f"rgbashift=rh={-px}:bh={px}:enable='{frame_ranges(sorted(set(fr)))}'" for px, fr in sorted(pulse["_rgb"].items())))
     if shade:                                   # (drawbox blends colour correctly only in 4:4:4)
         th.append("format=yuv444p," + ",".join(
             f"drawbox=x=0:y=0:w=iw:h=ih:color={col}@{a:.2f}:t=fill:enable='{frame_ranges(fr)}'"
@@ -4364,6 +4392,9 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             for f, a in punch_blur(secs, trans, i, T).items():
                 if 0 <= f < total:
                     lv[f] = max(lv.get(f, 0), a)
+    for f, a in pulse.get("_slam") or []:                 # ...and on a Slam
+        if a >= THUMP_LEVELS[0] * 0.75:
+            lv[f] = max(lv.get(f, 0), min(a, THUMP_LEVELS[-1]))
     if (pulse["on"] and pulse["intensity"] > 0 and pulse.get("mblur")) or lv:
         for i, s in enumerate(secs):
             tin, tout, _, _ = section_windows(secs, trans, i)
@@ -4962,9 +4993,18 @@ def api_img_subject():
     except Exception as e:
         return err(_ai_model_error(e), 500)
     rgba = np.array(img)
+    if request.form.get("clean") == "1":
+        mask_a = _flat_ground(rgba, mask_a)
     a = np.minimum(mask_a, rgba[:, :, 3])    # keep any transparency the layer had
+    if request.form.get("clean") == "1":      # Puppet: a crisp edge without the old background's halo
+        try:
+            a = _clean_cutout(rgba, a)
+        except Exception:
+            pass
     cut = rgba.copy()
     cut[:, :, 3] = a
+    if request.form.get("clean") == "1":
+        cut = _unmix_edge(cut, rgba)
     out = Image.fromarray(cut, "RGBA")
     if outline:
         try:
@@ -5391,7 +5431,549 @@ def api_img_inpaint():
     fill = cv2.resize(cv2.inpaint(sm, (hm > 0).astype(np.uint8), max(1, round(radius * sc_)), method), (W, H), interpolation=cv2.INTER_CUBIC)
     soft = (cv2.GaussianBlur(hole, (0, 0), feather).astype(np.float32) if feather > 0 else hole.astype(np.float32))[..., None] / 255
     out = (img * (1 - soft) + fill * soft).astype(np.uint8)
-    return jsonify(png=_png_url(np.dstack([out, rgba[:, :, 3]])))
+    alpha = rgba[:, :, 3]
+    if request.form.get("alpha") == "fill":          # Puppet's Cut: the see-through edge is filled in too (a hole inside the body closes, the outside stays clear)
+        am = cv2.resize(alpha, (sm.shape[1], sm.shape[0]), interpolation=cv2.INTER_AREA)
+        af = cv2.resize(cv2.inpaint(am, (hm > 0).astype(np.uint8), max(1, round(radius * sc_)), method), (W, H), interpolation=cv2.INTER_CUBIC)
+        af = np.where(af > 140, 255, np.where(af < 60, 0, af)).astype(np.float32)
+        alpha = (alpha * (1 - soft[..., 0]) + af * soft[..., 0]).astype(np.uint8)
+    return jsonify(png=_png_url(np.dstack([out, alpha])))
+
+
+def _pup_cut(rgba, loop):
+    import cv2
+    import numpy as np
+    """Cut a limb out of a flat picture. rgba: HxWx4 uint8, loop: HxW uint8 (255 inside the drawn loop).
+    Returns piece rgba, rest rgba, joint (x, y) or None."""
+    H, W = loop.shape
+    a = rgba[:, :, 3]; op = a > 127; L = loop > 127
+    lab = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+    # flat shapes: the colours sorted into a small palette (a median first, so halftone dots and grain don't split shapes up)
+    sm = cv2.medianBlur(rgba[:, :, :3], 5)
+    lsm = cv2.cvtColor(sm, cv2.COLOR_RGB2LAB).astype(np.float32)
+    pix = lsm[op]
+    if len(pix) < 50:
+        return None
+    samp = pix[np.random.default_rng(1).choice(len(pix), min(len(pix), 40000), replace=False)]
+    K = 12
+    _, _, cen = cv2.kmeans(samp, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5), 2, cv2.KMEANS_PP_CENTERS)
+    flat3 = lsm.reshape(-1, 3); q = np.empty(len(flat3), np.int64)
+    for i0 in range(0, len(flat3), 262144):                 # in slices, so a big picture never needs gigabytes
+        q[i0:i0 + 262144] = np.argmin(((flat3[i0:i0 + 262144, None, :] - cen[None]) ** 2).sum(-1), 1)
+    q = q.reshape(H, W)
+    lab_ = np.zeros((H, W), np.int32); n = 1
+    for k in range(K):
+        nk, ck = cv2.connectedComponents((op & (q == k)).astype(np.uint8), connectivity=4)
+        m = ck > 0; lab_[m] = ck[m] + n - 1; n += nk - 1
+    ring0 = L & ~(cv2.erode(L.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+    if ring0.any() and op[L].mean() > 0.95:
+        qr = np.bincount(q[ring0 & op], minlength=K); kb = int(np.argmax(qr)); base = cen[kb]; near = np.sqrt(((cen - base) ** 2).sum(1)) < 9
+        if qr[near].sum() > 0.5 * qr.sum():
+            tt0 = np.bincount(lab_.ravel(), minlength=n); in0 = np.bincount(lab_[L].ravel(), minlength=n); alien = (in0 < 0.5 * tt0) & (tt0 > 12); alien[0] = False      # (hair that reaches into the loop stays)
+            dl = np.sqrt(((lab - np.median(lab[ring0 & near[q]], axis=0)) ** 2).sum(-1)); Lw = cv2.dilate(L.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(0.01 * max(H, W)) + 1,) * 2)) > 0      # (a loop drawn a little tight)
+            pc1 = Lw & op & (dl > max(6.0, 3 * float(np.median(dl[ring0 & near[q]])))) & ~alien[lab_]
+            pc1 = cv2.morphologyEx(pc1.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+            nf, lf, sf, _ = cv2.connectedComponentsWithStats(pc1.astype(np.uint8), connectivity=8)
+            if nf > 1:
+                okf = sf[:, cv2.CC_STAT_AREA] > 0.04 * sf[1:, cv2.CC_STAT_AREA].max(); okf[0] = False; pc1 = okf[lf]
+                ff = cv2.copyMakeBorder(pc1.astype(np.uint8) * 255, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0); cv2.floodFill(ff, np.zeros((H + 4, W + 4), np.uint8), (0, 0), 128); pc1 = (ff[1:-1, 1:-1] != 128) & op      # the white of the eye, enclosed by its lines
+            fy, fx = np.nonzero(pc1); oy, ox = np.nonzero(op)
+            if 20 < pc1.sum() < 0.9 * (L & op).sum() and np.hypot(np.ptp(fx), np.ptp(fy)) < 0.16 * np.hypot(np.ptp(ox), np.ptp(oy)):      # (small ones: an arm lying over the body is no eye)
+                soft = cv2.GaussianBlur(pc1.astype(np.float32), (0, 0), 0.7)
+                al_ = cv2.dilate(alien[lab_].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0; g = op & (cv2.dilate(pc1.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0); g |= op & Lw & (dl > 5) & ~al_
+                okp = op & ~g & ((dl <= 6) | alien[lab_]); _, ix = cv2.distanceTransformWithLabels((~okp).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+                yy, xx = np.nonzero(okp); lt = np.zeros((ix.max() + 1, 3), np.uint8); lt[ix[yy, xx]] = sm[yy, xx]; out = rgba.copy(); fl_ = cv2.medianBlur(lt[ix], 5); out[g, :3] = fl_[g]
+                pc = rgba.copy(); pc[:, :, 3] = (np.clip(soft, 0, 1) * a).astype(np.uint8); pc[pc[:, :, 3] == 0] = 0; ys, xs = np.nonzero(pc1)
+                return pc, out, (float(xs.min() + xs.max()) / 2, float(ys.min() + ys.max()) / 2), None
+    small = np.bincount(lab_.ravel(), minlength=n) < 12
+    small[0] = False; lab_[small[lab_]] = 0                 # crumbs count as edge pixels
+    gx = cv2.Sobel(lsm[:, :, 0], cv2.CV_32F, 1, 0, ksize=3); gy = cv2.Sobel(lsm[:, :, 0], cv2.CV_32F, 0, 1, ksize=3)
+    edge = (np.abs(gx) + np.abs(gy)) > 60
+    tot = np.bincount(lab_.ravel(), minlength=n); ins = np.bincount(lab_[L].ravel(), minlength=n)
+    frac = ins / np.maximum(tot, 1); loopop0 = max(1, int((L & op).sum()))
+    take = (tot >= 12) & ((frac > 0.9) | ((frac > 0.55) & (ins > 0.04 * loopop0))); take[0] = False      # small bits the loop cuts through stay where they are
+    loopop0 = max(1, int((L & op).sum()))
+    tk1 = take.copy()
+    per = L & ~cv2.erode(L.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    pin = np.bincount(lab_[per].ravel(), minlength=n) / max(1, int(per.sum()))
+    take |= (ins > 0.25 * loopop0) & (pin < 0.35); take[0] = False            # a big part of what the loop holds is part of the piece, even if that shape carries on outside
+    # shapes in the piece's own colours also stay with it inside the loop (a sleeve the same colour as the coat behind it: the loop decides);
+    # shapes in other colours that mostly lie outside are what the limb lay on top of, and are left behind
+    cl = np.zeros(n, np.int64)
+    ys_, xs_ = np.nonzero(lab_ > 0); cl[lab_[ys_, xs_]] = q[ys_, xs_]
+    wt = np.bincount(cl[tk1], weights=ins[tk1], minlength=K); core = (wt > 0.1 * max(1, wt.sum())) & (cen[:, 0] > 70)   # (not the ink: lines are everywhere)
+    take |= core[cl] & (ins > 0); take[0] = False
+    if core.any():                                              # shading of the limb's own colours (a darker skin tone) that the loop cuts through goes with it too
+        dmin = np.sqrt(((cen[:, None, :] - cen[None, core, :]) ** 2).sum(-1)).min(1)
+        take |= (dmin[cl] < 45) & (cen[cl][:, 0] > 70) & (frac > 0.25); take[0] = False
+    p0 = take[lab_] & L
+    loopop = (L & op).sum()
+    if loopop < 20:
+        return None
+    if p0.sum() < 0.12 * loopop:                       # no clear shapes inside: take the whole loop
+        piece = L & op
+    else:
+        keep0 = op & ~p0 & (lab_ > 0) & ~take[lab_]
+        dp = cv2.distanceTransform((~p0).astype(np.uint8), cv2.DIST_L2, 3)
+        dk = cv2.distanceTransform((~keep0).astype(np.uint8), cv2.DIST_L2, 3)
+        rest_in = L & op & ~p0
+        piece = p0 | (rest_in & (lab_ == 0) & (dp <= dk))            # the soft edge pixels go to the nearer shape
+        w = max(2.0, 0.006 * max(H, W))                                 # the outline round it comes along
+        dark = lab[:, :, 0] < 0.55 * max(30.0, float(np.median(lab[:, :, 0][piece])))
+        piece |= rest_in & (((dp <= w * 1.2) & dark) | ((dp <= 1.5) & edge))
+        piece = cv2.morphologyEx(piece.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+        piece &= L & op
+        # dark clothes, soft shading: the limb and what it hangs on share their colours, so the shapes say little and the limb comes out torn.
+        # When a good part of what lies well inside the loop was left behind although it has the limb's own colours, the drawn line decides.
+        deep = (cv2.distanceTransform(cv2.copyMakeBorder(L.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3)[1:-1, 1:-1] > max(2.0, 0.004 * max(H, W))) & op
+        miss = deep & ~piece
+        if piece.any():
+            pc_, pn_ = np.unique(q[piece], return_counts=True); own = pc_[pn_ > 0.08 * pn_.sum()]
+            dd = np.sqrt(((cen[:, None, :] - cen[None, own, :]) ** 2).sum(-1)).min(1) if len(own) else np.full(K, 1e9)
+            over = take[lab_] & ~L & op & (frac[lab_] > 0.75)              # (and the same when it would drag a good part of the parent along)
+            if (miss & (dd[q] < 16)).sum() > 0.03 * loopop or over.sum() > 0.04 * loopop:
+                p0 = np.zeros_like(p0); piece = L & op
+                nP, lP, sP, _ = cv2.connectedComponentsWithStats(piece.astype(np.uint8), connectivity=8)      # (no crumbs of a neighbour the loop grazed)
+                if nP > 2:
+                    okp = sP[:, cv2.CC_STAT_AREA] > 0.04 * sP[1:, cv2.CC_STAT_AREA].max(); okp[0] = False; piece = okp[lP]
+    # the joint: the middle of where the piece was cut off (piece pixels on the loop's edge that still touch the picture outside)
+    ring = cv2.dilate(L.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    outside = op & ~L
+    cutl = piece & cv2.dilate(outside.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool) & ring & ~cv2.erode(L.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+    joint = None; r = 0; cutk = cutl
+    if cutl.sum() >= 4:
+        nn, cl, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(cutl.astype(np.uint8), np.ones((5, 5), np.uint8)), connectivity=8)
+        # several places where the loop crosses the drawing: the joint is the one that leads to the main body
+        nb, bl, bst, _ = cv2.connectedComponentsWithStats(outside.astype(np.uint8), connectivity=8)
+        if nb > 1:
+            mb = 1 + int(np.argmax(bst[1:, cv2.CC_STAT_AREA])); mainb = cv2.dilate((bl == mb).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+            score = [((cutl & (cl == i) & mainb).sum(), st[i, cv2.CC_STAT_AREA]) for i in range(1, nn)]
+            k = 1 + max(range(nn - 1), key=lambda i: score[i])
+        else:
+            k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        cutk = cutl & (cl == k); ys, xs = np.nonzero(cutk)
+        if len(xs):
+            joint = (float(xs.mean()), float(ys.mean()))
+            r = 0.5 * float(max(np.hypot(xs - joint[0], ys - joint[1]).max() * 2, 6))
+    # an arm hanging down the side of a coat is cut along its whole length: the middle of that line is its elbow, not its joint. The joint is the
+    # end of the limb where the line begins (the hand is free, the shoulder is not).
+    if joint is not None and cutk.sum() >= 4:
+        ys, xs = np.nonzero(piece); mu = np.array([xs.mean(), ys.mean()]); ev_, vec = np.linalg.eigh(np.cov(np.stack([xs - mu[0], ys - mu[1]])))
+        ax_ = vec[:, 1]; tt = (xs - mu[0]) * ax_[0] + (ys - mu[1]) * ax_[1]; e0, e1 = np.percentile(tt, (0.5, 99.5)); ln = max(1.0, e1 - e0)
+        cy_, cx_ = np.nonzero(cutl); ct = (cx_ - mu[0]) * ax_[0] + (cy_ - mu[1]) * ax_[1]; c0, c1 = np.percentile(ct, (2, 98))
+        wd = 2 * float(np.percentile(cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)[piece], 90))
+        if ln > 2.2 * wd and (c1 - c0) > 0.35 * ln and (c1 - c0) > 1.6 * wd:
+            lo = (c0 - e0) <= (e1 - c1)
+            if abs((c0 - e0) - (e1 - c1)) < 0.18 * ln:          # touching at both ends (a hand on the trousers): limbs hang from their upper end
+                lo = ax_[1] > 0
+            sel_ = tt < e0 + 1.1 * wd if lo else tt > e1 - 1.1 * wd
+            joint = (float(xs[sel_].mean()), float(ys[sel_].mean())); r = 0.55 * wd
+            cutk = cutl & (((np.arange(W)[None, :] - joint[0]) ** 2 + (np.arange(H)[:, None] - joint[1]) ** 2) < (1.3 * wd) ** 2)
+            if not cutk.any():
+                cutk = cutl
+    # a sliver of the same shape just past the loop (the loop drawn a little short) goes with it
+    stub = take[lab_] & ~L & (frac[lab_] > 0.75) & bool(p0.any())
+    if stub.any():
+        stub = cv2.dilate(stub.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & op & ~L
+        dk2 = cv2.distanceTransform((~stub).astype(np.uint8), cv2.DIST_L2, 3)
+        piece = piece | stub | (op & ~L & (dk2 <= max(2.0, 0.006 * max(H, W)) * 1.2) & (lab[:, :, 0] < 60))
+    # what is left: the hole filled with the flat colours around it
+    hole = piece.copy()
+    if p0.sum() >= 0.12 * loopop:                       # the line that ran round the piece goes too (the fill redraws what was under it)
+        wl = max(2.0, 0.006 * max(H, W)); dpc = cv2.distanceTransform((~piece).astype(np.uint8), cv2.DIST_L2, 3)
+        dk_ = lab[:, :, 0] < 0.55 * max(30.0, float(np.median(lab[:, :, 0][piece])))
+        g8 = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2GRAY)
+        thin = cv2.morphologyEx(g8, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(wl * 3) | 1, int(wl * 3) | 1))) > 25
+        hole |= op & (dpc <= wl * 1.5) & (dk_ | edge) & ~(lab_ > 0) | (op & (dpc <= wl * 1.5) & L & (dk_ | edge)) | (op & (dpc <= wl * 2) & thin)
+    hole = hole.astype(np.uint8) * 255
+    out = rgba.copy()
+    hole_d = cv2.dilate(hole, np.ones((3, 3), np.uint8))
+    bgr = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2BGR)
+    rad = int(max(3, 0.01 * max(H, W)))
+    fill = cv2.inpaint(bgr, hole_d, rad, cv2.INPAINT_TELEA)
+    # flat art: every hole pixel takes the colour of the nearest big flat shape (not of a thin line), so fills stay crisp and flat
+    big = (lab_ > 0) & (tot[lab_] > 0.002 * H * W) & (hole_d == 0)
+    brd = (cv2.dilate(hole_d, np.ones((5, 5), np.uint8)) > 0) & (hole_d == 0)           # only shapes with a real share of the hole's edge fill it
+    cb = np.bincount(lab_[brd & big].ravel(), minlength=n)
+    okc = cb >= 0.12 * max(1, cb.sum())
+    lw_ = 0.011 * max(H, W)                              # the drawing's own outline is one long thin shape: it never fills anything as long as a real colour is there
+    for k in np.nonzero(okc)[0]:
+        m_k = lab_ == k
+        if np.median(lab[:, :, 0][m_k]) < 70 and cv2.distanceTransform(cv2.copyMakeBorder(m_k.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3).max() < lw_ and okc.sum() > 1:
+            okc[k] = False
+    if not okc.any() or not (big & okc[lab_]).any():
+        okc = cb >= 0.12 * max(1, cb.sum())
+    big &= okc[lab_]
+    if big.sum() > 50:
+        src = np.where(big, 0, 255).astype(np.uint8)
+        _, idx = cv2.distanceTransformWithLabels(src, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        ys, xs = np.nonzero(big); lut = np.zeros((idx.max() + 1,), np.int32)
+        lut[idx[ys, xs]] = lab_[ys, xs]                     # nearest big shape ...
+        cid = lut[idx]
+        med = np.zeros((n, 3), np.uint8)                    # ... painted in that shape's own typical colour
+        for k in np.unique(cid[hole_d > 0]):
+            med[k] = np.median(bgr[lab_ == k], axis=0)
+        vor = med[cid]
+        hd_ = hole_d > 0
+        fill = fill.copy(); fill[hd_] = cv2.medianBlur(vor, 5)[hd_]
+    # what is behind the piece is only filled where the body closes round it (a notch or a hole no wider than the limb);
+    # past the body's own edge (legs under a skirt) it stays see-through
+    dtp = cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)
+    pw = float(np.percentile(dtp[piece], 90)) if piece.any() else 2.0        # the limb's usual half-width (a spread hand doesn't count)
+    rim_ = piece & ~(cv2.erode(piece.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0); nb_ = cv2.dilate((op & ~piece).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    over = float((rim_ & nb_).sum()) / max(1, int(rim_.sum()))              # how much of its outline lies against the body: an arm across the chest (a lot) or a leg under a skirt (little)
+    kk = 2 * int(round((0.7 if over < 0.34 else 1.7) * pw)) + 1
+    left = (op & ~piece).astype(np.uint8) * 255
+    shut = lambda k_: cv2.morphologyEx(cv2.copyMakeBorder(left, k_, k_, k_, k_, cv2.BORDER_CONSTANT, value=0), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_, k_)))[k_:-k_, k_:-k_]
+    closed = shut(kk)
+    yp, xp = np.nonzero(piece); yo = np.nonzero(op.any(1))[0]; yb, xb = np.nonzero(left)
+    if len(yp) and len(yb) and yp.max() > yo.max() - 0.06 * (yo.max() - yo.min()) and yp.mean() > yb.mean():
+        closed = shut(2 * int(round(0.7 * pw)) + 1)          # a leg: it goes under the body, nothing is painted where it stood
+    elif over >= 0.34:                      # a leg standing against the other leg has a lot of contact too, but only on one side: behind it there is nothing. Body has to be on both sides
+        q4 = max(1, min(H, W) // 260); lq = (cv2.resize(left, (max(1, W // q4), max(1, H // q4)), interpolation=cv2.INTER_AREA) > 127).astype(np.uint8); R_ = max(3, int(round(3.4 * pw / q4))); votes = np.zeros(lq.shape, np.uint8)
+        for t_ in range(8):
+            c_, s_ = float(np.cos(np.pi * t_ / 8)), float(np.sin(np.pi * t_ / 8)); side = []
+            for sg in (1, -1):
+                ker = np.zeros((2 * R_ + 1, 2 * R_ + 1), np.uint8); cv2.line(ker, (R_, R_), (int(round(R_ + sg * c_ * R_)), int(round(R_ + sg * s_ * R_))), 1, 1); side.append(cv2.dilate(lq, ker, borderType=cv2.BORDER_CONSTANT, borderValue=0))
+            votes += side[0] & side[1]
+        both = cv2.resize(((votes >= 3) * 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR) > 127
+        k7 = 2 * int(round(0.7 * pw)) + 1; k7_ = shut(k7)
+        # round the shoulder or hip the body always goes on under the limb, so no gap opens when it turns (without a clear joint: the end of the limb nearest the body's middle)
+        pm = np.array([xp.mean(), yp.mean()]); P_ = np.stack([xp - pm[0], yp - pm[1]], 1); ax_ = np.linalg.eigh(P_.T @ P_)[1][:, 1]; pr = P_ @ ax_; mb = np.array([xb.mean(), yb.mean()]) if len(xb) else pm
+        ends = [pm + ax_ * np.percentile(pr, q_) for q_ in (12, 88)]; J_ = np.array(joint) if joint is not None else min(ends, key=lambda e_: np.hypot(*(e_ - mb))); yy_, xx_ = np.ogrid[:H, :W]
+        both |= (xx_ - J_[0]) ** 2 + (yy_ - J_[1]) ** 2 < (1.25 * pw) ** 2
+        closed = np.where(both | (left > 0), closed, k7_).astype(np.uint8)
+    ff = cv2.copyMakeBorder(closed, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0); msk = np.zeros((H + 4, W + 4), np.uint8)
+    cv2.floodFill(ff, msk, (0, 0), 128); closed = np.where(ff[1:-1, 1:-1] == 128, 0, 255).astype(np.uint8)      # holes inside the body close up
+    closed = cv2.morphologyEx(closed, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))       # no specks
+    am = cv2.GaussianBlur(closed, (0, 0), 0.8)
+    hd = hole_d > 0
+    out[:, :, :3][hd] = cv2.cvtColor(fill, cv2.COLOR_BGR2RGB)[hd]
+    # loose crumbs of outline left floating where the piece was are dropped
+    ra_ = out[:, :, 3] > 127
+    nI, lI, sI, _ = cv2.connectedComponentsWithStats(ra_.astype(np.uint8), connectivity=8)
+    if nI > 2:
+        bigI = sI[1:, cv2.CC_STAT_AREA].max(); near_p = cv2.dilate(piece.astype(np.uint8), np.ones((61, 61), np.uint8)).astype(bool)
+        for i in range(1, nI):
+            if sI[i, cv2.CC_STAT_AREA] < 0.02 * bigI and (near_p[lI == i].any() or sI[i, cv2.CC_STAT_AREA] < 0.002 * bigI):
+                out[:, :, 3][lI == i] = 0
+    pz = cv2.dilate(piece.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    out[:, :, 3][hd & pz] = am[hd & pz]
+    fringe = (a > 0) & ~op & (cv2.distanceTransform((~piece).astype(np.uint8), cv2.DIST_L2, 3) < 4) & (closed < 128)
+    out[:, :, 3][fringe] = 0                                  # the limb's own soft edge goes with it                  # only where the piece was can the outline of what is left change
+    # last tidy: no specks or faint ghosts left floating round the body
+    so = (out[:, :, 3] > 127).astype(np.uint8)
+    nF, lF, sF, _ = cv2.connectedComponentsWithStats(so, connectivity=8)
+    if nF > 2:
+        bigF = sF[1:, cv2.CC_STAT_AREA].max(); small = np.zeros(nF, bool); small[1:] = sF[1:, cv2.CC_STAT_AREA] < 0.006 * bigF
+        so[small[lF]] = 0; out[:, :, 3][small[lF]] = 0
+    out[:, :, 3][~cv2.dilate(so, np.ones((5, 5), np.uint8)).astype(bool)] = 0
+    # the piece, with a round end from the picture as it was, so the seam stays covered when it turns
+    pa = np.zeros((H, W), np.float32); pa[piece] = 1
+    if joint is not None and piece.any():
+        r = min(r, 1.2 * float(np.percentile(cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)[piece], 90)))
+    if joint is not None and r > 2:
+        disc = np.zeros((H, W), np.uint8); cv2.circle(disc, (int(round(joint[0])), int(round(joint[1]))), int(round(r * 1.05)), 255, -1, cv2.LINE_AA)
+        near = piece & (cv2.distanceTransform((~cutk).astype(np.uint8), cv2.DIST_L2, 3) < r * 0.8)
+        qs, qc = np.unique(q[near], return_counts=True)
+        same = np.isin(q, qs[qc > 0.12 * qc.sum()]) | (lab[:, :, 0] < 60)      # only the piece's own colours (and its line) carry on round the end
+        cap = (disc.astype(np.float32) / 255) * op * (~L) * (~piece) * same
+        pa = np.maximum(pa, cap)
+    pa = np.maximum(pa, (fringe & cv2.dilate(piece.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)).astype(np.float32))
+    pc = rgba.copy(); pc[:, :, 3] = (a.astype(np.float32) * pa).astype(np.uint8)
+    pc[pa == 0] = 0
+    nQ, lQ, sQ, _ = cv2.connectedComponentsWithStats((pc[:, :, 3] > 60).astype(np.uint8), connectivity=8)      # (no loose dots on the limb's picture either)
+    if nQ > 2:
+        dot = sQ[:, cv2.CC_STAT_AREA] < 0.012 * sQ[1:, cv2.CC_STAT_AREA].max(); dot[0] = False; pc[dot[lQ]] = 0
+    # a hidden extension past the cut, in the limb's own colours, for limbs that go UNDER what they hang on (legs under a skirt):
+    # when the body moves, the top of the leg is still there instead of a gap
+    ext = None
+    if joint is not None and piece.any():
+        ys, xs = np.nonzero(piece); d = np.array([xs.mean() - joint[0], ys.mean() - joint[1]]); dn = np.hypot(*d)
+        if dn > 1:
+            d /= dn; pw2 = float(np.percentile(cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)[piece], 90))
+            band = piece & (cv2.distanceTransform((~cutk).astype(np.uint8), cv2.DIST_L2, 3) < max(3.0, 0.5 * pw2))
+            grow = band.copy().astype(np.uint8); E = int(max(6, 1.2 * pw2))
+            for t in range(2, E + 1, 2):
+                Mx = np.float32([[1, 0, -d[0] * t], [0, 1, -d[1] * t]])
+                grow |= cv2.warpAffine(band.astype(np.uint8), Mx, (W, H), flags=cv2.INTER_NEAREST)
+            extm = (grow > 0) & ~(pa > 0)
+            if extm.any():
+                _, idx = cv2.distanceTransformWithLabels((~piece).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+                py_, px_ = np.nonzero(piece); lutc = np.zeros((idx.max() + 1, 4), np.uint8); lutc[idx[py_, px_]] = rgba[py_, px_]
+                ex = pc.copy(); fillc = lutc[idx]; ex[extm] = fillc[extm]; ex[extm, 3] = 255
+                ext = ex
+    pw_ = float(np.percentile(cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)[piece], 90)) if piece.any() else 2.0
+    inp = np.bincount(lab_[piece].ravel(), minlength=n); odd = (inp > 0) & (inp < 0.4 * tot) & (inp < 0.06 * max(1, piece.sum())); odd[0] = False      # a strip of the skirt caught between the hand and the hip
+    m = odd[lab_] & piece
+    if m.any():
+        m = cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & piece & (odd[lab_] | (lab_ == 0)); nO, lO, sO, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+        for i in range(1, nO):
+            c = lO == i
+            if cv2.distanceTransform(np.pad(c.astype(np.uint8), 1), cv2.DIST_L2, 3).max() < 0.35 * pw_ and (cv2.dilate(c.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool) & op & ~piece).any():
+                piece = piece & ~c; pc[c] = 0; out[c] = rgba[c]
+                if ext is not None:
+                    ext[c, 3] = 0
+    return _pup_own(piece, *_pup_hinge(rgba, piece, pc, out, joint, ext))
+
+
+def _pup_own(piece, pc, out, joint, ext):
+    import cv2
+    import numpy as np
+    """The round end under a sleeve or a hem was copied from what lies there: where that is another colour, it gets the limb's."""
+    core = cv2.erode(piece.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    if core.sum() < 60 or joint is None:
+        return pc, out, joint, ext
+    ys, xs = np.nonzero(piece); dv = np.hypot(xs - joint[0], ys - joint[1]); pw = float(np.percentile(cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 3)[piece], 90))
+    if np.percentile(dv, 98) < 4 * pw:                      # a head keeps its neck
+        return pc, out, joint, ext
+    _, idx = cv2.distanceTransformWithLabels((~core).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); ys, xs = np.nonzero(core)
+    for im in (pc, ext):
+        if im is None:
+            continue
+        lut = np.zeros((idx.max() + 1, 3), np.uint8); lut[idx[ys, xs]] = im[ys, xs, :3]; near = cv2.medianBlur(lut[idx], 5)
+        L1, L2 = (cv2.cvtColor(c, cv2.COLOR_RGB2LAB).astype(np.float32) for c in (im[:, :, :3].copy(), near)); m = (im[:, :, 3] > 0) & ~piece & (np.abs(L1 - L2).sum(-1) > 22)
+        im[m, :3] = near[m]
+    return pc, out, joint, ext
+
+
+def _pup_hinge(rgba, piece, pc, out, joint, ext):
+    import cv2
+    import numpy as np
+    """Clean joints for a cut limb. In the middle of a limb (elbow, knee) both halves get the same round end, like the hinge of a paper
+    puppet: they stay joined however far they bend, and at rest nothing changes. At a shoulder or hip the limb's own end is rounded and the
+    corners stay on the body. Slivers of outline left standing beside the hole go with the limb."""
+    H, W = piece.shape; a0 = rgba[:, :, 3]; op = a0 > 127
+    if joint is None or piece.sum() < 60:
+        return pc, out, joint, ext
+    for im in (pc, out):
+        al = (im[:, :, 3] > 60).astype(np.uint8); hair = (al > 0) & ~(cv2.dilate(cv2.morphologyEx(al, cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)), np.ones((5, 5), np.uint8)) > 0)
+        im[:, :, 3][hair & (cv2.distanceTransform((~piece).astype(np.uint8), cv2.DIST_L2, 3) < 0.02 * max(H, W))] = 0
+    dt = cv2.distanceTransform(piece.astype(np.uint8), cv2.DIST_L2, 5)
+    pw = float(np.percentile(dt[piece], 90)); Y, X = np.mgrid[0:H, 0:W].astype(np.float32)
+    # thin slivers along the hole
+    so = (out[:, :, 3] > 127).astype(np.uint8); k = 2 * max(1, int(round(0.24 * pw))) + 1
+    thin = (so > 0) & ~(cv2.dilate(cv2.morphologyEx(so, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))), np.ones((3, 3), np.uint8)) > 0)
+    by = cv2.distanceTransform((~piece).astype(np.uint8), cv2.DIST_L2, 3) < max(3.0, 0.25 * pw)
+    nT, lT, sT, _ = cv2.connectedComponentsWithStats((thin & by).astype(np.uint8), connectivity=8)
+    for i in range(1, nT):
+        if sT[i, cv2.CC_STAT_AREA] < 0.06 * piece.sum():
+            m = lT == i; back = m & op & (np.abs(out[:, :, :3].astype(int) - rgba[:, :, :3].astype(int)).sum(-1) < 12)
+            out[m, 3] = 0; pc[back] = rgba[back]; piece = piece | back
+    # which way the limb runs at the joint
+    ys, xs = np.nonzero(piece); jx, jy = joint; dd = np.hypot(xs - jx, ys - jy); loc = dd < 4 * pw
+    d = np.array([xs[loc].mean() - jx, ys[loc].mean() - jy]) if loc.any() else np.array([xs.mean() - jx, ys.mean() - jy]); dn = float(np.hypot(*d))
+    if dn < 1:
+        return pc, out, joint, ext
+    d /= dn; nrm = np.array([-d[1], d[0]])
+
+    def cross(mask, cx, cy, off):                        # the limb's width at a point: from its middle out to both edges
+        o = [0.0, 0.0]
+        for i, sg in enumerate((-1, 1)):
+            t = 0.0
+            while t < 6 * pw:
+                x, y = int(round(cx + d[0] * off + nrm[0] * sg * t)), int(round(cy + d[1] * off + nrm[1] * sg * t))
+                if not (0 <= x < W and 0 <= y < H) or not mask[y, x]:
+                    break
+                t += 0.5
+            o[i] = t
+        return o
+    j0, d0, n0 = (jx, jy), d, nrm; mid = False
+    for _ in range(3):                                      # settle on the middle of the limb: the cut's own middle is often off to one side
+        here = cross(op, jx, jy, 0.15 * pw); wide = sum(here)
+        if not 0.8 * pw < wide < 3.4 * pw:
+            break
+        sh = (here[1] - here[0]) / 2; jx += nrm[0] * sh; jy += nrm[1] * sh
+        dd = np.hypot(xs - jx, ys - jy); loc = (dd < 4 * pw) & (dd > 0.5 * pw)
+        if not loc.any():
+            break
+        d = np.array([xs[loc].mean() - jx, ys[loc].mean() - jy]); dn = float(np.hypot(*d))
+        if dn < 1:
+            break
+        d /= dn; nrm = np.array([-d[1], d[0]])
+    else:
+        here = cross(op, jx, jy, 0); wide = sum(here); wb = np.median([sum(cross(op, jx, jy, -f * pw)) for f in (0.7, 1.1, 1.5)])
+        mid = 0.8 * pw < wide < 3.2 * pw and 0.7 * pw < wb < 1.5 * wide                  # as wide before the joint as at it: the middle of a limb
+    if mid:
+        tl = (xs - jx) * d[0] + (ys - jy) * d[1]; mid = np.percentile(tl, 98) > 1.7 * wide
+    if mid:
+        S = (X - jx) * d[0] + (Y - jy) * d[1]; lat = np.abs((X - jx) * nrm[0] + (Y - jy) * nrm[1]); st = op & (lat < 0.35 * wide); lc = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+        up, dn_ = st & (S < -0.25 * wide) & (S > -0.8 * wide), st & (S > 0.25 * wide) & (S < 0.8 * wide)
+        mid = up.sum() > 20 and dn_.sum() > 20 and piece[up].mean() < 0.35 and piece[dn_].mean() > 0.65 and float(np.abs(np.median(lc[up], 0) - np.median(lc[dn_], 0)).sum()) < 26
+    if not mid:
+        (jx, jy), d, nrm = j0, d0, n0
+    else:
+        jx += nrm[0] * (here[1] - here[0]) / 2; jy += nrm[1] * (here[1] - here[0]) / 2; R = wide / 2 + 0.5
+        S = (X - jx) * d[0] + (Y - jy) * d[1]; D = np.hypot(X - jx, Y - jy); disc = np.clip(R - D + 0.5, 0, 1)
+        lat = np.abs((X - jx) * nrm[0] + (Y - jy) * nrm[1]); zone = (lat < 1.6 * R) & (np.abs(S) < 2.2 * R)
+        ca = pc[:, :, 3].astype(np.float32) / 255; pa = out[:, :, 3].astype(np.float32) / 255; full = a0.astype(np.float32) / 255
+        ca = np.where(zone, np.where(S >= 0, full, full * disc), ca); pa = np.where(zone, np.where(S <= 0, full, full * disc), pa)
+        pc[:, :, 3] = (ca * 255).astype(np.uint8); pc[zone, :3] = rgba[zone, :3]; out[zone, :3] = rgba[zone, :3]; out[:, :, 3] = (pa * 255).astype(np.uint8)
+        for im, keep_far in ((pc, True), (out, False)):                       # nothing loose left over on either side
+            nC, lC, sC, _ = cv2.connectedComponentsWithStats((im[:, :, 3] > 40).astype(np.uint8), connectivity=8)
+            if nC > 2:
+                bad = sC[:, cv2.CC_STAT_AREA] < 0.03 * sC[1:, cv2.CC_STAT_AREA].max(); bad[0] = False; im[:, :, 3][bad[lC]] = 0
+        return pc, out, (float(jx), float(jy)), pc.copy()
+    # shoulder or hip: round the limb's end, the corners go back to the body
+    tl = (xs - jx) * d[0] + (ys - jy) * d[1]
+    if np.percentile(tl, 98) - np.percentile(tl, 2) < 4 * pw:                 # a head, a tail, a hat: no limb, stays as it was cut
+        return pc, out, joint, ext
+    inn = cross(piece, jx, jy, 0.6 * pw); R = max(0.9 * pw, min(1.5 * pw, sum(inn) / 2)) + 1
+    top = dt[min(H - 1, max(0, int(round(jy)))), min(W - 1, max(0, int(round(jx))))] > 0.4 * pw
+    cutp = piece & (cv2.dilate((op & ~piece).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+    if cutp.sum() > 5:
+        cy, cx = np.nonzero(cutp); cs = (cx - jx) * d[0] + (cy - jy) * d[1]; cl_ = (cx - jx) * nrm[0] + (cy - jy) * nrm[1]
+        t0 = cs < np.percentile(cs, 4) + 0.9 * pw; cs = cs[t0]; w_ = float(np.ptp(np.percentile(cl_[t0], (3, 97))))
+        if top and w_ > 0.72 * sum(inn):                    # cut straight across (a leg under a hem): the joint belongs on that line
+            m_ = float(np.median(cs)); jx += d[0] * m_; jy += d[1] * m_; joint = (float(jx), float(jy)); top = False; inn = cross(piece, jx, jy, 0.6 * pw)
+    if not top and sum(inn) > pw:                          # a hip: the joint goes to the middle of the limb
+        jx += nrm[0] * (inn[1] - inn[0]) / 2; jy += nrm[1] * (inn[1] - inn[0]) / 2; R = sum(inn) / 2 + 1; joint = (float(jx), float(jy))
+    S = (X - jx) * d[0] + (Y - jy) * d[1]; D = np.hypot(X - jx, Y - jy)
+    corner = (pc[:, :, 3] > 0) & (S < 0) & (D > R)
+    if top:                                  # a shoulder: the body keeps a ball of the same size under the limb's round end, so lifting it leaves no bite
+        ball = op & (D <= R - 1) & piece; add = (corner | ball) & op; bod = (out[:, :, 3] > 127)
+        kc = 2 * int(round(0.5 * pw)) + 1; add |= (cv2.morphologyEx((bod | add).astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kc, kc))) > 0) & op & ~bod & (D < 1.8 * R)
+        k = 2 * max(1, int(round(0.18 * pw))) + 1; al = cv2.morphologyEx((bod | add).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        spike = (bod | add) & ~al & (D < 2.5 * R); add &= ~spike
+        out[add] = rgba[add]; gone = spike & bod & op; out[spike, 3] = 0; pc[gone] = rgba[gone]; pc[corner & add, 3] = 0
+        nC, lC, sC, _ = cv2.connectedComponentsWithStats((pc[:, :, 3] > 40).astype(np.uint8), connectivity=8)
+        if nC > 2:
+            bad = sC[:, cv2.CC_STAT_AREA] < 0.03 * sC[1:, cv2.CC_STAT_AREA].max(); bad[0] = False; pc[:, :, 3][bad[lC]] = 0
+    if ext is not None:                                    # the hidden end under a skirt or a jacket is round as well, and in one piece
+        Re = max(R, 1.2 * pw); hid = (S < 0) & (D <= Re) & ((ext[:, :, 3] > 0) | (D <= R)); solid = pc[:, :, 3] > 250
+        _, idx = cv2.distanceTransformWithLabels((~solid).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        py_, px_ = np.nonzero(solid); lut = np.zeros((idx.max() + 1, 3), np.uint8); lut[idx[py_, px_]] = pc[py_, px_, :3]
+        ex = pc.copy(); m = hid & ~solid; ex[m, :3] = lut[idx][m]; ex[hid, 3] = np.maximum(pc[hid, 3], (np.clip(Re - D[hid] + 0.5, 0, 1) * 255).astype(np.uint8)); ex[(S < 0) & (D > Re + 1) & (pc[:, :, 3] == 0), 3] = 0
+        ext = ex
+    return pc, out, joint, ext
+
+
+def _pup_defringe(im, a0):
+    import cv2
+    import numpy as np
+    """The pale rim an old light background leaves on dark drawings: on a limb that moves in front of the body it shows as a thin white line."""
+    al = im[:, :, 3] > 0
+    d = cv2.distanceTransform(cv2.copyMakeBorder((a0 > 200).astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    core = al & (d >= 3)
+    if core.sum() < 50:
+        return im
+    _, idx = cv2.distanceTransformWithLabels((~core).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(core); lut = np.zeros((idx.max() + 1, 3), np.uint8); lut[idx[ys, xs]] = im[ys, xs, :3]; near = lut[idx]
+    g = lambda c: c.astype(np.float32) @ np.float32([0.299, 0.587, 0.114])
+    m = al & (d < 3) & (g(im[:, :, :3]) > g(near) + 34)
+    im[m, :3] = near[m]
+    return im
+
+
+def _flat_ground(rgba, mask):
+    import cv2
+    import numpy as np
+    """A drawing on a plain background: what the plain colour reaches from the picture's edge is background, the rest is the drawing.
+    The model alone hollows out pale fills (a pink dress on white); on anything but a plain background its mask is returned as it is."""
+    H, W = mask.shape
+    if (rgba[:, :, 3] < 250).mean() > 0.01 or min(H, W) < 24:
+        return mask
+    lab = cv2.cvtColor(rgba[:, :, :3].copy(), cv2.COLOR_RGB2LAB).astype(np.float32)
+    e = max(2, min(H, W) // 100)
+    rim = np.concatenate([lab[:e].reshape(-1, 3), lab[-e:].reshape(-1, 3), lab[:, :e].reshape(-1, 3), lab[:, -e:].reshape(-1, 3)])
+    bg = np.median(rim, axis=0)
+    if (np.sqrt(((rim - bg) ** 2).sum(-1)) < 7).mean() < 0.8:
+        return mask
+    near = (np.sqrt(((lab - bg) ** 2).sum(-1)) < 9).astype(np.uint8)
+    near = cv2.copyMakeBorder(near, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=1)
+    _, cc = cv2.connectedComponents(near, connectivity=4)
+    out = (cc == cc[0, 0])[1:-1, 1:-1]
+    # white socks on white paper: where the model is sure and the colour is not quite the paper's, the model wins
+    sure = cv2.morphologyEx((mask > 225).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)) > 0
+    keep = out & sure & (np.sqrt(((lab - bg) ** 2).sum(-1)) > 2.5)
+    fg = ~out | (cv2.morphologyEx(keep.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0)
+    n, l, st, _ = cv2.connectedComponentsWithStats(fg.astype(np.uint8), connectivity=8)      # a caption or a signature beside the figure is dropped
+    if n > 1:
+        big = st[1:, cv2.CC_STAT_AREA].max(); ok = st[:, cv2.CC_STAT_AREA] > 0.03 * big; ok[0] = False; fg = ok[l]
+    if not 0.01 < fg.mean() < 0.97:
+        return mask
+    return (fg * 255).astype(np.uint8)
+
+
+def _unmix_edge(cut, rgba):
+    import cv2
+    import numpy as np
+    """On a flat background: edge pixels that are part background, part drawing get the drawing's colour from just inside."""
+    a = cut[:, :, 3]; bg = rgba[:, :, :3][a < 4]
+    if len(bg) < 200:
+        return cut
+    b = np.median(bg, axis=0).astype(np.float32)
+    if float(np.percentile(np.abs(bg.astype(np.float32) - b).max(1), 80)) > 14:
+        return cut
+    d = cv2.distanceTransform(cv2.copyMakeBorder((a > 127).astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    core = d >= 3.4
+    if core.sum() < 50:
+        return cut
+    _, idx = cv2.distanceTransformWithLabels((~core).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(core); lut = np.zeros((idx.max() + 1, 3), np.float32); lut[idx[ys, xs]] = cv2.medianBlur(rgba[:, :, :3].copy(), 3)[ys, xs]; near = lut[idx]
+    c = rgba[:, :, :3].astype(np.float32); v = b - near; vv = (v * v).sum(-1); t = ((c - near) * v).sum(-1) / np.maximum(vv, 1); off = np.sqrt(((c - near - t[..., None] * v) ** 2).sum(-1))
+    m = (a > 0) & ~core & (((t > 0.04) & (off < 26)) | (d < 1.5)) & (vv > 400)
+    cut[m, :3] = near[m].astype(np.uint8)
+    return cut
+
+
+def _clean_cutout(rgba, a):
+    import cv2
+    import numpy as np
+    """Puppet: a drawing's cut-out with a clean edge - no halo of the old background, no stray specks."""
+    H, W = a.shape
+    solid = (a >= 128).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    if n > 1:
+        big = st[1:, cv2.CC_STAT_AREA].max()
+        keep = np.zeros(n, bool); keep[1:] = st[1:, cv2.CC_STAT_AREA] >= 0.02 * big
+        solid = keep[lab].astype(np.uint8)
+    bg = rgba[:, :, :3][a < 20]
+    if len(bg) > 100:
+        bgc = np.median(bg, axis=0).astype(np.float32)
+        lab_im = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+        bgl = cv2.cvtColor(bgc.astype(np.uint8)[None, None], cv2.COLOR_RGB2LAB).astype(np.float32)[0, 0]
+        near_bg = np.sqrt(((lab_im - bgl) ** 2).sum(-1)) < 38
+        # peel off the rim, a pixel at a time, while it is still the old background's colour (up to ~1% of the picture's size)
+        for _ in range(max(2, int(0.008 * max(H, W)))):
+            rim = solid.astype(bool) & ~cv2.erode(solid, np.ones((3, 3), np.uint8)).astype(bool)
+            peel = rim & near_bg
+            if not peel.any():
+                break
+            solid[peel] = 0
+        # a gap the figure closes round (an arm on the hip) on a flat black or strongly coloured ground: the same colour, a real area, no drawn line
+        chroma = abs(float(bgl[1]) - 128) + abs(float(bgl[2]) - 128); bl = lab_im[a < 20]
+        if (bgl[0] < 20 or chroma > 60) and float(np.percentile(np.sqrt(((bl - bgl) ** 2).sum(-1)), 90)) < 9:
+            nG, lG, sG, _ = cv2.connectedComponentsWithStats(((np.sqrt(((lab_im - bgl) ** 2).sum(-1)) < 14) & (solid > 0)).astype(np.uint8), connectivity=4)
+            for i in range(1, nG):
+                if sG[i, cv2.CC_STAT_AREA] > 0.0008 * H * W:
+                    m = lG == i; x0, y0, w0, h0 = sG[i, :4]; dm = cv2.distanceTransform(cv2.copyMakeBorder(m[y0:y0 + h0, x0:x0 + w0].astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3).max()
+                    if dm > 0.014 * max(H, W):
+                        g = cv2.dilate(cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))), np.ones((5, 5), np.uint8)); solid[(g > 0) & (lab_im[:, :, 0] < bgl[0] + 60 if bgl[0] < 20 else m)] = 0
+    soft = cv2.GaussianBlur(solid.astype(np.float32) * 255, (0, 0), 0.7)
+    return np.minimum(soft, rgba[:, :, 3].astype(np.float32)).astype(np.uint8)
+
+
+@app.post("/api/pup/cut")
+def api_pup_cut():
+    """Puppet's Cut: lift a limb out of a flat drawing along its own shapes, fill what was behind it, find its joint."""
+    f, m = request.files.get("file"), request.files.get("mask")
+    if not f or not m:
+        return err("No image.")
+    try:
+        import numpy as np
+        from PIL import Image
+        pil = Image.open(f.stream).convert("RGBA")
+        lp = np.array(Image.open(m.stream).convert("RGBA").resize(pil.size))[:, :, 3]
+        res = _pup_cut(np.array(pil), lp)
+    except Exception as e:
+        return err(f"Could not cut that picture: {e}")
+    if res is None:
+        return err("The loop has nothing of the picture inside it.")
+    piece, rest, joint, ext = res
+    a0 = np.array(pil)[:, :, 3]; piece = _pup_defringe(piece, a0); rest = _pup_defringe(rest, a0); ext = _pup_defringe(ext, a0) if ext is not None else None
+    return jsonify(piece=_png_url(piece[:, :, [2, 1, 0, 3]]), rest=_png_url(rest[:, :, [2, 1, 0, 3]]), joint=joint,
+                   ext=_png_url(ext[:, :, [2, 1, 0, 3]]) if ext is not None else None)       # the PNG writer takes BGRA
 
 
 FONT_PACK = ["Bebas Neue", "Anton", "Oswald", "Roboto Condensed", "Montserrat", "Poppins", "Archivo Black", "Playfair Display",
@@ -7243,7 +7825,7 @@ def api_i18n(code):
 @app.route("/api/status")
 def api_status():
     return jsonify({
-        "app": "kiru", "version": "1.2.3", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
+        "app": "kiru", "version": "1.3.0", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
         "ffmpeg": tool_version("ffmpeg"),
         "ffprobe": tool_version("ffprobe"),
         "librosa": importlib.util.find_spec("librosa") is not None,
@@ -7412,6 +7994,20 @@ def api_song_silent():
     SONGS[uid] = {"path": path, "play_path": path, "name": "No music yet", "duration": dur, "silent": True}
     n = int(dur * 100)
     return jsonify({"id": uid, "name": "No music yet", "url": f"/media/song/{uid}", "duration": round(dur, 4), "peaks": [0] * n, "peakRate": 100, "silent": True})
+
+
+@app.get("/api/song/<sid>/loud")
+@app.get("/api/audio/<sid>/loud")
+def api_song_loud(sid):
+    """How loud a song is (LUFS), so the preview can play every song at a comfortable level."""
+    a = SONGS.get(sid) or AUDIOS.get(sid)
+    if not a or a.get("silent"):
+        return jsonify(lufs=None)
+    if a.get("lufs") is None:
+        r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", a["path"], "-vn", "-af", "aresample=22050,ebur128=framelog=quiet", "-f", "null", "-"], timeout=120)
+        m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr or "")
+        a["lufs"] = float(m[-1]) if m else None
+    return jsonify(lufs=a["lufs"])
 
 
 @app.post("/api/song/<sid>/analyze")
@@ -8236,7 +8832,7 @@ def api_bake_start():
     jid = uuid.uuid4().hex[:12]
     folder = os.path.join(BAKE_DIR, jid)
     os.makedirs(folder, exist_ok=True)
-    BAKE[jid] = {"dir": folder, "n": int(_fnum(d.get("n"), 0, 1, 20000)), "fps": FPS, "alpha": bool(d.get("alpha"))}
+    BAKE[jid] = {"dir": folder, "n": int(_fnum(d.get("n"), 0, 1, 20000)), "fps": 60 if int(_fnum(d.get("fps"), 30, 1, 120)) == 60 else FPS, "alpha": bool(d.get("alpha"))}
     return jsonify(id=jid)
 
 
@@ -8247,6 +8843,14 @@ def api_bake_frame(jid, i):
         return err("Unknown bake.", 404)
     with open(os.path.join(b["dir"], f"f{i:05d}.{'png' if b['alpha'] else 'jpg'}"), "wb") as fh:
         fh.write(request.get_data())
+    return jsonify(ok=True)
+
+
+@app.post("/api/bake/<jid>/drop")
+def api_bake_drop(jid):
+    b = BAKE.pop(jid, None)
+    if b:
+        shutil.rmtree(b["dir"], ignore_errors=True)
     return jsonify(ok=True)
 
 
@@ -8262,7 +8866,14 @@ def api_bake_done(jid):
     out = os.path.join(BAKE_DIR, f"bg_{jid}.{'mov' if b['alpha'] else 'mp4'}")
     codec = (["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"] if b["alpha"]          # see-through: ProRes 4444 keeps the alpha
              else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", os.path.join(b["dir"], f"f%05d.{ext}"), *codec, out], capture_output=True, text=True)
+    q = request.get_json(silent=True) or {}
+    snd = AUDIOS.get(q.get("audio")) or SONGS.get(q.get("audio"))
+    song, amap = [], []
+    if snd and not b["alpha"]:                      # Animation: the film gets its song, from the beat it starts on, with a soft end
+        dur = b["n"] / b["fps"]
+        song = ["-ss", f"{_fnum(q.get('at'), 0, 0, 1e6):.4f}", "-t", f"{dur:.4f}", "-i", snd["path"]]
+        amap = ["-map", "0:v", "-map", "1:a:0", "-c:a", "aac", "-b:a", "256k", "-af", f"afade=t=out:st={max(0.0, dur - 0.6):.3f}:d=0.6", "-t", f"{dur:.4f}"]
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(b["fps"]), "-i", os.path.join(b["dir"], f"f%05d.{ext}"), *song, *codec, *amap, out], capture_output=True, text=True)
     shutil.rmtree(b["dir"], ignore_errors=True)
     BAKE.pop(jid, None)
     if r.returncode != 0 or not os.path.isfile(out):
@@ -9959,7 +10570,8 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
                 parts += [f"gblur@tb{li} sigma {cur[1] * ss:.3f}", f"gblur@tb{li} sigmaV {cur[2] * ss:.3f}"]
             fh.write(f"{k / FPS:.6f} " + ", ".join(parts) + ";\n")
     op0 = frames[0][0]
-    ch += f",sendcmd=f='{rel(cmd)}',premultiply=inplace=1"
+    still = not (vid or nin or nout or blur)            # one picture that only moves and fades
+    ch += ",premultiply=inplace=1" if still else f",sendcmd=f='{rel(cmd)}',premultiply=inplace=1"
     if blur:
         E = txa_pad(max(max(f[1], f[2]) for f in frames))     # clear margin so the blur never hits the edge
         Ep = int(round(E * ss))
@@ -9967,7 +10579,8 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
         W0, H0 = W0 + 2 * E, H0 + 2 * E
         ch += f",gblur@tb{li}=sigma={frames[0][1] * ss:.3f}:sigmaV={frames[0][2] * ss:.3f}:steps=3"
     # (premultiplied: scaling colour and alpha together is the opacity, with no dark fringes)
-    ch += f",colorchannelmixer@ta{li}=rr={op0:.4f}:gg={op0:.4f}:bb={op0:.4f}:aa={op0:.4f}"
+    if not still:
+        ch += f",colorchannelmixer@ta{li}=rr={op0:.4f}:gg={op0:.4f}:bb={op0:.4f}:aa={op0:.4f}"
     CW, CH = max(W, W0), max(H, H0)
     ch += f",scale={CW}:{CH}:flags={'area' if ss > 1 and W0 * ss > CW and H0 * ss > CH else 'bicubic'}"
     # corners of the text picture: scale -> 3D tilt about X (perspective) -> rotation -> position
@@ -10003,7 +10616,9 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
             R_ = 0.5 * _math.hypot(max(w0_, w1_), max(h0_, h1_))
             disp.append(_math.hypot(x1_ - x0_, y1_ - y0_) + 0.5 * _math.hypot(w1_ - w0_, h1_ - h0_) + abs(r1_ - r0_) * _math.pi / 180 * R_)
         segs = mb_segments(disp, c["mb"], max(W, H))
-    ch = subframe_warp(chains, ch, warp, segs, c["mb"]["a"] if c.get("mb") else 0, f"mbt{li}")
+    ch = subframe_warp(chains, ch, warp, segs, c["mb"]["a"] if c.get("mb") else 0, f"mbt{li}", still)
+    if still:                                # (opacity after the move: on premultiplied colour it is the same thing)
+        ch += f",sendcmd=f='{rel(cmd)}',colorchannelmixer@ta{li}=rr={op0:.4f}:gg={op0:.4f}:bb={op0:.4f}:aa={op0:.4f}"
     if skip:
         ch += f",trim=start_frame={skip},setpts=PTS-STARTPTS"
     ch += ",unpremultiply=inplace=1" + tl_place(c) + f"[ly{li}]"     # (setpts truncates: round to the frame)
@@ -10495,26 +11110,35 @@ def mb_segments(disp, mb, ref):
     return [tuple(x) for x in segs]
 
 
-def subframe_warp(chains, ch, warp, segs, a, tag):
+def still_loop(n):
+    """One finished picture, handed on n times: the frames share its memory and are only made when the next filter asks for them."""
+    return f"loop=loop=-1:size=1:start=0,setpts=N/{FPS}/TB,trim=end_frame={n}"
+
+
+def subframe_warp(chains, ch, warp, segs, a, tag, still=False):
     """True motion blur for a layer placed by one perspective warp whose corners are expressions of the frame time.
     ch = the linear chain up to the warp (premultiplied picture); warp(Tl) -> ",perspective=..." where Tl is that time.
     Each moving run of frames is warped K times at times spread over `a` of a frame and averaged (premultiplied, so
     edges stay clean). Same as the preview (tlDrawClip: K copies added with 'lighter'). -> the chain text after the warp."""
     if all(K <= 1 for _, _, K in segs):
-        return ch + warp(f"((in-1)/{FPS})")
+        return ch + (f",trim=end_frame=1,{still_loop(segs[-1][1])}" if still else "") + warp(f"((in-1)/{FPS})")
     tb = f"settb=1/{FPS},setpts=N"
+    if still:                                # a still picture is prepared once, whatever its layer does afterwards
+        ch += ",trim=end_frame=1"
     chains.append(ch + f",{tb},split={len(segs)}" + "".join(f"[{tag}g{i}]" for i in range(len(segs))))
     outs = []
     for i, (s0, s1, K) in enumerate(segs):
-        base = f"[{tag}g{i}]trim=start_frame={s0}:end_frame={s1},setpts=PTS-STARTPTS"
+        base = f"[{tag}g{i}]{still_loop(s1 - s0)}" if still else f"[{tag}g{i}]trim=start_frame={s0}:end_frame={s1},setpts=PTS-STARTPTS"
         if K <= 1:
             chains.append(base + warp(f"((in-1+{s0})/{FPS})") + f",{tb}[{tag}o{i}]")
         else:
-            chains.append(base + f",split={K}" + "".join(f"[{tag}s{i}_{j}]" for j in range(K)))
-            for j in range(K):
-                off = a * (j / (K - 1) - 0.5)
-                chains.append(f"[{tag}s{i}_{j}]null" + warp(f"((in-1+{s0}+{off:.5f})/{FPS})") + f",{tb}[{tag}w{i}_{j}]")
-            chains.append("".join(f"[{tag}w{i}_{j}]" for j in range(K)) + f"mix=inputs={K}:weights='{' '.join(['1'] * K)}',{tb}[{tag}o{i}]")
+            # one warp runs through all K moments of every frame, then each K pictures are averaged into one. (A warp of its own for every
+            # moment would keep a full-size lookup table each: a dozen moving layers needed several gigabytes.)
+            n_ = s1 - s0
+            many = (f"[{tag}g{i}]{still_loop(n_ * K)}" if still else
+                    base + f",{tb},tpad=stop_mode=clone:stop=1,fps={FPS * K},trim=end_frame={n_ * K},settb=1/{FPS * K},setpts=N")
+            chains.append(many + warp(f"((floor((in-1)/{K})+{s0}+{a:.5f}*(mod(in-1,{K})/{K - 1}-0.5))/{FPS})") +
+                          f",tmix=frames={K}:weights='{' '.join(['1'] * K)}',select='eq(mod(n,{K}),{K - 1})',{tb}[{tag}o{i}]")
         outs.append(f"[{tag}o{i}]")
     chains.append("".join(outs) + f"concat=n={len(outs)}:v=1:a=0,{tb}[{tag}cat]")
     return f"[{tag}cat]null"
@@ -11326,7 +11950,7 @@ def tl_parse_fx(fx):
             if e["t"] == "mosaic":
                 out[e["t"]]["block"] = _fnum(e.get("block"), 12, 2, 96)
             if isinstance(e.get("win"), list):               # only for these local frames (a transition's motion blur)
-                out[e["t"]]["win"] = [(int(_fnum(w[0], 0, 0, 10 ** 7)), int(_fnum(w[1], 0, 0, 10 ** 7))) for w in e["win"][:16]
+                out[e["t"]]["win"] = [(int(_fnum(w[0], 0, 0, 10 ** 7)), int(_fnum(w[1], 0, 0, 10 ** 7))) for w in e["win"][:96]
                                       if isinstance(w, (list, tuple)) and len(w) == 2]
             if e["t"] == "gkey":                           # Green Screen: the colour to remove
                 col = str(e.get("col") or "")
@@ -11438,14 +12062,15 @@ def gkey_numbers(f):
 
 
 def tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag):
-    """An Adjustment Layer: its effects, colour and blur are applied to everything under it (the picture so far), for as long as it lasts."""
-    p, s, N = c["p"], c["start"], c["dur"]
+    """An Adjustment Layer: its effects, colour and blur are applied to everything under it (the picture so far), for as long as it lasts.
+    off = frames of it that lie before the piece being rendered: every keyframe, window and random pattern goes on from there."""
+    p, s, N, off = c["p"], c["start"], c["dur"], int(c.get("off") or 0)
     chains.append(f"{cur}split[ajA{li}][ajB{li}]")
     ch = f"[ajB{li}]trim=start_frame={s}:end_frame={s + N},setpts=PTS-STARTPTS,format=rgba"
     lead = s > 0
     fxm = {k: v for k, v in (p.get("fx") or {}).items() if k != "gkey"}
     if fxm:
-        ch = tl_fx_source(fxm, ch, W, H, N, inputs, n_in, chains, f"J{li}", tag)
+        ch = tl_fx_source(fxm, ch, W, H, N, inputs, n_in, chains, f"J{li}", tag, off)
     if p["hue"] or p["sat"] or p["bri"]:
         ch += "," + tl_color_matrix(p["hue"], p["sat"], p["bri"])
     if p.get("grade"):
@@ -11458,22 +12083,23 @@ def tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag):
         or abs(p["rot"]) > 1e-6 or abs(p["pos"][0] - W / 2) > 1e-6 or abs(p["pos"][1] - H / 2) > 1e-6
     xo, yo = "0", "0"
     if moved:
-        ROT = kf_expr(c, "rot", "t") + (f"+{tl_fx_wiggle(fxa['wiggle'], 't')}" if on("wiggle") else "")
-        SC = f"({kf_expr(c, 'scale', 't')}/100)" + (f"*{tl_fx_pulse(fxa['pulse'], 't')}" if on("pulse") else "")
+        t0 = f"(t+{off / FPS:.6f})" if off else "t"
+        ROT = kf_expr(c, "rot", t0) + (f"+{tl_fx_wiggle(fxa['wiggle'], t0)}" if on("wiggle") else "")
+        SC = f"({kf_expr(c, 'scale', t0)}/100)" + (f"*{tl_fx_pulse(fxa['pulse'], t0)}" if on("pulse") else "")
         PX, PY = kf_expr(c, "pos", "T", 0), kf_expr(c, "pos", "T", 1)
         if on("shake"):
             sdx, sdy = tl_fx_shake(fxa["shake"], "T")
             PX, PY = f"({PX}+{sdx})", f"({PY}+{sdy})"
         ch += (f",format=rgba,rotate=a='({ROT})*PI/180':ow=iw:oh=ih:c=black@0,"
                f"scale=w='max(2,trunc({W}*{SC}/2)*2)':h='max(2,trunc({H}*{SC}/2)*2)':eval=frame:flags=bilinear")
-        TT = f"(t-{s / FPS:.6f})"
+        TT = f"(t-{(s - off) / FPS:.6f})"
         xo, yo = f"({PX})-w/2".replace("T", TT), f"({PY})-h/2".replace("T", TT)
     if "opacity" in c["kf"]:
         cmd = f"{tag}_ajo{li}.txt"
         with open(cmd, "w", encoding="utf-8") as fh:
             for k in range(N):
-                fh.write(f"{k / FPS:.6f} colorchannelmixer@ajo{li} aa {kf_value(c, 'opacity', k) / 100:.5f};\n")
-        ch += f",format=rgba,sendcmd=f='{os.path.relpath(cmd, UPLOAD_DIR).replace(chr(92), '/')}',colorchannelmixer@ajo{li}=aa={kf_value(c, 'opacity', 0) / 100:.5f}"
+                fh.write(f"{k / FPS:.6f} colorchannelmixer@ajo{li} aa {kf_value(c, 'opacity', k + off) / 100:.5f};\n")
+        ch += f",format=rgba,sendcmd=f='{os.path.relpath(cmd, UPLOAD_DIR).replace(chr(92), '/')}',colorchannelmixer@ajo{li}=aa={kf_value(c, 'opacity', off) / 100:.5f}"
     elif p["opacity"] < 99.99:
         ch += f",format=rgba,colorchannelmixer=aa={p['opacity'] / 100:.5f}"
     if lead:
@@ -11488,7 +12114,39 @@ def tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag):
     return f"[v{li}]"
 
 
+_TL_FX_RUN = ("mirror", "flipv", "gkey", "kmirror") + FX2_GEO + ("mosaic", "zblur", "sharp", "rgb", "chroma", "glitch", "vhs", "bloom", "leak") + FX2_POST + ("vig", "bars")   # the order they are drawn in
+
+
 def tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
+    """All effects of one layer. An effect that only runs on some frames (its `win`: a Slam's colour split on the hit frames) is made next to
+    the picture and switched in on those frames; everything else goes through _tl_fx_source in one go."""
+    if not any(f.get("win") for k, f in fx.items() if k != "mblur"):
+        return _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0)
+    runs = []
+    for key in _TL_FX_RUN:
+        if key in fx:
+            w = tuple(fx[key].get("win") or ())
+            if runs and runs[-1][0] == w:
+                runs[-1][1][key] = fx[key]
+            else:
+                runs.append((w, {key: fx[key]}))
+    for ri, (win, part) in enumerate(runs):
+        lab = f"{li}r{ri}"
+        if not win:
+            ch = _tl_fx_source(part, ch, mw, mh, N, inputs, n_in, chains, lab, tag, k0)
+            continue
+        on = [(max(0, a - k0), min(N - 1, b - k0)) for a, b in win if b >= k0 and a - k0 < N]
+        if not on:
+            continue
+        chains.append(ch + f",split[wfA{lab}][wfB{lab}]")
+        q = _tl_fx_source(part, f"[wfB{lab}]null", mw, mh, N, inputs, n_in, chains, lab, tag, k0)
+        chains.append(f"{q},format=gbrap[wfC{lab}]")
+        chains.append(f"[wfA{lab}]format=gbrap[wfD{lab}]")
+        ch = f"[wfD{lab}][wfC{lab}]blend=all_mode=normal:all_opacity=0:enable='" + "+".join(f"between(n,{a},{b})" for a, b in on) + "',format=rgba"
+    return ch
+
+
+def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
     """The picture effects, applied to the clip's own frame (mw x mh, RGBA) before crop / scale / position.
     Preserve the effective alpha after keying, mirroring and optional mosaic; later colour stylizers may not alter it."""
     if "mirror" in fx:
@@ -11563,8 +12221,8 @@ def tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
     if f and f["a"] > 0:
         A = max(2, round(f["a"] * 0.03 * mw))
         A2, P, B = max(1, A // 2), max(8, round(60 - f["s"] * 50)), 4
-        ch += (f",format=gbrap,rgbashift=rh={-A}:bh={A}:enable='lt(mod(n,{P}),{B})*eq(mod(n,2),0)',"
-               f"rgbashift=rh={A2}:bh={-A2}:gv={max(1, A2 // 2)}:enable='lt(mod(n,{P}),{B})*eq(mod(n,2),1)',format=rgba")
+        ch += (f",format=gbrap,rgbashift=rh={-A}:bh={A}:enable='lt(mod(n+{k0},{P}),{B})*eq(mod(n+{k0},2),0)',"
+               f"rgbashift=rh={A2}:bh={-A2}:gv={max(1, A2 // 2)}:enable='lt(mod(n+{k0},{P}),{B})*eq(mod(n+{k0},2),1)',format=rgba")
     f = fx.get("vhs")
     if f and f["a"] > 0:
         A = max(1, round(f["a"] * 0.006 * mw))
@@ -11583,7 +12241,7 @@ def tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
         lw = 480
         lh = max(2, int(round(lw * mh / mw / 2) * 2))
         per = 6 - f["s"] * 5
-        al = lambda k: f["a"] * (0.5 - 0.5 * _math.cos(2 * _math.pi * (k / FPS) / per))
+        al = lambda k: f["a"] * (0.5 - 0.5 * _math.cos(2 * _math.pi * ((k + k0) / FPS) / per))
         cmd = f"{tag}_tlk{li}.txt"
         with open(cmd, "w", encoding="utf-8") as fh:
             last = None
@@ -11771,6 +12429,8 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             chains.append(ch + f"[tlf{li}]")
             ch = f"{bg}[tlf{li}]overlay=shortest=1:format=auto,format=rgba"
     fxm = p.get("fx") or {}
+    still = (m.get("kind") == "photo" and not any(k_ in _TL_MOVING_FX or f_.get("win") for k_, f_ in fxm.items() if k_ != "mblur")
+             and not (isinstance(p.get("bgr"), dict) and p["bgr"].get("on") and p["bgr"].get("bg", "transparent") not in ("transparent", "color")))
     if fxm:                                            # Effects Library: on the clip's own picture, before crop / scale
         ch = tl_fx_source(fxm, ch, mw, mh, N, inputs, n_in, chains, li, tag)
     pt = fxm.get("posterize")
@@ -11804,7 +12464,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     if st and (st["ow"] > 0 or st["rad"] > 0):          # Clip Style: rounded corners, then the outline (inside the edge), on the cropped picture
         mpng, rpng = tl_style_pngs(px1 - px0, py1 - py0, st, not p.get("bgr"), tag, li)
         bgr = p.get("bgr")
-        cutout_outline = st["ow"] > 0 and isinstance(bgr, dict) and bgr.get("on") and bgr.get("bg", "transparent") == "transparent"
+        cutout_outline = st["ow"] > 0 and isinstance(bgr, dict) and bgr.get("on", True) and bgr.get("bg", "transparent") == "transparent"
         for png, kind_ in ((mpng, "m"), (rpng, "r")):
             if not png or (cutout_outline and kind_ == "r"):
                 continue
@@ -11843,7 +12503,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             chains.append(f"[tsRingDraw{li}][tsBase{li}]overlay=0:0:eof_action=repeat:format=auto[tsOutlineComp{li}]")
             chains.append(f"[tsRingMatte{li}]alphaextract[tsRingAlpha{li}]")
             chains.append(f"[tsKeepA{li}][tsRingAlpha{li}]blend=all_expr='max(A,B)'[tsFinalA{li}]")
-            chains.append(f"[tsOutlineComp{li}][tsFinalA{li}]alphamerge,format=rgba")
+            ch = f"[tsOutlineComp{li}][tsFinalA{li}]alphamerge,format=rgba"
     swp, shp = tl_scale_props(c)
     anim_s = any(k in c["kf"] for k in (swp, shp))
     anim_r = "rot" in c["kf"]
@@ -11919,7 +12579,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
                 R_ = 0.5 * _math.hypot(max(w0_, w1_), max(h0_, h1_))
                 disp.append(_math.hypot(x1_ - x0_, y1_ - y0_) + 0.5 * _math.hypot(w1_ - w0_, h1_ - h0_) + abs(r1_ - r0_) * _math.pi / 180 * R_)
             segs = mb_segments(disp, c["mb"], max(W, H))
-        ch = subframe_warp(chains, ch, warp, segs, c["mb"]["a"] if c.get("mb") else 0, f"mbl{li}")
+        ch = subframe_warp(chains, ch, warp, segs, c["mb"]["a"] if c.get("mb") else 0, f"mbl{li}", still)
         if blur > 0:
             ch += f",gblur=sigma={blur:.3f}"
         ch += ",unpremultiply=inplace=1"
@@ -11963,6 +12623,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             xe, ye = f"{xe}-{bpad}", f"{ye}-{bpad}"
         elif seethru:
             ch += ",unpremultiply=inplace=1"
+    still_now = still and not (anim_s or anim_r or anim_p)          # nothing in this layer ever changes: made once, shadow included
     if st and st["so"] > 0:                              # Clip Style: drop shadow / glow = the clip's own shape, blurred, coloured, shifted, under it
         import math
         sig = st["sb"] / 2
@@ -11974,6 +12635,8 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
                + f",format=rgba,lutrgb=r={int(sc_[1:3], 16)}:g={int(sc_[3:5], 16)}:b={int(sc_[5:7], 16)}:a='val*{st['so'] / 100:.4f}'[tsE{li}];"
                f"[tsE{li}][tsC{li}]overlay=x={M - sdx}:y={M - sdy}:eof_action=pass:format=auto,format=rgba")
         xe, ye = f"{xe}-{M - sdx}", f"{ye}-{M - sdy}"
+    if still_now:
+        ch += f",trim=end_frame=1,{still_loop(N + 1)}"
     # opacity: fixed -> alpha multiply; keyframed -> the same, driven frame by frame from the curve
     if "opacity" in c["kf"]:
         cmd = f"{tag}_op{li}.txt"
@@ -11999,30 +12662,41 @@ def tl_place(c):
 
 TL_CHUNK_LEN = int(_env_num("KIRU_CHUNK_S", 120) * FPS)     # pieces of two minutes
 TL_CHUNK_MIN = TL_CHUNK_LEN * 3 // 2   # a sequence longer than this (or with many layers) is rendered in pieces, so memory stays flat
-TL_CHUNK_LAYERS = 28               # a piece with more picture layers than this is halved again (down to 10 s)
+TL_CHUNK_LAYERS = 11               # a piece with more picture layers than this is halved again (down to about a second): every layer holds
+                                   # several full frames, so dozens of them at once would need more memory than most PCs have
+_TL_MOVING_FX = set(FX2_TIMED) | {"glitch", "vhs", "leak", "posterize"}      # effects whose picture changes from frame to frame
 _TL_PLAIN_FX = {"mirror", "flipv", "kmirror", "gkey", "sharp", "rgb", "chroma", "bloom", "vig", "bars"} | {"kaleido", "mtile", "swirl", "bulge", "dirblur", "rgbsmear", "glowedge", "streak", "halftone"} | set(FX2_LOOKS)     # effects that do not depend on the time
 
 
 def tl_windows(tl):
-    """Where a long / crowded sequence is cut into pieces: whole seconds, never inside a transition or a keyframed Adjustment Layer.
+    """Where a long / crowded sequence is cut into pieces: whole seconds, never inside a transition or a camera move on an Adjustment Layer.
     None = render it in one go."""
     total = tl["total"]
     vids = [c for c in tl["clips"] if not c["audioOnly"] and not c["hidden"]]
-    if total <= TL_CHUNK_MIN and len(vids) <= 40:
+    def load(a, b):                                       # how much a piece has to carry: effects and motion blur count as layers too
+        n = 0
+        for c in vids:
+            if c["start"] < b and c["start"] + c["dur"] > a:
+                fx = c["p"].get("fx") or {}
+                n += 1 + len(fx) * (1 if c["media"]["kind"] == "adj" else 0.5) + (0.5 if c.get("mb") else 0) + (0.5 if c["p"].get("blend", "normal") != "normal" else 0) + \
+                    (1 if c["p"].get("bgr") else 0) + (1 if c["p"].get("bgr") and (c["p"].get("style") or {}).get("ow") else 0)
+        return n
+    if total <= TL_CHUNK_MIN and load(0, total) <= TL_CHUNK_LAYERS:
         return None
     forbid = []
     for c in vids:
         tp = c.get("trp")
         if tp:
             forbid.append((c["start"] - (tp["h1"] if tp["side"] == "b" else 0) - 1, c["start"] + (tp["n"] if tp["side"] == "a" else tp["h2"]) + 1))
-        elif c["media"]["kind"] == "adj" and (c["kf"] or any(k in (c["p"].get("fx") or {}) for k in ("shake", "pulse", "wiggle", "glitch", "vhs") + FX2_TIMED)):
+        elif c["media"]["kind"] == "adj" and c.get("atr"):
             forbid.append((c["start"], c["start"] + c["dur"]))
     ok = lambda f: 0 < f < total and all(not (a < f < b) for a, b in forbid)
+    unit = 10 if int(tl.get("fps") or FPS) in (30, 60) else FPS         # (24 / 25 fps exports: only at whole seconds, where the frames line up)
 
     def snap(f, lo, hi):
-        f = int(round(f / FPS)) * FPS
-        for d in range(0, 60):
-            for cand in (f + d * FPS, f - d * FPS):
+        f = int(round(f / unit)) * unit
+        for d in range(0, 60 * FPS // unit):
+            for cand in (f + d * unit, f - d * unit):
                 if lo < cand < hi and ok(cand):
                     return cand
         return None
@@ -12038,14 +12712,42 @@ def tl_windows(tl):
     out, stack = [], wins[::-1]
     while stack:                                          # crowded pieces are halved
         a, b = stack.pop()
-        n = sum(1 for c in vids if c["start"] < b and c["start"] + c["dur"] > a)
-        mid = snap((a + b) / 2, a + 5 * FPS, b - 5 * FPS) if (n > TL_CHUNK_LAYERS and b - a >= 20 * FPS) else None
+        mid = snap((a + b) / 2, a, b) if (b - a >= 2 * unit and load(a, b) > TL_CHUNK_LAYERS) else None
         if mid:
             stack.append((mid, b))
             stack.append((a, mid))
         else:
             out.append((a, b))
     return out if len(out) > 1 else None
+
+
+def tl_shorten(c, d, n):
+    """The same clip from its frame d on, n frames long: keyframes, effect windows and the place in the file all move along, so nothing before
+    it has to be made. Returns None when something in it counts from its very first frame (then it is built whole and trimmed)."""
+    kind, fx = c["media"]["kind"], c["p"].get("fx") or {}
+    if kind not in ("photo", "text", "video") or c.get("curve") or c.get("trp") or any((c.get("ke") or {}).values()) or any(k in _TL_MOVING_FX or k in ("shake", "pulse", "wiggle") for k in fx):
+        return None
+    if kind == "text":
+        t = c["media"]["text"]
+        if t.get("video") or any((t["anim"].get(sl) or {}).get("type", "none") != "none" for sl in ("in", "out", "loop")):
+            return None
+    if kind == "video" and (d and c["speed"] < 0.99 or str(c["media"].get("name") or "").lower().endswith(".gif")):
+        return None
+    if isinstance(c["p"].get("bgr"), dict) and c["p"]["bgr"].get("bg") not in ("transparent", "color"):
+        return None
+    q = dict(c, dur=n, p=dict(c["p"]))
+    if kind == "video":
+        q["in"] = c["in"] + d * c["speed"] / FPS
+    kf = {}
+    for prop, ks in c["kf"].items():
+        kf[prop] = [[0, kf_value(c, prop, d)]] + [[k - d, v] for k, v in ks if d < k < d + n + 2] + [[n + 2, kf_value(c, prop, d + n + 2)]]
+    q["kf"] = kf
+    win = lambda w: [(x - d, y - d) for x, y in w if y - d >= -1 and x - d <= n + 1]
+    if fx:
+        q["p"]["fx"] = {k: (dict(f, win=win(f["win"]) or [(-9, -9)]) if f.get("win") else f) for k, f in fx.items()}
+    if c.get("mb") and c["mb"].get("win") is not None:
+        q["mb"] = dict(c["mb"], win=win(c["mb"]["win"]))
+    return q
 
 
 def tl_window_clips(tl, a, b):
@@ -12060,8 +12762,9 @@ def tl_window_clips(tl, a, b):
         fx = c["p"].get("fx") or {}
         plain = (kind in ("video", "photo") and not c["kf"] and not c.get("curve") and not c.get("trp") and set(fx) <= _TL_PLAIN_FX
                  and not c["p"].get("bgr"))
-        if kind == "adj" and not c["kf"]:                 # an Adjustment Layer without keyframes: simply shorter
+        if kind == "adj" and not c.get("atr"):            # an Adjustment Layer: shorter, and told how far into it this piece begins
             if q["start"] < 0:
+                q["off"] = -q["start"]
                 q["dur"] += q["start"]
                 q["start"] = 0
             q["dur"] = min(q["dur"], b - a - q["start"])
@@ -12073,6 +12776,13 @@ def tl_window_clips(tl, a, b):
                 q["dur"] = c["dur"] - d
                 q["start"] = 0
             q["dur"] = max(1, min(q["dur"], b - a - q["start"]))
+        else:
+            d = max(0, -q["start"])
+            n = min(c["dur"] - d, b - a - max(0, q["start"]))
+            s_ = tl_shorten(c, d, n) if n >= 1 and (d or n < c["dur"]) else None
+            if s_:
+                s_["start"] = max(0, q["start"])
+                q = s_
         out.append(q)
     return out
 
@@ -14429,7 +15139,7 @@ PAGE = r"""<!doctype html>
   #btn-render{border-radius:13px;padding:9px 22px;font-size:15px}
   .chip-song{display:flex;gap:12px;align-items:center;max-width:560px;overflow:hidden;white-space:nowrap;font-size:14px;flex-shrink:1;min-width:0;
              background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:7px 16px;box-shadow:var(--edge)}
-  .chip-song #song-name{overflow:hidden;text-overflow:ellipsis;max-width:240px;font-weight:600}
+  .chip-song #song-name{overflow:hidden;text-overflow:ellipsis;max-width:240px;min-width:84px;flex:0 1 auto;font-weight:600} .chip-song #song-bpm,.chip-song #btn-range{flex:none}
   .chip-song #song-bpm{color:var(--accent-text);font-weight:600;font-size:13px}
   .sys{display:flex;gap:5px;align-items:center;padding:0 6px}
   .sys .pill{font-size:0;padding:0;width:7px;height:7px;border-radius:50%;border:0;background:var(--dim3)}
@@ -14453,6 +15163,10 @@ PAGE = r"""<!doctype html>
   .pop button b{font:600 15px var(--sans);color:var(--text)} .pop button span{font-size:13px}
   .pop button:hover{background:var(--panel2);color:var(--text)}
   .pop button.on{background:var(--accent-soft);color:var(--accent-text)} .pop button.on b{color:var(--accent-text)}
+  html:not([lang=en]) #appmode button{padding:4px 0!important;height:auto!important;min-height:28px;font-size:10.5px!important;letter-spacing:-.02em;white-space:normal!important;line-height:1.15;text-align:center}
+  html[lang=ja] #appmode button{font-size:8.2px!important;letter-spacing:-.05em;white-space:nowrap!important}
+  .mbrow > b{white-space:normal!important}
+  @media (max-width:1560px){body:not(.alt) .as-ind{display:none} #g-totl{font-size:0!important;gap:0!important;padding:0 11px!important} #g-totl svg{width:17px;height:17px}}
   @media (max-width:1280px){.chip-song #btn-range{display:none} .chip-song #song-name{max-width:150px} .sys{display:none}}
 
   /* ---------- song strip, monitor and timeline: three dark islands */
@@ -14474,6 +15188,8 @@ PAGE = r"""<!doctype html>
   #btn-play{width:40px;height:40px;border-radius:50%;background:var(--text);color:#0a0a13;border-color:transparent;font-size:14px;padding:0;box-shadow:0 6px 18px -8px rgba(255,255,255,.5)}
   #btn-play:hover{box-shadow:0 0 0 5px rgba(255,255,255,.12);background:#fff}
   .tc{font:500 15px var(--sans);color:var(--dim);font-variant-numeric:tabular-nums} .tc b{color:var(--text);font-weight:600}
+  .transport > *{flex:none;white-space:nowrap} .transport{max-width:calc(100% - 20px);flex-wrap:wrap;justify-content:center;row-gap:6px;border-radius:26px} .transport > .spacer{display:none}
+  .monitor{container-type:inline-size} @container (max-width:1080px){.transport > #pulse-ind{display:none} .transport{gap:7px} .transport .btn.sm{padding-left:9px;padding-right:9px;font-size:13px}}
   .transport .pill{border-color:transparent;background:rgba(255,255,255,.06);padding:5px 12px;font-size:12.5px}
   .tray{display:flex;flex-direction:column;gap:8px;padding:12px 14px 10px;border-radius:var(--r-xl);border:1px solid var(--line);background:rgba(10,10,20,.5);backdrop-filter:blur(30px) saturate(1.4);box-shadow:var(--shadow),var(--edge);color:var(--text)}
   #detail{width:100%;height:164px;display:block;border:1px solid var(--line);border-radius:var(--r-m);background:rgba(0,0,0,.35);touch-action:none}
@@ -14676,6 +15392,18 @@ PAGE = r"""<!doctype html>
   .tpop .tp-head{display:flex;align-items:center;gap:8px}
   .tpop .tp-head .spacer{flex:1}
   .tpop .seg button{padding:8px 4px;font-size:13px}
+  #pulse-style,#tp-kind{display:grid!important;grid-template-columns:1fr 1fr} #pulse-style button,#tp-kind button{white-space:nowrap}
+  .seg.g2{display:grid!important;grid-template-columns:1fr 1fr} .seg.g2 button{white-space:nowrap}
+  .hint{flex-wrap:wrap;row-gap:4px} .hint > #hint{flex:1 1 100%;white-space:normal!important;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.4;max-width:none}
+  #title-fonts button,#po-font button,#po-wm-font button{white-space:nowrap}
+  .pup-send{display:inline-flex;gap:6px;flex:none}
+  .pp-only,.pp-strip{display:none} .pp-hint[hidden]{display:none} .pp-hint{font-size:12.5px;line-height:1.4;color:var(--dim);min-width:0} .pp-card span:empty{display:none} #pupapp.poses .pp-only{display:block} #pupapp.poses .pp-strip{display:flex;flex:1;min-width:0;align-items:center;gap:10px} #pupapp.poses #pup-strip,#pupapp.poses .pup-lenrow{display:none!important}
+  .pp-cards{display:flex;gap:8px;overflow-x:auto;padding:3px;min-width:0} .pp-strip > .btn{flex:none}
+  .pp-card{position:relative;flex:none;width:74px;height:74px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);cursor:pointer;overflow:hidden}
+  .pp-card canvas{width:100%;height:100%;display:block} .pp-card b{position:absolute;left:7px;top:4px;font-size:12px} .pp-card span{position:absolute;right:4px;bottom:4px;font-size:10px;line-height:1;padding:3px 5px;border-radius:6px;background:rgba(10,10,18,.72);color:#fff}
+  .pp-card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)} .pp-card.now{background:rgba(110,240,208,.16)}
+  .pp-card button{position:absolute;right:4px;top:4px;width:20px;height:20px;padding:0;border:0;border-radius:7px;background:rgba(10,10,18,.75);color:#fff;opacity:0;cursor:pointer;display:grid;place-items:center} .pp-card button svg{width:11px;height:11px} .pp-card:hover button,.pp-card button:focus-visible{opacity:1}
+  .pp-feel{display:grid!important;grid-template-columns:repeat(6,1fr)} .pp-feel button{white-space:nowrap;grid-column:span 2;padding-left:4px;padding-right:4px} .pp-feel button:nth-child(n+4){grid-column:span 3}
   .kdot{display:inline-block;width:10px;height:10px;transform:rotate(45deg);margin-right:5px;vertical-align:0}
   .duo-w{display:flex;flex-direction:column;gap:6px}
   .tfwho{font-weight:600;color:var(--accent-text);font-size:12px}
@@ -14706,6 +15434,8 @@ PAGE = r"""<!doctype html>
   .mc-stats{font-size:14px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
   .mc-stats b{color:var(--text);font-weight:600}
   .crow:last-child{border-bottom:0}
+  .crow{display:grid;grid-template-columns:62px 76px 58px minmax(0,1fr) 28px;align-items:center;gap:10px;padding:7px 10px;min-height:38px;font-size:14px;cursor:pointer}
+  .crow > *{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .crow .n{font-weight:600}
   .crow .t{font-family:var(--mono)}
   .crow .d{font-family:var(--mono);color:var(--dim)}
@@ -15229,7 +15959,7 @@ PAGE = r"""<!doctype html>
 .im-bar .sep{width:1px;height:24px;background:var(--line2);margin:0 4px}
 .im-zoom{font:13px var(--mono);min-width:48px;text-align:center;color:var(--dim)}
 .im-doc{font:12px var(--mono);color:var(--dim2);margin-right:6px}
-.im-opts{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);background:#141518;font-size:13px;color:var(--dim);height:42px;flex:none;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.im-opts{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);background:#141518;font-size:13px;color:var(--dim);min-height:42px;flex:none;flex-wrap:wrap;overflow:hidden}
 /* (fixed height: the canvas never jumps) */
   .im-opts .seg button{padding:4px 10px;font-size:13px}
 .im-view{position:relative;flex:1;min-height:0;overflow:hidden;background:#0b0c0e;cursor:default}
@@ -15286,7 +16016,7 @@ PAGE = r"""<!doctype html>
 #imgapp .im-tools button.on{background:var(--grad);color:var(--accent-ink);box-shadow:0 8px 20px -12px var(--accent3),inset 0 1px 0 rgba(255,255,255,.35)}
 #imgapp .im-tsep{height:1px;margin:5px 8px;background:var(--line);flex:none}
 #imgapp .im-bar{background:none;border-bottom:1px solid var(--line);padding:11px 14px;gap:7px}
-#imgapp .im-opts{background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);font-size:13px;height:46px;gap:14px;padding:6px 14px}
+#imgapp .im-opts{background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);font-size:13px;min-height:46px;gap:4px 14px;padding:6px 14px;line-height:1.35}
 #imgapp .im-opts b{color:var(--text);font-weight:650}
 #imgapp .im-opts .im-o{display:inline-flex;align-items:center;gap:7px;color:var(--dim)} #imgapp .im-opts .im-o input[type=range]{width:110px} #imgapp .im-opts .im-o b{font:600 12px var(--mono);min-width:40px;color:var(--accent-text,var(--accent))}
 #imgapp .im-opts input[type=color]{width:30px;height:24px;border:1px solid var(--line2);border-radius:7px;background:none;padding:0}
@@ -15298,6 +16028,52 @@ PAGE = r"""<!doctype html>
 #imgapp .im-clip{margin:6px 2px 2px;font-size:13px} #imgapp .im-clipmk{color:var(--accent);font-weight:800}
 :root[data-theme=light] #imgapp .im-view{background:#101020}
 :root.lite #imgapp .im-tools,:root.lite #imgapp .im-center,:root.lite #imgapp .im-side{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--panel)}
+/* ---------- Puppet: cut-out characters that bounce to the beat */
+:is(#pupapp,#aniapp){grid-column:2;grid-row:2 / 4;display:grid;grid-template-columns:clamp(230px,18vw,280px) minmax(0,1fr) clamp(300px,24vw,380px);gap:12px;min-height:0;min-width:0}
+#pupapp.hidden{display:none}
+:is(#pupapp,#aniapp) .pup-side,:is(#pupapp,#aniapp) .pup-center{background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow),var(--edge);overflow:hidden;min-height:0;display:flex;flex-direction:column}
+:root.lite :is(#pupapp,#aniapp) .pup-side,:root.lite :is(#pupapp,#aniapp) .pup-center{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--panel)}
+:is(#pupapp,#aniapp) .pup-addrow{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+:is(#pupapp,#aniapp) .pup-addrow .btn{flex:1 1 auto}
+:is(#pupapp,#aniapp) .pup-list{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin}
+:is(#pupapp,#aniapp) .pup-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px 8px;border-radius:12px;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s}
+:is(#pupapp,#aniapp) .pup-row:hover{background:var(--panel2)}
+:is(#pupapp,#aniapp) .pup-row.on{background:rgba(110,240,208,.09);border-color:rgba(110,240,208,.4)}
+:is(#pupapp,#aniapp) .pup-row.on.also{background:rgba(110,240,208,.05);border-color:rgba(110,240,208,.25);border-style:dashed}
+:is(#pupapp,#aniapp) .pup-row.over{border-color:var(--accent);background:rgba(110,240,208,.16)}
+:is(#pupapp,#aniapp) .pup-row img{width:38px;height:38px;object-fit:contain;border-radius:8px;background:repeating-conic-gradient(#2a2a3c 0 25%,#1d1d2b 0 50%) 0 0/10px 10px}
+:is(#pupapp,#aniapp) .pup-row .nm2{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+:is(#pupapp,#aniapp) .pup-row .nm2 b{font-size:13px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#pupapp,#aniapp) .pup-row .nm2 span{font-size:11.5px;color:var(--dim2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#pupapp,#aniapp) .pup-row .pup-eye{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:var(--dim);background:none;border:0;padding:0}
+:is(#pupapp,#aniapp) .pup-row .pup-eye:hover{color:var(--text);background:var(--panel2)}
+:is(#pupapp,#aniapp) .pup-row.hid{opacity:.45}
+:is(#pupapp,#aniapp) .pup-row[data-d="1"]{margin-left:10px} :is(#pupapp,#aniapp) .pup-row[data-d="2"]{margin-left:20px} :is(#pupapp,#aniapp) .pup-row[data-d="3"]{margin-left:30px}
+:is(#pupapp,#aniapp) .pup-foot{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+:is(#pupapp,#aniapp) .pup-bar{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px}
+:is(#pupapp,#aniapp) .pup-view{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:#0a0a14;background-image:radial-gradient(circle at 50% 40%,rgba(110,240,208,.05),transparent 60%);overflow:hidden}
+:is(#pupapp,#aniapp) .pup-view canvas{max-width:calc(100% - 28px);max-height:calc(100% - 28px);border-radius:12px;box-shadow:0 20px 60px -30px #000;background:repeating-conic-gradient(#20202e 0 25%,#191926 0 50%) 0 0/24px 24px;touch-action:none}
+:is(#pupapp,#aniapp) .pup-view.t-move canvas{cursor:grab} :is(#pupapp,#aniapp) .pup-view.t-cut canvas{cursor:crosshair} :is(#pupapp,#aniapp) .pup-view.t-turn canvas{cursor:alias} :is(#pupapp,#aniapp) .pup-view.t-pin canvas{cursor:crosshair}
+:is(#pupapp,#aniapp) .pup-empty{position:absolute;inset:auto 24px 24px;margin:auto;max-width:520px;justify-self:center;display:flex;flex-direction:column;gap:6px;text-align:center;padding:18px 22px;border-radius:18px;background:rgba(10,10,20,.72);border:1px solid var(--line2);backdrop-filter:blur(12px)}
+:is(#pupapp,#aniapp) .pup-empty b{font-size:16px} :is(#pupapp,#aniapp) .pup-empty span{color:var(--dim);font-size:13.5px;line-height:1.5}
+:is(#pupapp,#aniapp) .pup-empty.hidden{display:none}
+:is(#pupapp,#aniapp) .pup-transport{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--line)}
+:is(#pupapp,#aniapp) .pup-transport .tl-playbtn{min-width:0;width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--grad);color:var(--accent-ink);border:0;padding:0}
+:is(#pupapp,#aniapp) .pup-transport .tl-playbtn .ic{width:20px;height:20px}
+:is(#pupapp,#aniapp) .pup-strip{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);overflow:hidden;cursor:pointer}
+:is(#pupapp,#aniapp) .pup-strip canvas{width:100%;height:100%;display:block}
+:is(#pupapp,#aniapp) .pup-time{font:600 13px var(--mono);color:var(--accent-text,var(--accent));min-width:54px;text-align:right}
+:is(#pupapp,#aniapp) .pup-scroll{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+:is(#pupapp,#aniapp) .pup-num{width:64px;padding:6px 8px;border-radius:9px;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--text);font:600 13px var(--mono)}
+:is(#pupapp,#aniapp) .pup-sel-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;align-items:center;font-size:13px}
+:is(#pupapp,#aniapp) .pup-sel-grid select,:is(#pupapp,#aniapp) .pup-sel-grid input[type=text]{width:100%;min-width:0}
+:is(#pupapp,#aniapp) .pup-alt{display:flex;align-items:center;gap:8px}
+:is(#pupapp,#aniapp) .pup-alt img{width:44px;height:44px;object-fit:contain;border-radius:8px;background:repeating-conic-gradient(#2a2a3c 0 25%,#1d1d2b 0 50%) 0 0/10px 10px}
+:is(#pupapp,#aniapp) .pup-st{min-height:1.4em}
+:is(#pupapp,#aniapp) .presets{display:flex;flex-wrap:wrap;gap:6px}
+:is(#pupapp,#aniapp) .seg button{white-space:nowrap} :is(#pupapp,#aniapp) .pup-row .nm2 i{font-style:normal}
+:is(#pupapp,#aniapp) .presets button.on{background:var(--grad);color:var(--accent-ink);border-color:transparent}
+body.pup #btn-render,body.pup #aspect-box,body.pup #perf-sel,body.ani #btn-render,body.ani #aspect-box,body.ani #perf-sel{display:none !important}
 body.img #btn-render,body.img #aspect-box,body.img #perf-sel{display:none !important}
 .appmode button{padding:6px 0}
 #imgapp .im-bar{flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
@@ -15436,6 +16212,7 @@ body.low-ai .fxi[data-fx=bgr],body.low-ai #tl-s-bgr,body.low-ai .bgr-box{display
   .gbar .btn .ic{width:17px;height:17px}
   .gbar i{width:1px;height:20px;background:var(--line);margin:0 3px}
   @media (max-width:1500px){ .gbar .bl{display:none} .gbar .btn{padding:0 10px;font-size:17px} }
+  @media (max-width:1760px){ body:not(.alt) .gbar .bl{display:none} body:not(.alt) .gbar .btn{padding:0 10px} }
   body.alt .gbar{margin-left:18px}
   .miss-list{max-height:230px;overflow:auto;margin:10px 0;display:flex;flex-direction:column;gap:6px}
   .miss-list .mi{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:1.5px solid #ff5d6c;background:rgba(255,93,108,.09);font-size:15px}
@@ -15866,6 +16643,44 @@ body.mstudio #btn-render,body.mstudio #aspect-box,body.mstudio #perf-sel,body.ms
 .ms-props .srow .seg{flex:1;min-width:0;flex-wrap:wrap}
 .ms-props .seg.mini button{font-size:12px;padding-left:8px;padding-right:8px}
 .ms-props .chk{line-height:1.35}
+  @media (max-height:820px){.appmode button{padding:2px 0!important;min-height:24px} .steps button{padding-top:4px!important;padding-bottom:4px!important;min-height:0!important} .steps{gap:0!important} .rail .rb{padding-top:3px!important;padding-bottom:3px!important;min-height:0!important}}
+  @media (max-height:740px){.steps button .ic,.rail .rb .ic{width:16px!important;height:16px!important} .steps button{padding-top:2px!important;padding-bottom:2px!important} .rail .rb{padding-top:1px!important;padding-bottom:1px!important}}
+  .chip-song #song-bpm{flex:0 1 auto!important;min-width:0;overflow:hidden;text-overflow:ellipsis} .chip-song #song-name{min-width:64px!important}
+  .mode-title{min-width:0;flex:0 1 auto;overflow:hidden} .mode-title b{flex:none;white-space:nowrap} .mode-title span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} header #btn-render,header .gbar,header .gvol{flex:none}
+  .ani-add{display:grid!important;grid-template-columns:1fr 1fr;gap:6px} .ani-add #ani-addimg{grid-column:span 2} .ani-add .btn{min-width:0;padding-left:6px;padding-right:6px}
+  .ani-propbox{margin:0 10px 10px;flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin} .ani-props{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;overflow-y:auto;padding:4px 2px;min-height:0}
+  .ani-props button{aspect-ratio:1;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.05);padding:3px;cursor:pointer;min-width:0;transition:background .15s,border-color .15s} .ani-props button:hover{background:rgba(255,255,255,.12);border-color:var(--line2)} .ani-props img{width:100%;height:100%;object-fit:contain;display:block}
+  .ani-card{width:118px!important;height:68px!important} .ani-card i{position:absolute;left:0;bottom:0;height:3px;background:var(--accent);width:0} .ani-card:not(.on) i{display:none}
+  .ani-strip{display:flex!important;flex:1;min-width:0;align-items:center;gap:10px} .ani-scbtn{display:flex;flex-direction:column;gap:5px;flex:none}
+  .ani-cols{display:flex;flex-wrap:wrap;gap:8px 12px} .ani-col{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim)} .ani-col input{width:30px;height:26px;padding:0;border:1px solid var(--line2);border-radius:8px;background:none;cursor:pointer}
+  .ani-moves,.ani-stops{display:flex;flex-wrap:wrap;gap:6px} .ani-mv{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px} .ani-mv b{font-size:12.5px}
+  .ani-seg{flex-wrap:wrap} .ani-seg button{flex:1 1 auto;white-space:nowrap;padding-left:7px;padding-right:7px}
+  .ani-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px} #aniapp .pup-txt{width:100%;min-width:0;padding:7px 10px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--text);font:600 13px var(--sans);resize:vertical}
+  #aniapp select{min-width:0;flex:1} .ani-full{width:100%} .ani-two{display:grid;grid-template-columns:1fr 1fr;gap:8px} .ani-two label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)} .ani-two select{width:100%}
+  .ani-chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim)} .ani-swaps{display:flex;gap:6px;flex-wrap:wrap} .ani-swaps img{width:44px;height:44px;object-fit:contain;border-radius:9px;background:rgba(255,255,255,.06)}
+  .ani-song{display:flex;flex-direction:column;gap:2px;font-size:13px;overflow-wrap:anywhere} #aniapp [hidden]{display:none!important} #ani-one{flex:none;width:38px;padding:0;height:38px;font-size:17px} #aniapp .pup-time{line-height:1.35}
+  .ani-layers{--nw:246px;--lh:172px;--sb:0px;position:relative;flex:none;height:var(--lh);display:flex;flex-direction:column;border-top:1px solid var(--line);user-select:none} @media (max-height:820px){.ani-layers{--lh:146px}} @media (max-width:1300px){.ani-layers{--nw:204px}}
+  .al-grip{position:absolute;left:0;right:0;top:-4px;height:8px;cursor:ns-resize;z-index:4} .al-grip:hover{background:linear-gradient(transparent 3px,var(--accent) 3px 5px,transparent 5px)}
+  .al-head{display:grid;grid-template-columns:var(--nw) minmax(0,1fr);height:32px;flex:none;border-bottom:1px solid var(--line)} .al-hl{display:flex;align-items:center;gap:3px;padding:0 8px 0 14px;font-size:13px;min-width:0} .al-hl b{font-weight:650;white-space:nowrap} .al-hl .tl-sub{margin-left:5px}
+  .al-b{width:25px;height:25px;border-radius:8px;border:0;background:none;color:var(--dim);display:grid;place-items:center;padding:0;cursor:pointer;flex:none} .al-b:hover{background:var(--panel2);color:var(--text)} .al-b:disabled{opacity:.3;pointer-events:none}
+  .al-ruler{position:relative;margin-right:calc(14px + var(--sb));cursor:pointer;touch-action:none;font:600 10.5px var(--mono,var(--sans));color:var(--dim2)} .al-ruler span{position:absolute;bottom:5px;transform:translateX(3px);pointer-events:none} .al-ruler i{position:absolute;bottom:0;width:1px;height:6px;background:var(--line2);pointer-events:none} .al-ruler i.b{height:22px}
+  .al-rows{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:3px 0}
+  .al-row{display:grid;grid-template-columns:var(--nw) minmax(0,1fr);height:31px} .al-row:hover .al-name{background:var(--panel2)} .al-row.on .al-name{background:rgba(110,240,208,.11);box-shadow:inset 3px 0 0 var(--accent)} .al-row.hid .al-name>img,.al-row.hid .al-name>b,.al-row.hid .al-bar{opacity:.35} .al-row.drag{opacity:.45}
+  .al-name{display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;min-width:0;cursor:grab;touch-action:none} .al-name>img{width:25px;height:25px;object-fit:contain;border-radius:6px;flex:none;background:rgba(255,255,255,.06);pointer-events:none} .al-name>b{flex:1;min-width:0;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .al-name>input{flex:1;min-width:0;height:23px;border-radius:7px;border:1px solid var(--accent);background:rgba(0,0,0,.3);color:var(--text);font:600 12.5px var(--sans);padding:0 7px}
+  .al-name .al-b{width:23px;height:23px} .al-name .al-b.off{opacity:0} .al-row:hover .al-b.off{opacity:.6} .al-b.set{color:var(--accent)}
+  .al-track{position:relative;margin-right:14px;cursor:pointer;touch-action:none;border-left:1px solid var(--line);background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:var(--bar,25%) 100%}
+  .al-bar{position:absolute;top:5px;bottom:5px;border-radius:7px;min-width:8px;cursor:grab;background:color-mix(in srgb,var(--c) 34%,transparent);border:1px solid color-mix(in srgb,var(--c) 62%,transparent)} .al-row.on .al-bar{background:color-mix(in srgb,var(--c) 58%,transparent)} .al-row.lock .al-bar{cursor:not-allowed;opacity:.55}
+  .al-bar i{position:absolute;top:0;bottom:0;width:9px;cursor:ew-resize} .al-bar i[data-h=a]{left:-2px} .al-bar i[data-h=b]{right:-2px} .al-bar i::after{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:2px;border-radius:2px;background:var(--c);opacity:.9}
+  .al-key{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;transform:rotate(45deg);background:#fff;border:2px solid #15151f;border-radius:3px;cursor:ew-resize;z-index:2;box-sizing:content-box;transform-origin:center} .al-key:hover{background:var(--accent)}
+  .al-ph{position:absolute;top:7px;bottom:0;width:2px;margin-left:-1px;background:var(--accent);pointer-events:none;z-index:3;border-radius:2px} .al-ph::before{content:"";position:absolute;left:-4px;top:0;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+  .al-drop{position:absolute;left:8px;width:calc(var(--nw) - 16px);height:3px;margin-top:-1.5px;border-radius:3px;background:var(--accent);pointer-events:none;z-index:5}
+  .al-cue{position:absolute;top:5px;bottom:5px;padding:0 6px 0 8px;font:650 11px/21px var(--sans);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 42%,transparent),color-mix(in srgb,var(--c) 22%,transparent));border-left:3px solid var(--c);border-radius:4px;box-sizing:border-box} .al-cue.mv{pointer-events:auto;cursor:ew-resize}
+  .ani-acts{display:flex;flex-wrap:wrap;gap:6px} .ani-acts i{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block;margin-right:6px}
+  .ani-add .btn{padding-inline:8px} .ani-frs{max-height:150px;overflow-y:auto;scrollbar-width:thin} .ani-frs span{position:relative;cursor:pointer;border-radius:9px;opacity:.45;border:1.5px solid transparent} .ani-frs span.on{opacity:1;border-color:var(--accent)} .ani-frs span:hover{opacity:1} .ani-frs img{display:block;image-rendering:pixelated} .ani-frs b{position:absolute;left:4px;top:2px;font:700 9.5px var(--sans);color:var(--dim)}
+  .sprm{width:min(1240px,96vw)} .sprm-body{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;min-height:0;flex:1;overflow:hidden} .sprm-sheet{overflow:auto;border:1px solid var(--line);border-radius:12px;background:repeating-conic-gradient(#2a2d36 0 25%,#1b1d24 0 50%) 0 0/22px 22px;display:grid;place-items:center;min-height:300px;max-height:62vh;padding:10px} #sprm-cv{display:block;max-width:100%;image-rendering:pixelated;touch-action:none;cursor:pointer}
+  .sprm-side{display:flex;flex-direction:column;gap:9px;min-height:0;max-height:62vh} .sprm-acts{display:flex;flex-direction:column;gap:7px;overflow-y:auto;min-height:0;scrollbar-width:thin} .sprm-act{display:grid;grid-template-columns:74px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);cursor:pointer} .sprm-act.on{border-color:var(--c);box-shadow:inset 3px 0 0 var(--c)} .sprm-act canvas{width:74px;height:74px;border-radius:8px;background:rgba(0,0,0,.28)} .sprm-act>div{display:flex;flex-direction:column;gap:6px}
+  .sprm-num{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--dim)} .sprm-num input{width:64px} #sprm-keyc{display:inline-block;width:12px;height:12px;border-radius:4px;border:1px solid rgba(255,255,255,.4);margin-right:5px;vertical-align:-1px} #sprm [hidden]{display:none!important}
+  .tx-foot{flex-wrap:wrap;justify-content:flex-end} .tx-foot .btn{white-space:nowrap}
 </style>
 </head>
 <body class="booting">
@@ -15919,8 +16734,8 @@ body.booting > :not(#boot){visibility:hidden}
 </script>
 <nav class="rail" id="rail" aria-label="Steps and tools">
   <div class="logo" title="Kiru - the open-source AMV maker"><svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="kg1" gradientUnits="userSpaceOnUse" x1="40" y1="34" x2="216" y2="222"><stop offset="0" stop-color="var(--accent)"/><stop offset=".55" stop-color="var(--accent3)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs><path fill="url(#kg1)" fill-rule="evenodd" d="M28.92 34.02 L28.46 34.06 L28.01 34.14 L27.57 34.24 L27.13 34.38 L26.70 34.54 L26.28 34.73 L25.88 34.94 L25.49 35.18 L25.12 35.45 L24.76 35.74 L24.43 36.05 L24.12 36.39 L23.83 36.74 L23.56 37.11 L23.32 37.50 L23.10 37.91 L22.91 38.32 L22.75 38.75 L22.62 39.19 L22.52 39.64 L22.44 40.09 L22.40 40.54 L22.38 41.11 L22.38 63.99 L22.39 64.54 L22.44 64.99 L22.51 65.43 L22.61 65.86 L22.73 66.29 L22.88 66.70 L23.06 67.11 L23.27 67.51 L23.49 67.89 L23.75 68.25 L24.02 68.60 L24.32 68.93 L24.63 69.24 L24.97 69.53 L25.32 69.80 L25.79 70.11 L60.60 91.66 L61.09 91.94 L61.50 92.14 L61.92 92.32 L62.35 92.46 L62.79 92.58 L63.24 92.67 L63.69 92.73 L64.15 92.76 L64.61 92.76 L65.06 92.73 L65.51 92.67 L65.96 92.58 L66.40 92.46 L66.83 92.32 L67.25 92.14 L67.66 91.94 L68.16 91.66 L102.97 70.11 L103.43 69.80 L103.78 69.53 L104.12 69.24 L104.44 68.93 L104.73 68.60 L105.01 68.25 L105.26 67.89 L105.49 67.51 L105.69 67.11 L105.87 66.70 L106.02 66.29 L106.15 65.86 L106.25 65.43 L106.32 64.99 L106.36 64.54 L106.38 63.99 L106.38 41.11 L106.36 40.54 L106.31 40.09 L106.24 39.64 L106.14 39.19 L106.00 38.75 L105.84 38.32 L105.65 37.91 L105.44 37.50 L105.19 37.11 L104.93 36.74 L104.64 36.39 L104.32 36.05 L103.99 35.74 L103.64 35.45 L103.26 35.18 L102.88 34.94 L102.47 34.73 L102.05 34.54 L101.63 34.38 L101.19 34.24 L100.74 34.14 L100.29 34.06 L99.83 34.02 L99.26 34.00 L29.49 34.00 Z M67.67 113.95 L67.26 114.15 L66.83 114.32 L66.40 114.47 L65.96 114.59 L65.51 114.67 L65.06 114.73 L64.61 114.76 L64.15 114.76 L63.69 114.73 L63.24 114.67 L62.79 114.59 L62.35 114.47 L61.92 114.32 L61.50 114.15 L61.09 113.95 L60.69 113.72 L49.16 106.58 L48.66 106.29 L48.24 106.09 L47.81 105.91 L47.37 105.76 L46.92 105.65 L46.46 105.56 L46.00 105.50 L45.54 105.48 L45.07 105.48 L44.61 105.52 L44.15 105.58 L43.70 105.68 L43.25 105.81 L42.81 105.96 L42.39 106.15 L41.97 106.36 L41.57 106.60 L41.19 106.86 L40.83 107.15 L40.49 107.47 L40.17 107.80 L39.87 108.16 L39.59 108.53 L39.35 108.93 L39.12 109.33 L38.93 109.76 L38.76 110.19 L38.63 110.63 L38.52 111.09 L38.44 111.54 L38.40 112.01 L38.38 112.59 L38.38 214.89 L38.40 215.46 L38.44 215.91 L38.52 216.36 L38.62 216.81 L38.75 217.25 L38.91 217.68 L39.10 218.09 L39.32 218.50 L39.56 218.89 L39.83 219.26 L40.12 219.61 L40.43 219.95 L40.76 220.26 L41.12 220.55 L41.49 220.82 L41.88 221.06 L42.28 221.27 L42.70 221.46 L43.13 221.62 L43.57 221.76 L44.01 221.86 L44.46 221.94 L44.92 221.98 L45.49 222.00 L83.26 222.00 L83.83 221.98 L84.29 221.94 L84.74 221.86 L85.19 221.76 L85.63 221.62 L86.05 221.46 L86.47 221.27 L86.88 221.06 L87.26 220.82 L87.64 220.55 L87.99 220.26 L88.32 219.95 L88.64 219.61 L88.93 219.26 L89.19 218.89 L89.44 218.50 L89.65 218.09 L89.84 217.68 L90.00 217.25 L90.14 216.81 L90.24 216.36 L90.31 215.91 L90.36 215.46 L90.38 214.89 L90.38 149.91 L90.39 149.45 L90.44 148.99 L90.51 148.54 L90.62 148.09 L90.75 147.65 L90.91 147.23 L91.10 146.81 L91.32 146.41 L91.56 146.02 L91.82 145.64 L92.11 145.29 L92.43 144.96 L92.76 144.64 L93.12 144.35 L93.49 144.08 L93.88 143.84 L94.28 143.63 L94.70 143.44 L95.13 143.28 L95.57 143.14 L96.01 143.04 L96.46 142.96 L96.92 142.92 L97.38 142.91 L97.84 142.92 L98.29 142.96 L98.74 143.04 L99.19 143.14 L99.63 143.28 L100.06 143.44 L100.47 143.63 L100.88 143.84 L101.27 144.08 L101.64 144.35 L101.99 144.64 L102.33 144.96 L177.24 219.87 L177.66 220.26 L178.01 220.55 L178.38 220.82 L178.77 221.06 L179.18 221.27 L179.59 221.46 L180.02 221.62 L180.46 221.76 L180.91 221.86 L181.36 221.94 L181.81 221.98 L182.39 222.00 L217.13 222.00 L217.70 221.98 L218.15 221.94 L218.61 221.86 L219.05 221.76 L219.49 221.62 L219.92 221.46 L220.34 221.27 L220.74 221.06 L221.13 220.82 L221.50 220.55 L221.85 220.26 L222.27 219.87 L231.50 210.65 L231.89 210.23 L232.18 209.87 L232.44 209.50 L232.69 209.11 L232.90 208.71 L233.09 208.29 L233.25 207.86 L233.38 207.43 L233.49 206.98 L233.56 206.53 L233.61 206.07 L233.62 205.62 L233.61 205.16 L233.56 204.70 L233.49 204.25 L233.38 203.80 L233.25 203.37 L233.09 202.94 L232.90 202.52 L232.69 202.12 L232.44 201.73 L232.18 201.36 L231.89 201.00 L231.50 200.58 L173.86 142.95 L173.55 142.62 L173.26 142.26 L172.99 141.89 L172.75 141.50 L172.53 141.10 L172.34 140.68 L172.18 140.25 L172.05 139.81 L171.94 139.37 L171.87 138.91 L171.83 138.46 L171.81 138.00 L171.83 137.54 L171.87 137.09 L171.94 136.63 L172.05 136.19 L172.18 135.75 L172.34 135.32 L172.53 134.90 L172.75 134.50 L172.99 134.11 L173.26 133.74 L173.55 133.38 L173.86 133.05 L231.50 75.42 L231.89 75.00 L232.18 74.64 L232.44 74.27 L232.69 73.88 L232.90 73.48 L233.09 73.06 L233.25 72.63 L233.38 72.20 L233.49 71.75 L233.56 71.30 L233.61 70.84 L233.62 70.38 L233.61 69.93 L233.56 69.47 L233.49 69.02 L233.38 68.57 L233.25 68.14 L233.09 67.71 L232.90 67.29 L232.69 66.89 L232.44 66.50 L232.18 66.13 L231.89 65.77 L231.50 65.35 L204.79 38.65 L204.37 38.25 L204.02 37.96 L203.64 37.70 L203.25 37.46 L202.85 37.24 L202.43 37.05 L202.01 36.89 L201.57 36.76 L201.12 36.65 L200.67 36.58 L200.21 36.53 L199.76 36.52 L199.30 36.53 L198.84 36.58 L198.39 36.65 L197.95 36.76 L197.51 36.89 L197.08 37.05 L196.66 37.24 L196.26 37.46 L195.87 37.70 L195.50 37.96 L195.14 38.25 L194.73 38.65 L102.33 131.04 L101.99 131.36 L101.64 131.65 L101.27 131.92 L100.88 132.16 L100.47 132.37 L100.06 132.56 L99.63 132.72 L99.19 132.86 L98.74 132.96 L98.29 133.04 L97.84 133.08 L97.38 133.09 L96.92 133.08 L96.46 133.04 L96.01 132.96 L95.57 132.86 L95.13 132.72 L94.70 132.56 L94.28 132.37 L93.88 132.16 L93.49 131.92 L93.12 131.65 L92.76 131.36 L92.43 131.04 L92.11 130.71 L91.82 130.36 L91.56 129.98 L91.32 129.59 L91.10 129.19 L90.91 128.77 L90.75 128.35 L90.62 127.91 L90.51 127.46 L90.44 127.01 L90.39 126.55 L90.38 126.09 L90.38 112.59 L90.36 112.01 L90.31 111.54 L90.23 111.09 L90.13 110.63 L89.99 110.19 L89.83 109.76 L89.63 109.33 L89.41 108.93 L89.16 108.53 L88.89 108.16 L88.59 107.80 L88.27 107.47 L87.92 107.15 L87.56 106.86 L87.18 106.60 L86.78 106.36 L86.37 106.15 L85.94 105.96 L85.50 105.81 L85.06 105.68 L84.60 105.58 L84.14 105.52 L83.68 105.48 L83.22 105.48 L82.75 105.50 L82.29 105.56 L81.84 105.65 L81.39 105.76 L80.94 105.91 L80.51 106.09 L80.10 106.29 L79.59 106.58 L68.06 113.72 Z"/></svg><span>Kiru</span></div>
-  <div class="appmode" id="appmode" title="Three tools, one app. Your work in each stays put when you switch.">
-    <button data-m="video" class="on" title="Beat Sync: the guided, music-first editor">Beat Sync</button><button data-m="timeline" title="Timeline: the manual multi-track editor">Timeline</button><button data-m="image" title="Image Editor: layers, cut-outs, text, paint">Image</button></div>
+  <div class="appmode" id="appmode" title="Five tools, one app. Your work in each stays put when you switch.">
+    <button data-m="video" class="on" title="Beat Sync: the guided, music-first editor">Beat Sync</button><button data-m="timeline" title="Timeline: the manual multi-track editor">Timeline</button><button data-m="image" title="Image Editor: layers, cut-outs, text, paint">Image</button><button data-m="puppet" title="Puppet: cut-out characters that bounce to the beat">Puppet</button><button data-m="animation" title="Animation: scenes and music videos that move to the beat">Animation</button></div>
   <div class="steps" id="steps">
     <button data-step="structure" class="on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><b>1</b><span>Structure</span></button>
     <button data-step="clips" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3.5"/><path d="M8 4v16M16 4v16M3 9.3h5M3 14.7h5M16 9.3h5M16 14.7h5"/></svg><b>2</b><span>Clips</span></button>
@@ -16248,7 +17063,7 @@ body.booting > :not(#boot){visibility:hidden}
                   <button class="btn sm hidden" id="lfx-all" title="Put this cut's effects (with their settings) on every cut of the edit. Glitches get their own pattern on each cut.">Copy these effects to every cut</button></div>
                 <div class="sub">On this cut only, applied before the thumps (so a thump hits the effect too).</div>
                 <div class="tapfx" id="tapfx"><div><b>Tap to Beat</b> &mdash; pick an effect: the cut plays, and every tap of <kbd>Space</kbd> puts it at that exact moment. <kbd>Esc</kbd> stops.</div>
-                  <div class="row wrap" style="gap:6px"><button class="btn sm flowtog" data-tap="spark">&#10024; Sparkle Burst</button><button class="btn sm flowtog" data-tap="zoom">&#9670; Zoom Punch</button><button class="btn sm flowtog" data-tap="shake">&#8767; Screen Shake</button><span class="sub" id="tapfx-note"></span></div></div>
+                  <div class="row wrap" style="gap:6px"><button class="btn sm flowtog" data-tap="spark">&#10024; Sparkle Burst</button><button class="btn sm flowtog" data-tap="zoom">&#9670; Zoom Punch</button><button class="btn sm flowtog" data-tap="shake">&#8767; Screen Shake</button><button class="btn sm flowtog" data-tap="slam">&#10038; Slam</button><span class="sub" id="tapfx-note"></span></div></div>
                 <div class="fxi" data-fx="bright"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="bright"><span></span></label><span><b>Pulsating brightness</b> &mdash; the picture breathes lighter / darker the whole cut</span></div>
                   <div class="srow"><span class="sl">Speed</span><input type="range" data-fk="bright:hz" min="0.2" max="8" step="0.1"><span class="val" data-fv="bright:hz"></span></div>
                   <div class="srow"><span class="sl">Intensity</span><input type="range" data-fk="bright:amt" min="1" max="40" step="1"><span class="val" data-fv="bright:amt"></span></div></div>
@@ -16438,7 +17253,7 @@ body.booting > :not(#boot){visibility:hidden}
           <div class="bigrow"><label class="switch"><input type="checkbox" id="pulse-heavy"><span></span></label>
             <span><b>Heavy beats hit harder</b> &mdash; zoom to 110% + a 2-frame white flash on high-energy beats</span></div>
           <div class="lbl">Default thump style <span class="r sub">click any thump on the strip to change just that one</span></div>
-          <div class="seg" id="pulse-style"><button data-k="zoom"><span class="kdot" style="background:#f2c14e"></span>Zoom punch</button><button data-k="flicker"><span class="kdot" style="background:#8fd3ff"></span>Brightness flicker</button><button data-k="fade"><span class="kdot" style="background:#c08cff"></span>Fade out</button></div>
+          <div class="seg" id="pulse-style"><button data-k="zoom"><span class="kdot" style="background:#f2c14e"></span>Zoom punch</button><button data-k="flicker"><span class="kdot" style="background:#8fd3ff"></span>Brightness flicker</button><button data-k="fade"><span class="kdot" style="background:#c08cff"></span>Fade out</button><button data-k="slam" title="Everything at once: a hard zoom, a tilt, a jolt, a colour split and a zoom blur. Heavy beats also flash."><span class="kdot" style="background:#ff5d6c"></span>Slam</button></div>
           <div class="mbrow"><label class="switch"><input type="checkbox" id="pulse-mblur"><span></span></label>
             <b style="white-space:nowrap">Motion blur on thumps</b>
             <input type="range" id="pulse-mblur-amt" min="25" max="200" step="5" value="100" title="How strong the blur is"><span class="val" id="pulse-mblur-val">100%</span></div>
@@ -16722,7 +17537,7 @@ body.booting > :not(#boot){visibility:hidden}
     <div class="seg" id="tx-scale"><button data-s="1">Full size</button><button data-s="0.6667">&#8532; size</button><button data-s="0.5">Half size</button></div>
     <label class="chk hidden" id="tx-range-l"><input type="checkbox" id="tx-range"> <span id="tx-range-t">Only between the In and Out marks</span></label>
   </div>
-  <div class="row" style="margin-top:16px;flex-wrap:nowrap"><button class="btn ghost" id="tx-cancel">Cancel</button><span class="spacer"></span>
+  <div class="row tx-foot" style="margin-top:16px"><button class="btn ghost" id="tx-cancel">Cancel</button><span class="spacer"></span>
     <button class="btn" id="tl-bg" title="Starts the export right now, in the background: this window stays free, so you can keep editing or open another project. The finished video is saved into the Exports folder, and the top bar shows how far it is.">&#9654; Export in Background</button>
     <button class="btn" id="tl-queue" title="Put this sequence, exactly as it is now, into the Export Queue">&#65291; Add to Queue</button>
     <button class="btn primary big" id="tl-render">Export</button></div>
@@ -17001,7 +17816,7 @@ body.booting > :not(#boot){visibility:hidden}
         <div class="sub" id="im-sel-info">No selection: effects apply to the whole layer.</div>
       </div></details>
       <details class="adv" id="im-sec-fx" open><summary>Area effects &amp; censor</summary><div class="advbody">
-        <div class="seg" id="im-fx-kind"><button data-k="blur" class="on">Blur</button><button data-k="mosaic">Mosaic</button><button data-k="hsb">Hue / Sat / Bright</button><button data-k="recolor" title="Change a colour naturally (skin to green, a shirt to red): light and shade stay">Recolour</button></div>
+        <div class="seg g2" id="im-fx-kind"><button data-k="blur" class="on">Blur</button><button data-k="mosaic">Mosaic</button><button data-k="hsb">Hue / Sat / Bright</button><button data-k="recolor" title="Change a colour naturally (skin to green, a shirt to red): light and shade stay">Recolour</button></div>
         <div id="im-fx-rc" class="hidden" style="display:flex;flex-direction:column;gap:8px">
           <div class="sub">Select the area first (Selection Brush, Wand, Select Subject&hellip;), then pick the new colour. Shadows, highlights and skin texture are kept.</div>
           <div class="colrow">New colour <input type="color" id="im-fx-rcol" value="#3fbf4a"><span class="presets small" id="im-fx-rpre"><button data-c="#3fbf4a">Green</button><button data-c="#3b7bf0">Blue</button><button data-c="#a04ae0">Purple</button><button data-c="#e03a3a">Red</button><button data-c="#f0c020">Yellow</button><button data-c="#8a8f98">Grey</button></span></div>
@@ -17136,6 +17951,149 @@ body.booting > :not(#boot){visibility:hidden}
     <div class="im-st-foot"><span class="sub">The picture on the canvas updates as you go.</span><span class="spacer"></span><button class="btn" id="im-st-cancel">Cancel</button><button class="btn primary" id="im-st-ok">OK</button></div>
   </div>
 </div>
+<section id="pupapp" class="hidden">
+  <aside class="pup-side pup-left">
+    <div class="tl-ph"><b>Parts</b><span class="tl-sub" id="pup-n">0 parts</span></div>
+    <div class="pup-addrow">
+      <button class="btn sm primary" id="pup-sample" title="A ready-made character to try the bounce on: head, ears, eyes, mouth, body, arms and legs as separate parts">&#9787; Sample character</button>
+      <button class="btn sm" id="pup-add" title="Add PNG pictures as parts. Pictures exported from one canvas (every layer the same size, see-through around it) keep their places.">&#65291; Add parts</button>
+      <button class="btn sm" id="pup-fromim" title="Every visible layer of the picture open in the Image Editor becomes a part, in its place">&#8599; From Image Editor</button>
+      <input type="file" id="pup-file" accept="image/png,image/webp,image/gif,image/jpeg" multiple hidden>
+    </div>
+    <div class="pup-list" id="pup-list"></div>
+    <div class="pup-foot">
+      <button class="btn sm" id="pup-autolink" title="Attaches every part to the right parent by its role: head, arms and legs to the body; eyes, mouth and ears to the head">&#128279; Auto-attach</button>
+      <span class="sub">Drag a part&rsquo;s name onto another to attach it.</span>
+    </div>
+  </aside>
+  <div class="pup-center">
+    <div class="im-bar pup-bar">
+      <div class="seg" id="pup-mode"><button data-m="build" class="on" title="Set up: place the parts and set the joints. Nothing is animated while you build.">Set up</button><button data-m="poses" title="Poses: animate it your own way. Drag the parts into a pose, add the next pose, and Kiru makes the movement in between.">Poses</button><button data-m="anim" title="Keyframes: turn or move one part at the playhead and a keyframe is made there. For fine work, part by part.">Keyframes</button></div>
+      <div class="seg" id="pup-tool"><button data-t="move" class="on" title="Move (V): drag a part">Move</button><button data-t="turn" title="Turn (R): drag a part round its joint">Turn</button><button data-t="pin" title="Joint (P): click inside a part to set the point it turns and squashes around">Joint</button><button data-t="cut" title="Cut (C): draw a loop round an arm, a leg, the head... of the selected picture. It becomes its own part with its joint, and the gap it leaves is painted in.">Cut</button></div>
+      <span class="sep"></span>
+      <div class="seg" id="pup-shape" title="The shape of the clip"><button data-s="square" class="on">1:1</button><button data-s="landscape">16:9</button><button data-s="portrait">9:16</button></div>
+      <span class="spacer"></span>
+      <span class="pup-send"><button class="btn sm" id="pup-save" title="Save the loop as a video file">&#11015; Save</button>
+      <button class="btn sm" id="pup-totl" title="Makes the loop into a clip in the Timeline's Project panel">&#10148; Timeline</button>
+      <button class="btn sm primary" id="pup-tobs" title="Makes the loop into a clip in Beat Sync's clip bin">&#10148; Beat Sync</button></span>
+    </div>
+    <div class="pup-view" id="pup-view"><canvas id="pup-cv"></canvas>
+      <div class="pup-empty" id="pup-empty"><b>Bring a character to life</b><span>Start with the sample character, add your own parts as PNGs, or take the layers from the Image Editor. Each part (head, eyes, mouth, arms, legs&hellip;) moves on its own, round its joint, to the beat.</span></div>
+    </div>
+    <div class="pup-transport">
+      <button class="tl-playbtn" id="pup-play" title="Play / pause (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
+      <div class="pup-strip" id="pup-strip" title="The loop. Click to move the playhead. The diamonds are keyframes of the selected part: right-click one to remove it."><canvas id="pup-scv"></canvas></div>
+      <div class="pp-strip"><div class="pp-cards" id="pup-cards"></div><button class="btn sm primary" id="pp-add" title="Adds a copy of this pose after it (N). Then drag the parts to where they should go next.">&#65291; Pose</button><span class="pp-hint" id="pp-hint">This is the first pose. Press + Pose, then drag an arm: Kiru makes the movement in between.</span></div>
+      <span class="pup-time" id="pup-time">1.1</span>
+    </div>
+  </div>
+  <aside class="pup-side pup-right"><div class="pup-scroll">
+    <details class="adv pp-only" open><summary>Poses <span class="tagc" id="pp-tot"></span></summary><div class="advbody">
+      <div class="sub">Drag a hand or a foot: the limb bends along. Shift+drag moves a part freely, the wheel resizes it.</div>
+      <div class="lbl"><span id="pp-n">Pose 1</span></div>
+      <div class="seg pp-feel" id="pp-feel"></div>
+      <div class="srow" title="How long it takes to get into this pose"><span class="sl">Move</span><input type="range" id="pp-mv" min="0.25" max="8" step="0.25" value="1"><span class="val" id="pp-mv-v"></span></div>
+      <div class="srow" title="How long it stays in this pose before it goes on"><span class="sl">Hold</span><input type="range" id="pp-hd" min="0" max="8" step="0.25" value="0"><span class="val" id="pp-hd-v"></span></div>
+      <div class="row wrap"><button class="btn sm" id="pp-all" title="Gives every pose the timing and feel of this one">Use for all poses</button><button class="btn sm" id="pp-reset" title="Puts every part back where it is in Build">Reset pose</button></div>
+      <div id="pp-part"></div>
+      <div class="lbl">At the end</div>
+      <div class="seg" id="pp-loop"><button data-v="loop" title="From the last pose back to the first, round and round">Loop</button><button data-v="ping" title="Back through the poses the way it came">There and back</button><button data-v="once" title="Stops in the last pose">Stop</button></div>
+      <div class="srow" title="How far a hand drags behind its arm, and hair behind the head"><span class="sl">Follow-through</span><input type="range" id="pp-over" min="0" max="100" value="35"><span class="val" id="pp-over-v">35</span></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pp-ik" checked><span></span></label><span><b>Bend the whole limb</b><br><span class="sub">pull a hand and the elbow follows</span></span></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" class="pp-feet" checked><span></span></label><span><b>Feet stay on the ground</b><br><span class="sub">when the hips move, the knees bend</span></span></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pp-ghost" checked><span></span></label><span><b>Show the pose before</b><br><span class="sub">as a faint ghost, to see how far it moves</span></span></div>
+    </div></details>
+    <details class="adv" open><summary>Bounce <span class="tagc" id="pup-btag">on</span></summary><div class="advbody">
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-bon" checked><span></span></label><span><b>Bounce to the beat</b><br><span class="sub">every part moves on its own, a little after the one it hangs on</span></span></div>
+      <div class="presets" id="pup-pre"></div>
+      <div class="srow" title="How hard every hit is: low = a soft landing, high = a snappy hit with a little dip on the way back"><span class="sl">Bounciness</span><input type="range" id="pup-bnc" min="0" max="100" value="55"><span class="val" id="pup-bnc-v">55</span></div>
+      <div class="srow" title="0 = snappy hits on the beat; 100 = one long smooth swing from beat to beat (like Ride), for every preset"><span class="sl">Smoothness</span><input type="range" id="pup-sm" min="0" max="100" value="0"><span class="val" id="pup-sm-v">0</span></div>
+      <div class="srow" title="How far the parts lag behind the part they hang on (the head after the body, the ears after the head)"><span class="sl">Follow-through</span><input type="range" id="pup-lag" min="0" max="100" value="50"><span class="val" id="pup-lag-v">50</span></div>
+      <div class="srow" title="How big the moves are"><span class="sl">Swing</span><input type="range" id="pup-amp" min="0" max="200" value="100"><span class="val" id="pup-amp-v">100%</span></div>
+      <div class="srow" title="How much the body squashes on the hit and stretches back"><span class="sl">Squash</span><input type="range" id="pup-sq" min="0" max="200" value="100"><span class="val" id="pup-sq-v">100%</span></div>
+      <div class="lbl">Moves every</div>
+      <div class="seg" id="pup-every"><button data-v="0.5">&frac12; beat</button><button data-v="1" class="on">beat</button><button data-v="2">2 beats</button><button data-v="4">bar</button></div>
+    </div></details>
+    <details class="adv" open><summary>Face</summary><div class="advbody">
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-blink" checked><span></span></label><span><b>Blink</b><br><span class="sub">parts with the role Eye close for a moment, once a loop</span></span></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-mouth" checked><span></span></label><span><b>Mouth on the beat</b><br><span class="sub">the Mouth opens on the hits (Laugh and Shock open it wide)</span></span></div>
+      <div class="sub">Give an eye a closed drawing, or a mouth an open one (Selected part &rsaquo; Second drawing), and it swaps to that drawing instead of squashing.</div>
+    </div></details>
+    <details class="adv" open><summary>Beat &amp; loop</summary><div class="advbody">
+      <div class="srow"><span class="sl">Tempo</span><input type="number" id="pup-bpm" min="40" max="240" step="1" value="120" class="pup-num"><span class="val">BPM</span><button class="btn sm" id="pup-tap" title="Tap along to the music a few times to set the tempo">Tap</button></div>
+      <div class="bigrow vrow" id="pup-songrow"><label class="switch"><input type="checkbox" id="pup-song"><span></span></label><span><b>Play with Beat Sync&rsquo;s song</b><br><span class="sub" id="pup-songsub">uses its tempo and beats</span></span></div>
+      <div class="lbl pup-lenrow">Loop length</div>
+      <div class="seg pup-lenrow" id="pup-len"><button data-v="1">1 beat</button><button data-v="2">2 beats</button><button data-v="4" class="on">1 bar</button><button data-v="8">2 bars</button></div>
+    </div></details>
+    <details class="adv" open id="pup-selsec"><summary>Selected part</summary><div class="advbody" id="pup-sel"></div></details>
+    <details class="adv"><summary>Background</summary><div class="advbody">
+      <div class="seg" id="pup-bgk"><button data-v="none" class="on" title="See-through: the clip goes on top of your edit">See-through</button><button data-v="color">Colour</button></div>
+      <div class="colrow" id="pup-bgcrow">Colour <input type="color" id="pup-bgc" value="#2b3a8f"></div>
+      <div class="lbl">Shape behind the character</div>
+      <div class="seg" id="pup-shp"><button data-v="none">None</button><button data-v="circle" class="on">Circle</button><button data-v="cloud">Cloud</button><button data-v="star">Burst</button></div>
+      <div class="colrow">Colour <input type="color" id="pup-shc" value="#5cc9bd"></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-shpop" checked><span></span></label><span><b>Pops on the beat</b></span></div>
+    </div></details>
+    <div class="sub pup-st" id="pup-st"></div>
+  </div></aside>
+</section>
+<section id="aniapp" class="hidden">
+  <aside class="pup-side pup-left">
+    <div class="tl-ph"><b>Add to the scene</b></div>
+    <div class="pup-addrow ani-add">
+      <button class="btn sm primary" id="ani-addimg" title="Your own artwork: PNG, JPG or WebP. Drop it anywhere on this tab">&#65291; Picture</button>
+      <button class="btn sm" id="ani-addspr" title="A sprite sheet, a moving GIF or a set of frames, like in an old game: it is cut into frames for you">&#65291; Sprite</button><input type="file" id="ani-sprfile" accept="image/*" multiple hidden>
+      <button class="btn sm" id="ani-addpup" title="The character that stands in the Puppet tab">&#65291; Puppet</button>
+      <button class="btn sm" id="ani-addtxt" title="Letters that can hop to the beat">&#65291; Text</button>
+      <input type="file" id="ani-file" accept="image/*" multiple hidden><input type="file" id="ani-songfile" accept="audio/*,.m4a,.mp3,.wav,.flac,.ogg" hidden><audio id="ani-audio" class="aux" preload="auto"></audio>
+    </div>
+    <details class="adv ani-propbox" open><summary>Props</summary><div class="ani-props" id="ani-props"></div></details>
+  </aside>
+  <div class="pup-center">
+    <div class="im-bar pup-bar">
+      <div class="seg" id="ani-shape" title="The shape of the film"><button data-s="landscape" class="on">16:9</button><button data-s="square">1:1</button><button data-s="portrait">9:16</button></div>
+      <button class="btn sm" id="ani-new" title="Starts an empty film">New</button><button class="btn sm" id="ani-example" title="A walk down a road, to take apart and learn from">Example</button>
+      <span class="sub" id="ani-st"></span><span class="spacer"></span>
+      <span class="pup-send"><button class="btn sm" id="ani-save" title="Save the film as a video file, with its song">&#11015; Save</button><button class="btn sm" id="ani-totl" title="Puts the film in the Timeline's Project panel">&#10148; Timeline</button><button class="btn sm primary" id="ani-tobs" title="Puts the film in Beat Sync's clip bin">&#10148; Beat Sync</button></span>
+    </div>
+    <div class="pup-view" id="ani-view"><canvas id="ani-cv"></canvas></div>
+    <div class="ani-layers" id="ani-layers">
+      <div class="al-grip" id="ani-grip" title="Drag up or down: more or less room for the layers"></div>
+      <div class="al-head"><div class="al-hl"><b>Layers</b><span class="tl-sub" id="ani-n">0</span><span class="spacer"></span>
+        <button class="al-b" data-l="up" title="One step to the front (Page Up)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="al-b" data-l="down" title="One step to the back (Page Down)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button class="al-b" data-l="copy" title="Copy this layer (Ctrl+D)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg></button><button class="al-b" data-l="del" title="Remove this layer (Delete)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></svg></button></div>
+        <div class="al-ruler" id="ani-ruler" title="Where you are in this scene, in beats. Click or drag to go there"></div></div>
+      <div class="al-rows" id="ani-list"></div>
+      <div class="al-ph" id="ani-ph"></div><div class="al-drop hidden" id="ani-drop"></div>
+    </div>
+    <div class="pup-transport">
+      <button class="tl-playbtn" id="ani-play" title="Play or stop (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
+      <button class="btn sm" id="ani-one" title="Play only this scene, round and round">&#8635;</button>
+      <div class="pp-strip ani-strip"><div class="pp-cards" id="ani-cards"></div><div class="ani-scbtn"><button class="btn sm primary" id="ani-addsc" title="An empty scene after this one">&#65291; Scene</button><button class="btn sm" id="ani-dupsc" title="A copy of this scene after it">Copy scene</button></div></div>
+      <span class="pup-time"><span id="ani-time"></span><br><span class="sub" id="ani-len"></span></span>
+    </div>
+  </div>
+  <aside class="pup-side pup-right"><div class="pup-scroll">
+    <details class="adv" open><summary>Selected</summary><div class="advbody" id="ani-layer"></div></details>
+    <details class="adv" open><summary>This scene</summary><div class="advbody" id="ani-scene"></div></details>
+    <details class="adv" open><summary>Song</summary><div class="advbody">
+      <div class="ani-song" id="ani-song"></div><div class="row wrap"><button class="btn sm" id="ani-songadd">Choose a song</button><button class="btn sm" id="ani-songbs" hidden>Take Beat Sync&rsquo;s song</button></div>
+      <div class="srow" id="ani-bpmrow"><span class="sl">Tempo</span><input type="number" class="pup-num" id="ani-bpm" min="30" max="300" value="120"><span class="val">BPM</span></div>
+      <div class="srow" id="ani-firstrow" title="Which beat of the song the film starts on" hidden><span class="sl">Starts on beat</span><input type="range" id="ani-first" min="0" max="64" step="1" value="0"><span class="val" id="ani-first-v">0</span></div>
+      <div class="lbl">Pictures a second</div><div class="seg ani-seg" id="ani-fps"><button data-v="30">30</button><button data-v="60">60</button></div>
+    </div></details>
+  </div></aside>
+</section>
+<div id="sprm" class="overlay hidden"><div class="modal bgb-modal sprm" role="dialog" aria-labelledby="sprm-t">
+  <div class="row" style="gap:10px;align-items:center"><h2 id="sprm-t" style="margin:0">Sprite sheet</h2><span class="sub"><b id="sprm-n">0</b> frames found</span><span class="spacer"></span><button class="btn sm" id="sprm-close">Close</button></div>
+  <div class="row wrap" id="sprm-how" style="gap:12px;align-items:center"><div class="seg mini" id="sprm-mode"><button data-v="auto" title="Every drawing on the sheet by itself">Find by itself</button><button data-v="grid" title="Every frame is the same size">Grid</button></div>
+    <span class="row" id="sprm-g" style="gap:8px;align-items:center"><label class="sprm-num">Columns <input type="number" id="sprm-c" min="1" max="100"></label><label class="sprm-num">Rows <input type="number" id="sprm-r" min="1" max="100"></label></span>
+    <span class="row" id="sprm-a" style="gap:8px;align-items:center" title="Loose bits this close together belong to the same frame"><span class="sub">Join bits within</span><input type="range" id="sprm-gap" min="0" max="24" step="1" style="width:130px"><span class="val" id="sprm-gapv">2</span></span>
+    <button class="btn sm" id="sprm-key" title="Click this, then click the colour behind the sprites: it becomes see-through"><i id="sprm-keyc"></i> Colour behind</button></div>
+  <div class="sprm-body"><div class="sprm-sheet"><canvas id="sprm-cv"></canvas></div>
+    <div class="sprm-side"><div class="lbl">Actions</div><div class="sub">Pick an action, then click or drag over the frames that belong to it.</div><div class="sprm-acts" id="sprm-acts"></div><button class="btn sm" id="sprm-addact">&#65291; Action</button></div></div>
+  <div class="row"><span class="spacer"></span><button class="btn primary" id="sprm-add">Add to the scene</button></div>
+</div></div>
+
 <section id="tlapp" class="hidden">
   <div class="tl-bin tl-panel">
     <div class="tl-ph"><b>Project</b><span class="tl-sub" id="tl-bin-n">0 items</span><span class="spacer"></span><button class="btn sm" id="tl-bgb" title="Background builder: shapes, bands, halftone, rays, streaks... animated your way, made into a looping clip">&#9638; Background</button><button class="btn sm" id="tl-import">&#65291; Import</button></div>
@@ -17187,6 +18145,7 @@ body.booting > :not(#boot){visibility:hidden}
       <button class="btn sm" id="tl-tap" title="Plays A1 from the playhead: press Space on every beat to drop a marker (Esc stops)">&#9673; Tap to Sync</button>
       <button class="btn sm" id="tl-tapcut" title="Tap to Cut: the timeline plays from the playhead; every Space press cuts the video clips there (and their own sound) into two. Esc stops. One Ctrl+Z undoes all of it.">&#9986; Tap to Cut</button>
       <button class="btn sm" id="tl-thumps" title="Beat thumps: every video clip punches in a little on each marker (tap them with Tap to Sync, or Beat markers). Shift+click = heavy thumps.">&#10022; Thumps on markers</button>
+      <button class="btn sm" id="tl-slam" title="Slam: the whole picture punches, tilts, jolts and splits its colours on every marker, with a flash on every fourth. It is one Adjustment Layer and one flash layer on top, so you can fade, trim or delete it. Shift+click = harder.">&#10038; Slam on markers</button>
       <button class="btn sm" id="tl-clearmk" title="Remove all markers">Clear markers</button>
       <button class="btn sm tl-tog" id="tl-proxy" title="Proxy ON: playback uses the small every-frame-a-keyframe copies (½ or ¼) for instant scrubbing. OFF: full resolution. The render always uses the originals.">Proxy: ON</button>
       <span class="tl-sep"></span>
@@ -17208,7 +18167,7 @@ body.booting > :not(#boot){visibility:hidden}
 <div id="pv-pool"></div>
 <div id="thump-pop" class="tpop hidden" role="dialog">
   <div class="tp-head"><b>Thump</b><span class="sub" id="tp-time"></span><span class="spacer"></span><button class="link" id="tp-close" title="Close (Esc)">&#10005;</button></div>
-  <div class="seg" id="tp-kind"><button data-k="zoom">Zoom punch</button><button data-k="flicker">Brightness flicker</button><button data-k="fade">Fade out</button></div>
+  <div class="seg" id="tp-kind"><button data-k="zoom">Zoom punch</button><button data-k="flicker">Brightness flicker</button><button data-k="fade">Fade out</button><button data-k="slam">Slam</button></div>
   <div class="srow"><span class="sl">Strength</span><input type="range" id="tp-str" min="0" max="100" step="5" value="100"><span class="val" id="tp-str-v">100%</span></div>
   <div class="row"><button class="btn sm" id="tp-play">&#9654; Play around it</button><button class="link" id="tp-default">use the default style</button>
     <span class="spacer"></span><button class="btn sm danger" id="tp-remove">Remove thump</button></div>
@@ -17917,6 +18876,9 @@ songbar.addEventListener('drop', e => {
   if (f) loadSong(f);
 });
 
+async function songLevel(id) {          // how loud is this song? Until that is known it plays quietly, so nobody gets a fright
+  monTrim = 0.35; volApply(); const j = await fetch(`/api/song/${id}/loud`).then(r => r.json()).catch(() => ({})); if (S.song && S.song.id === id) { monTrim = songTrim(j.lufs); volApply(); }
+}
 async function loadSong(file) {
   pause(); closeWelcome();
   $('#wave-empty').innerHTML = '<div class="spin"></div>&nbsp;Loading song&hellip;';
@@ -17926,7 +18888,7 @@ async function loadSong(file) {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Upload failed');
     S.song = j; j.size = file.size || 0; ovCache = null;
-    audio.src = j.url;
+    audio.src = j.url; monTrim = 1; songLevel(j.id);
     $('#song-name').textContent = j.name; $('#song-name').title = j.name;
     $('#song-bpm').textContent = '';
     $('#song-chip').classList.remove('hidden');
@@ -18079,7 +19041,7 @@ async function analyzeRange() {
 
 /* ------------------------------------------ Macro Sections & cut grid */
 const emptyEdits = () => ({ moved: {}, removed: [], added: [], style: {} });   // style: pid -> {kind, str}
-const THUMP_COL = { zoom: ACC, flicker: '#8fd3ff', fade: '#c08cff', shake: '#ff9d5c', spark: '#fff2a8' };
+const THUMP_COL = { zoom: ACC, flicker: '#8fd3ff', fade: '#c08cff', shake: '#ff9d5c', spark: '#fff2a8', slam: '#ff5d6c' };
 const hasEdits = m => Object.keys(m.edits.moved).length || m.edits.removed.length || m.edits.added.length;
 function recolor() {             // neighbours never share a colour; keep existing colours where possible
   S.macros.forEach((m, i) => {
@@ -18089,7 +19051,8 @@ function recolor() {             // neighbours never share a colour; keep existi
     m.color = MACRO_COLORS.find(c => c !== prev && c !== next && !used.has(c)) || MACRO_COLORS.find(c => c !== prev && c !== next);
   });
 }
-function macroName(i) {          // "Chorus 2" when a label repeats
+const macroName = i => { const n = macroName0(i), m = /^(.*?)( \d+)?$/.exec(n); return T(m[1]) + (m[2] || ''); };      // (section names are painted on canvases too)
+function macroName0(i) {          // "Chorus 2" when a label repeats
   const lab = S.macros[i].label, same = S.macros.filter(m => m.label === lab);
   return same.length > 1 ? `${lab} ${S.macros.slice(0, i + 1).filter(m => m.label === lab).length}` : lab;
 }
@@ -18244,7 +19207,7 @@ function rebuild(force) {
   S.sel = clamp(S.sel, 0, S.sections.length - 1);
   S.msel = clamp(S.msel, 0, S.macros.length - 1);
   renderStructure();
-  $('#wave-info').textContent = `selection ${fmt(S.a)} – ${fmt(S.b)} · ${S.macros.length} sections · ${S.sections.length} cuts · drag the mint edges to trim · Shift = no beat snap`;
+  $('#wave-info').textContent = `selection ${fmt(S.a)} – ${fmt(S.b)} · ${S.macros.length} section${S.macros.length === 1 ? '' : 's'} · ${S.sections.length} cut${S.sections.length === 1 ? '' : 's'} · drag the mint edges to trim · Shift = no beat snap`;
   updateTrimbox(); rememberSel();
   $('#btn-continue').disabled = !S.sections.length;
   $('#btn-continue').innerHTML = `Continue to Clips (${S.sections.length} cuts) &rarr;`;
@@ -18263,7 +19226,7 @@ function renderStructure() {
   $('#st-empty').classList.toggle('hidden', has);
   $('#macro-card').classList.toggle('hidden', !has);
   if (!has) return;
-  $('#st-summary').textContent = `${S.macros.length} sections · ${S.sections.length} cuts`;
+  $('#st-summary').textContent = `${S.macros.length} section${S.macros.length === 1 ? '' : 's'} · ${S.sections.length} cut${S.sections.length === 1 ? '' : 's'}`;
   macroList.innerHTML = S.macros.map((m, i) =>
     `<div class="mpill${i === S.msel ? ' sel' : ''}" data-i="${i}"><span class="sw" style="background:${m.color}"></span>` +
     `<span class="nm">${esc(macroName(i))}</span><span class="rt">${RATE_NAME[m.rate]}</span>` +
@@ -19165,7 +20128,7 @@ function paintGraph() {
     cgx.fillText(fmtSpeed(v), x + (i === 0 ? 8 : i === last ? -8 : 0), y < 26 ? y + 24 : y - 9);
   });
   cgx.textBaseline = 'alphabetic'; cgx.textAlign = 'center'; cgx.fillStyle = '#6b6a66';
-  cgx.fillText('start', G.Xu(0) + 14, h - 4); cgx.fillText('end', G.Xu(1) - 12, h - 4);
+  cgx.fillText(T('start'), G.Xu(0) + 14, h - 4); cgx.fillText(T('end'), G.Xu(1) - 12, h - 4);
   $('#cg-avg').textContent = (on || (V.curve && V.curve.vel)) && V.ctab ? (on ? '' : 'velocity ') + 'avg ' + fmtSpeed(V.speed) : '';
   const e = V.e;
   const cgNeed = on && V.ctab && e && e.dur ? V.clipStart + V.ctab.O[s.L] - e.dur : 0;
@@ -19980,8 +20943,8 @@ function drawTapOverlay() {
   sctx.fillStyle = '#fff'; sctx.textAlign = 'center'; sctx.font = '700 30px Segoe UI, system-ui, sans-serif'; sctx.fillText(String(T.taps.length), cx, cy + 10);
   sctx.textAlign = 'left'; sctx.font = '700 17px Segoe UI, system-ui, sans-serif'; sctx.fillText('● REC', W - 286, 46);
   sctx.font = '15px Segoe UI, system-ui, sans-serif';
-  sctx.fillText('Press SPACE', W - 286, 76); sctx.fillText('on every beat', W - 286, 98);
-  sctx.fillText('Esc / Stop = done', W - 286, 128);
+  sctx.fillText(T('Press SPACE'), W - 286, 76); sctx.fillText(T('on every beat'), W - 286, 98);
+  sctx.fillText(T('Esc / Stop = done'), W - 286, 128);
 }
 $('#pu-play').onclick = playMacro;
 function renderPulsePanel() {
@@ -20435,7 +21398,7 @@ function renderRenderPanel() {
   const fast = vel.filter(s => s.speed > 16).length, nsync = vel.filter(s => s.sync).length;
   const row = (ok, title, txt) => `<div class="chk-row ${ok === true ? 'ok' : ok === false ? 'bad' : 'info'}"><span class="ic">${ok === true ? '✓' : ok === false ? '✕' : '•'}</span><div><b>${title}</b><div class="sub">${txt}</div></div></div>`;
   $('#rd-checks').innerHTML =
-    row(true, 'Structure', `${S.macros.length} sections · ${S.sections.length} cuts · ${fmt2(S.b - S.a)} long`) +
+    row(true, 'Structure', `${S.macros.length} section${S.macros.length === 1 ? '' : 's'} · ${S.sections.length} cut${S.sections.length === 1 ? '' : 's'} · ${fmt2(S.b - S.a)} long`) +
     row(!missing.length, 'Clips', missing.length ? `${S.sections.filter(s => !readyOf(s)).length} cuts still need a video, in: ` + missing.map(i => esc(macroName(i))).join(', ') : `All ${S.sections.length} cuts have a video`) +
     row(null, 'Layout', ((n, d) => n + d ? [n ? `${n} triptych cut${n > 1 ? 's' : ''} (3 videos side by side)` : '', d ? `${d} duo cut${d > 1 ? 's' : ''} (2 side by side)` : '', `${S.sections.length - n - d} single`].filter(Boolean).join(' \u00b7 ') : `All ${S.sections.length} cuts use a single video`)(
       S.sections.filter(s => isTri(recOf(s)) && recOf(s).layout === 'tri').length, S.sections.filter(s => isTri(recOf(s)) && recOf(s).layout === 'duo').length)) +
@@ -20499,7 +21462,7 @@ function pulseAt(s, g, noBeats) {
     if (st <= 0) continue;
     if (b.kind === 'flicker') { if (d >= 0 && d < 3 && f >= 0 && f < s.L) flash = Math.max(flash, Math.round(Math.min(1, FLK[d] * st * I) * 100) / 100); continue; }
     if (b.kind === 'fade') { const a = FAD[String(d)]; if (a && f >= 0 && f < s.L) dark = Math.max(dark, Math.round(Math.min(1, a * st * I) * 100) / 100); continue; }
-    if (b.kind === 'shake' || b.kind === 'spark') continue;                      // (drawn on the finished frame: thumpAt)
+    if (b.kind === 'shake' || b.kind === 'spark' || b.kind === 'slam') continue;                      // (drawn on the finished frame: thumpAt)
     if (d < 0 || d >= PULSE_FRAMES) continue;
     const big = b.h && S.pulse.heavy;
     z += (big ? HEAVY_ZOOM : PULSE_ZOOM) * I * st * Math.pow(1 - d / PULSE_FRAMES, 2);
@@ -20518,7 +21481,7 @@ function startAudioGraph() {          // needs a click first (browser rule), so 
   if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
   try {
     actx = new (window.AudioContext || window.webkitAudioContext)();
-    songGain = actx.createGain(); actx.createMediaElementSource(audio).connect(songGain).connect(masterOut(actx)); audApplyOut();
+    songGain = actx.createGain(); actx.createMediaElementSource(audio).connect(songGain).connect(masterOut(actx)); audio.volume = 1; audApplyOut();
     for (const p of pool) attachGain(p);
   } catch (_) { actx = null; songGain = null; }
 }
@@ -21175,12 +22138,12 @@ function drawSection(i, t, ox, oy) {
     const secLen = ((s.f1 - s.f0) / FPS).toFixed(1).replace(/\.0$/, '');
     if (S.scaffold && !e) {                               // template placeholder
       sctx.strokeStyle = ACC; sctx.lineWidth = 2; sctx.setLineDash([10, 8]); sctx.beginPath(); sctx.roundRect(W * 0.2, H * 0.2, W * 0.6, H * 0.6, 22); sctx.stroke(); sctx.setLineDash([]);
-      sctx.fillStyle = '#f4f3fa'; sctx.font = '650 34px Segoe UI, system-ui, sans-serif'; sctx.fillText('Drop video here', W / 2, H / 2 - 8);
+      sctx.fillStyle = '#f4f3fa'; sctx.font = '650 34px Segoe UI, system-ui, sans-serif'; sctx.fillText(T('Drop video here'), W / 2, H / 2 - 8);
       sctx.fillStyle = ACC; sctx.font = '600 20px Segoe UI, system-ui, sans-serif'; sctx.fillText(`${secLen}s cut  ·  placeholder ${i + 1} of ${S.sections.length}`, W / 2, H / 2 + 28);
     } else {
     sctx.fillText(m ? macroName(mi) : '', W / 2, H / 2 - 14);
     sctx.fillStyle = '#c9c6bf'; sctx.font = '22px Segoe UI, system-ui, sans-serif';
-    sctx.fillText(`cut ${k}  ·  ` + (e ? (e.status === 'error' ? 'upload failed' : 'loading…') : (S.phase === 'structure' ? 'clips come in step 2' : 'no video yet')), W / 2, H / 2 + 26);
+    sctx.fillText(`${T('cut')} ${k}  ·  ` + (e ? (e.status === 'error' ? T('upload failed') : T('loading…')) : (S.phase === 'structure' ? T('clips come in step 2') : T('no video yet'))), W / 2, H / 2 + 26);
     }
   }
   sctx.restore();
@@ -21280,7 +22243,7 @@ function tapFxStart(kind) { if (TAPFX.kind === kind) return tapFxStop(); const s
   pushPulseUndo(); if (!S.pulse.on) { for (const m of S.macros) m.prate = 'off'; S.pulse.on = true; }          // (Pulse was off: only what you tap thumps, not every beat)
   TAPFX.kind = kind; TAPFX.n = 0; TAPFX.t0 = performance.now(); playRange(flowT0(s), flowT1(s) - 0.5 / FPS); flowPaint();
   const tick = () => { if (!TAPFX.kind) return; if (!S.playing && performance.now() - TAPFX.t0 > 800) return tapFxStop(); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-function tapFxStop() { const n = TAPFX.n, k = TAPFX.kind; TAPFX.kind = null; if (S.playing) pause(); flowPaint(); if (k) toast(n ? `<b>${n}</b> ${{ spark: 'Sparkle Burst', zoom: 'Zoom Punch', shake: 'Screen Shake' }[k]}${n === 1 ? '' : 's'} placed. They are thump diamonds in the Pulse step, where you can move or delete each one.` : 'Tap to Beat stopped: nothing was placed.', 'ok'); }
+function tapFxStop() { const n = TAPFX.n, k = TAPFX.kind; TAPFX.kind = null; if (S.playing) pause(); flowPaint(); if (k) toast(n ? `<b>${n}</b> ${{ spark: 'Sparkle Burst', zoom: 'Zoom Punch', shake: 'Screen Shake', slam: 'Slam' }[k]}${n === 1 ? '' : 's'} placed. They are thump diamonds in the Pulse step, where you can move or delete each one.` : 'Tap to Beat stopped: nothing was placed.', 'ok'); }
 function tapFxHit() { const t = S.a + Math.round((S.t - S.a) * FPS) / FPS, m = S.macros[macroAt(t)]; if (!m) return;
   const E = m.pedits || (m.pedits = emptyEdits()), id = 'a' + (++thumpSeq); E.added.push({ id, t, h: false, tap: true }); (E.style = E.style || {})[id] = { kind: TAPFX.kind, str: 100 }; recalc(); TAPFX.n++; flowPaint(); }
 window.addEventListener('keydown', e => {
@@ -21321,8 +22284,27 @@ $('#vis-color').oninput = e => { S.vis.color = e.target.value; };
 for (const [id, key] of [['vis-y', 'y'], ['vis-size', 'size'], ['vis-op', 'op']]) $('#' + id).oninput = e => { S.vis[key] = +e.target.value; visPaint(); };
 setInterval(() => { try { visPaint(); } catch (e) {} }, 700); visPaint();
 
+const SLAM_FRAMES = 11, SLAM_LIGHT = 0.62, SLAM_RGB = [1, 0.6, 0.3];             // Slam (= the render's numbers in beat_thumps)
+function slamAt(out, d, G, heavy, pw) {      // d = frames since the hit, G = its frame in the edit
+  if (d < 0 || d >= SLAM_FRAMES) return; const p = (heavy ? 1 : SLAM_LIGHT) * pw, e = Math.exp(-d / 3.1);
+  out.z += 0.17 * p * e; out.sx += 0.012 * p * Math.cos(d * 2.5) * e; out.sy += 0.012 * p * Math.cos(d * 2.1 + 0.9) * e;
+  out.rot += (Math.floor(G / 7) % 2 ? 1 : -1) * 2.1 * p * e * Math.cos(d * 0.55);
+  if (d < 3) { out.rgb = Math.max(out.rgb, 0.011 * p * SLAM_RGB[d]); const a = Math.min(0.18, 0.08 * p * THUMP_BLUR_W[d]); if (a >= THUMP_LEVELS[0] * 0.75) out.mb = Math.max(out.mb, nearest(THUMP_LEVELS, a)); }
+  if (heavy && d < 2) out.flash = Math.max(out.flash, Math.round(Math.min(1, [0.5, 0.22][d] * pw) * 100) / 100);
+}
+let slamCv = null;
+function rgbSplit(ctx, cv, dx) {             // red to the left, blue to the right (= rgbashift rh=-dx bh=dx)
+  const w = cv.width, h = cv.height; dx = Math.max(1, Math.round(dx)); if (!slamCv) slamCv = [0, 1].map(() => document.createElement('canvas'));
+  for (const c of slamCv) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const [A, B] = slamCv, a = A.getContext('2d'), b = B.getContext('2d'); a.globalCompositeOperation = 'copy'; a.drawImage(cv, 0, 0);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+  for (const [col, o] of [['#ff0000', -dx], ['#00ff00', 0], ['#0000ff', dx]]) {
+    b.globalCompositeOperation = 'copy'; b.drawImage(A, 0, 0); b.globalCompositeOperation = 'multiply'; b.fillStyle = col; b.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(B, o, 0); if (o) ctx.drawImage(B, o < 0 ? w - 1 : 0, 0, 1, h, o < 0 ? w + o : 0, 0, Math.abs(o), h); }
+  ctx.restore();
+}
 function thumpAt(g) {
-  const out = { z: 1, flash: 0, dark: 0, mb: 0, sx: 0, sy: 0, spark: null };
+  const out = { z: 1, flash: 0, dark: 0, mb: 0, sx: 0, sy: 0, spark: null, rot: 0, rgb: 0 };
   if (!S.pulse.on) return out;
   const I = S.pulse.intensity / 100, FLK = [0.85, 0.55, 0.25], FAD = { '-2': 0.25, '-1': 0.6, '0': 0.9, '1': 0.6, '2': 0.3, '3': 0.1 };
   for (const s of S.sections) {
@@ -21333,6 +22315,7 @@ function thumpAt(g) {
       if (b.kind === 'flicker') { if (d >= 0 && d < 3) out.flash = Math.max(out.flash, Math.round(Math.min(1, FLK[d] * st * I) * 100) / 100); continue; }
       if (b.kind === 'fade') { const a = FAD[String(d)]; if (a) out.dark = Math.max(out.dark, Math.round(Math.min(1, a * st * I) * 100) / 100); continue; }
       if (b.kind === 'spark') { if (d >= 0 && d < SPARK_N) (out.spark = out.spark || []).push(d); continue; }
+      if (b.kind === 'slam') { slamAt(out, d, s.clipF0 + b.k, b.h, I * st); continue; }
       if (b.kind === 'shake') { if (d >= 0 && d < SHAKE_FRAMES) { out.z += 0.05 * I * st; out.sx += 0.018 * I * st * Math.sin(d * 2.9) * (1 - d / SHAKE_FRAMES); out.sy += 0.014 * I * st * Math.cos(d * 3.7) * (1 - d / SHAKE_FRAMES); } continue; }
       if (d < 0 || d >= PULSE_FRAMES) continue;
       const big = b.h && S.pulse.heavy;
@@ -21355,10 +22338,11 @@ function applyThumps(g) {
     const K = mb > 0 ? 8 : 1;
     for (let j = 0; j < K; j++) {
       const zz = K > 1 ? th.z / (1 - mb * j / (K - 1)) : th.z;
-      sctx.save(); sctx.globalAlpha = 1 / (j + 1); sctx.translate(W / 2 - th.sx * W * zz, H / 2 - th.sy * H * zz); sctx.scale(zz, zz); sctx.drawImage(tmpC, -W / 2, -H / 2, W, H); sctx.restore();
+      sctx.save(); sctx.globalAlpha = 1 / (j + 1); sctx.translate(W / 2 - th.sx * W * zz, H / 2 - th.sy * H * zz); sctx.scale(zz, zz); if (th.rot) sctx.rotate(th.rot * Math.PI / 180); sctx.drawImage(tmpC, -W / 2, -H / 2, W, H); sctx.restore();
     }
     sctx.globalAlpha = 1;
   }
+  if (th.rgb > 0) rgbSplit(sctx, stage, th.rgb * W);
   sctx.setTransform(1, 0, 0, 1, 0, 0);
   if (th.spark) for (const d of th.spark) {                    // Sparkle Burst (the same dots as the render's spark_dots)
     const q = (d + 1) / SPARK_N, m = Math.min(W, H);
@@ -21633,7 +22617,7 @@ function drawOverlays(s, g) {
       sctx.save(); sctx.fillStyle = 'rgba(110,240,208,.16)'; sctx.strokeStyle = '#6ef0d0'; sctx.lineWidth = 2; sctx.setLineDash([8, 6]);
       sctx.beginPath(); sctx.roundRect(x0, y0, bw * k, bh * k, 14); sctx.fill(); sctx.stroke(); sctx.setLineDash([]);
       sctx.fillStyle = '#eafff9'; sctx.font = `650 ${Math.max(11, Math.round(15 * W / 960))}px Segoe UI, system-ui, sans-serif`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-      sctx.fillText(v.cut ? 'Drop cut-out here' : 'Drop image here', x0 + bw * k / 2, y0 + bh * k / 2); sctx.restore(); return; }
+      sctx.fillText(v.cut ? T('Drop cut-out here') : T('Drop image here'), x0 + bw * k / 2, y0 + bh * k / 2); sctx.restore(); return; }
     if (!src || !e) return;
     const b = ovBox(v, e), fa = v.fade ? clamp((g - s.f0 + 1) / v.fade, 0, 1) : 1;
     let img = src;
@@ -21780,7 +22764,7 @@ function paintOverlays(rec, live) {
   const wasOpen = [...list.querySelectorAll('[data-omo]')].map(d => d.open);
   const sl = (j, k, lab, min, max, st, unit) => `<div class="srow"><span class="sl">${lab}</span><input type="range" data-o="${j}:${k}" min="${min}" max="${max}" step="${st}" value="${ovs[j][k]}"><span class="val" data-ov="${j}:${k}">${ovs[j][k]}${unit}</span></div>`;
   list.innerHTML = ovs.map((v, j) => { const e = S.binById[v.lid] || {};
-    return `<div class="ovr${j === sel ? ' sel' : ''}" data-j="${j}"><div class="hd" data-pick="${j}">${e.thumb ? `<img src="${e.thumb}">` : ''}<b>${esc(e.name || (v.ph ? (v.cut ? 'Drop cut-out here' : 'Drop image here') : '?'))}</b><span class="sub">${e.kind || (v.busy ? 'cutting out…' : 'template spot')}</span><button data-del="${j}" title="Remove">&#10005;</button></div>` +
+    return `<div class="ovr${j === sel ? ' sel' : ''}" data-j="${j}"><div class="hd" data-pick="${j}">${e.thumb ? `<img src="${e.thumb}">` : ''}<b>${esc(e.name || (v.ph ? (v.cut ? T('Drop cut-out here') : T('Drop image here')) : '?'))}</b><span class="sub">${e.kind || (v.busy ? 'cutting out…' : 'template spot')}</span><button data-del="${j}" title="Remove">&#10005;</button></div>` +
       (v.ph || v.cut != null ? `<div class="row wrap" style="gap:6px;margin:2px 0 6px"><button class="btn sm primary" data-ofile="${j}">&#128193; ${e.name ? 'Change picture' : 'Choose picture / video'}&hellip;</button><label class="chk" title="Cut the person / object out of the picture automatically (a video uses its first frame)"><input type="checkbox" data-ocut="${j}"${v.cut ? ' checked' : ''}> automatic cut-out</label></div>` : '') +
       sl(j, 'x', 'X', -OW / 2, OW * 1.5, 1, '') + sl(j, 'y', 'Y', -OH / 2, OH * 1.5, 1, '') + sl(j, 'scale', 'Scale', 1, 150, 0.5, '%') + sl(j, 'opacity', 'Opacity', 0, 100, 1, '%') +
       `<div class="row wrap" style="gap:14px;margin:2px 0 4px"><label class="chk" title="A soft drop shadow under the overlay"><input type="checkbox" data-osh="${j}"${v.shadow ? ' checked' : ''}> Shadow</label><label class="chk" title="On: it moves with the cut's camera (Camera, Camera velocity, keyframes), stuck to the picture. Off: it stays put on the screen."><input type="checkbox" data-oride="${j}"${v.ride ? ' checked' : ''}> Rides the camera</label></div>` +
@@ -21898,7 +22882,7 @@ function drawStage(t) {
   sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H);
   if (!S.sections.length) {
     sctx.fillStyle = '#55565b'; sctx.font = '18px Segoe UI, system-ui, sans-serif'; sctx.textAlign = 'center';
-    sctx.fillText(`${OW} × ${OH} preview`, W / 2, H / 2); return;
+    sctx.fillText(`${OW} × ${OH} ${T('preview')}`, W / 2, H / 2); return;
   }
   if (introActive() && t < S.a) { drawIntro(t); drawBadge(); drawTapOverlay(); return; }
   const act = activeAt(t);
@@ -22253,7 +23237,7 @@ function withTmp(fn, cv) {    // draw into a scratch canvas instead of the stage
 function drawStageLabel(t) {
   if (!S.sections.length || S.phase === 'structure' || S.phase === 'polish' || (introActive() && t < S.a)) return;
   const s = S.sections[sectionIndexAt(t)], mi = macroIdx(s.mid), m = S.macros[mi], r = readyOf(s);
-  const txt = `${macroName(mi)}  \u00b7  cut ${s.cutNo || 1}/${s.cutsInMacro || 1}` +
+  const txt = `${macroName(mi)}  \u00b7  ${T('cut')} ${s.cutNo || 1}/${s.cutsInMacro || 1}` +
     (r ? `  \u00b7  ${r.tri ? ({ duo: 'duo \u00b7 ', split: 'split \u00b7 ' }[recOf(s).layout] || 'triptych \u00b7 ') : ''}${r.e.name}  @ ${fmt2(videoTime(s, t, r))}${s.flow ? '  \u00b7  optical flow' : s.flowSig ? '  \u00b7  making smooth slow-mo\u2026' : ''}` : '  \u00b7  no video') + (s.override ? '  (custom start)' : '') +
     (r && (s.speed !== 1 || s.sync) ? `  \u00b7  speed ${fmtSpeed(s.speed)}${s.sync ? ' (sync)' : ''}` : '');
   sctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -22761,7 +23745,7 @@ function drawDetail() {
   dctx.clearRect(0, 0, w, h);
   if (!S.an) {
     dctx.fillStyle = '#6b6a66'; dctx.font = '15px Segoe UI, system-ui, sans-serif'; dctx.textAlign = 'center';
-    dctx.fillText('Load a song — its sections and cuts show up here, zoomable', w / 2, h / 2); return;
+    dctx.fillText(T('Load a song — its sections and cuts show up here, zoomable'), w / 2, h / 2); return;
   }
   const { t0, t1 } = S.view, span = t1 - t0, X = t => (t - t0) / span * w;
   const top = BAND, bh = h - 20, structure = S.phase === 'structure';
@@ -22773,7 +23757,7 @@ function drawDetail() {
     dctx.globalAlpha = sel ? 1 : .7; dctx.fillRect(x0, 0, x1 - x0, top); dctx.globalAlpha = 1;
     if (x1 - x0 > 40) {
       dctx.fillStyle = '#111'; dctx.font = `${sel ? 700 : 600} 14px Segoe UI, system-ui, sans-serif`; dctx.textAlign = 'left';
-      const label = macroName(i) + (structure ? '  ·  ' + RATE_NAME[m.rate] : '');
+      const label = macroName(i) + (structure ? '  ·  ' + T(RATE_NAME[m.rate]) : '');
       dctx.save(); dctx.beginPath(); dctx.rect(x0, 0, x1 - x0, top); dctx.clip(); dctx.fillText(label, x0 + 8, 18); dctx.restore();
     }
   });
@@ -22807,7 +23791,7 @@ function drawDetail() {
         dctx.strokeStyle = hov ? '#6fcf7a' : 'rgba(255,255,255,.28)'; dctx.setLineDash([3, 4]);
         dctx.beginPath(); dctx.moveTo(x, top + 12); dctx.lineTo(x, bh); dctx.stroke(); dctx.setLineDash([]);
         dctx.strokeRect(x - 4, top + 2, 8, 10);
-        if (hov) { dctx.fillStyle = '#6fcf7a'; dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left'; dctx.fillText('+ click to restore', x + 8, top + 13); }
+        if (hov) { dctx.fillStyle = '#6fcf7a'; dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left'; dctx.fillText(T('+ click to restore'), x + 8, top + 13); }
       }
       for (const c of cutsOf(m)) {
         const x = Math.round(X(c.t)) + .5; if (x < -5 || x > w + 5) continue;
@@ -22818,7 +23802,7 @@ function drawDetail() {
         dctx.fillRect(x - (hov || hl ? 1 : .5), top + 12, hov || hl ? 2 : 1, bh - top - 12);
         dctx.fillRect(x - 4, top + 2, 8, 10);
         if (hov) { dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left';
-          dctx.fillText(dDrag && dDrag.moved ? fmt2(c.t) : 'drag to move · click to remove', x + 8, top + 13); }
+          dctx.fillText(dDrag && dDrag.moved ? fmt2(c.t) : T('drag to move · click to remove'), x + 8, top + 13); }
       }
     });
   } else {
@@ -22847,7 +23831,7 @@ function drawDetail() {
         const x = X(g.t); if (x < -8 || x > w + 8 || g.t < S.a || g.t > S.b) continue;
         const hov = dHover && dHover.type === 'tghost' && dHover.pid === g.pid && dHover.mid === m.id;
         dctx.strokeStyle = hov ? '#6fcf7a' : 'rgba(255,255,255,.35)'; dctx.lineWidth = 1.5; dia(x, top + 16, 6); dctx.stroke(); dctx.lineWidth = 1;
-        if (hov) { dctx.fillStyle = '#6fcf7a'; dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left'; dctx.fillText('+ click to restore', x + 10, top + 21); }
+        if (hov) { dctx.fillStyle = '#6fcf7a'; dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left'; dctx.fillText(T('+ click to restore'), x + 10, top + 21); }
       }
       for (const pt of pulsePoints(m)) {
         const x = X(pt.t); if (x < -8 || x > w + 8 || pt.t < S.a || pt.t > S.b) continue;
@@ -22860,7 +23844,7 @@ function drawDetail() {
         if (pt.moved || pt.added) { dctx.strokeStyle = '#111'; dctx.lineWidth = 2; dia(x, y, r - 2.5); dctx.stroke(); dctx.lineWidth = 1; }
         dctx.globalAlpha *= .4; dctx.fillRect(x - .5, y + r, 1, bh - y - r); dctx.globalAlpha = S.pulse.on ? 1 : .45;
         if (hov) { dctx.globalAlpha = 1; dctx.font = '700 13px Segoe UI, sans-serif'; dctx.textAlign = 'left';
-          dctx.fillText(dDrag && dDrag.moved ? fmt2(pt.t) : 'drag to move \u00b7 click for options', x + 10, y + 5); dctx.globalAlpha = S.pulse.on ? 1 : .45; }
+          dctx.fillText(dDrag && dDrag.moved ? fmt2(pt.t) : T('drag to move · click for options'), x + 10, y + 5); dctx.globalAlpha = S.pulse.on ? 1 : .45; }
       }
     }
     dctx.globalAlpha = 1;
@@ -22911,7 +23895,7 @@ function drawDetail() {
   if (RIP.t != null && dDrag) {                        // Ripple while dragging: everything right of the dragged cut is lit, it is being pushed
     const xr = Math.max(0, X(RIP.t)); dctx.save(); const g = dctx.createLinearGradient(xr, 0, w, 0); g.addColorStop(0, `rgba(${ACC_RGB},.34)`); g.addColorStop(1, `rgba(${ACC_RGB},.10)`);
     dctx.fillStyle = g; dctx.fillRect(xr, 0, w - xr, h); dctx.fillStyle = ACC; dctx.fillRect(xr - 1, 0, 3, h);
-    dctx.font = '700 12px Inter, system-ui, sans-serif'; dctx.textAlign = 'left'; dctx.textBaseline = 'top'; dctx.fillText('RIPPLE  \u00bb\u00bb\u00bb', xr + 8, 6); dctx.restore(); }
+    dctx.font = '700 12px Inter, system-ui, sans-serif'; dctx.textAlign = 'left'; dctx.textBaseline = 'top'; dctx.fillText(T('RIPPLE') + '  \u00bb\u00bb\u00bb', xr + 8, 6); dctx.restore(); }
 }
 
 /* -------------------------------------------------------------- main loop */
@@ -23090,7 +24074,7 @@ const GUIDE = {
       `The <b>font report</b> names the font on your PC that looks most like each line and how close it is. Not close? Click one of the free look-alikes: it is downloaded into the <b>fonts</b> folder and used. Put your own .ttf / .otf files in that folder and they appear in every font list. ${ui('Fonts')} in the top bar re-opens the report.`,
       `${ui('Export')} saves a PNG; ${ui('Send')} puts the picture in the Beat Sync clip bin.`],
     tip: 'Image templates work best on posters with clear, straight text. Curved or hand-drawn lettering stays in the Background layer instead of being rebuilt.' },
-  timeline: { title: 'Timeline: the manual multi-track editor', intro: 'One of the three modes in Kiru (Beat Sync, Timeline, Image). Beat Sync builds an edit from the music for you; the Timeline is where you place and animate everything by hand, Premiere-style, with CapCut-style drag-on effects. Switch with the Beat Sync / Timeline buttons at the top of the left bar. Each editor keeps its work when you switch.',
+  timeline: { title: 'Timeline: the manual multi-track editor', intro: 'One of the modes in Kiru. Beat Sync builds an edit from the music for you; the Timeline is where you place and animate everything by hand, Premiere-style, with CapCut-style drag-on effects. Switch with the Beat Sync / Timeline buttons at the top of the left bar. Each editor keeps its work when you switch.',
     steps: [`<b>Project</b> (top left): click ${ui('&#65291; Import')} or drop files in. Videos, pictures, GIFs and audio all work; heavy formats (MKV, HEVC, ProRes&hellip;) get a light preview copy automatically.`,
       `Drag an item onto a track: <b>V1&ndash;V3</b> for picture (V3 is on top), <b>A1&ndash;A2</b> for sound. You can also drop files from your PC straight onto a track.`,
       `<b>Move</b> a clip by dragging it, <b>trim</b> by dragging its edges. ${ui('Selection')} <kbd>V</kbd> is the normal tool; ${ui('Razor')} <kbd>C</kbd> cuts where you click; <kbd>Ctrl</kbd>+<kbd>K</kbd> cuts at the playhead. ${ui('Snap')} <kbd>S</kbd> makes edges stick to the playhead, other clips and markers.`,
@@ -23677,7 +24661,7 @@ function ovState(st) {
 }
 $('#btn-render').onclick = async () => {
   if (document.body.classList.contains('tl')) { tlExportOpen(); return; }
-  pause();
+  pause(); await fontsReady();
   let plan;
   try { plan = bsPlan(); } catch (e) { ov.classList.remove('hidden'); ovState('error'); $('#ov-title').textContent = 'Can’t render'; $('#ov-note').textContent = e.message; return; }
   if (!(await diskOk(S.b - S.a))) return;
@@ -23827,7 +24811,7 @@ async function bgExport(kind, plan, name, say) {
   } catch (e) { say('Can\u2019t export it yet: ' + e.message); }
 }
 $('#bg-chip').onclick = () => $('#btn-queue').click();
-$('#rd-bg').onclick = () => { pause(); let plan; try { plan = bsPlan(); } catch (e) { $('#rd-note').textContent = 'Can\u2019t export it yet: ' + e.message; return; }
+$('#rd-bg').onclick = async () => { pause(); await fontsReady(); let plan; try { plan = bsPlan(); } catch (e) { $('#rd-note').textContent = 'Can\u2019t export it yet: ' + e.message; return; }
   bgExport('beat', plan, `${(S.song && S.song.name || 'edit').replace(/\.[^.]+$/, '').slice(0, 50)}_${qStamp()}`, t => { $('#rd-note').textContent = t; }); };
 function qStamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
 function qAsk(kind, plan, name, note) {
@@ -23849,8 +24833,8 @@ $('#qa-ok').onclick = async () => {
   } catch (e) { $('#qa-err').textContent = e.message; }
   btn.disabled = false;
 };
-$('#rd-queue').onclick = () => {
-  pause();
+$('#rd-queue').onclick = async () => {
+  pause(); await fontsReady();
   let plan; try { plan = bsPlan(); } catch (e) { $('#rd-note').textContent = 'Can’t add it yet: ' + e.message; return; }
   const base = (S.song && S.song.name || 'edit').replace(/\.[^.]+$/, '').slice(0, 50);
   qAsk('beat', plan, `${base}_${qStamp()}`, `This Beat Sync edit is saved into the queue <b>exactly as it is now</b> (${OW}×${OH}). Changes you make afterwards don’t touch it.`);
@@ -24142,11 +25126,11 @@ async function tlProjLoad(T) {
 }
 /* ---- the whole session as one object (= a .kiru file); unsaved changes; the auto-save file; recent projects ---- */
 function projFile() {
-  const P = projSnapshot(), T = tlProjSnap(), I = imProjSnap(); if (!P && !T && !I) return null;
+  const P = projSnapshot(), T = tlProjSnap(), I = imProjSnap(), U = pupProjSnap(), A = aniProjSnap(); if (!P && !T && !I && !U && !A) return null;
   if (P) P.song = { ...P.song };
-  return { app: 'kiru', v: 2, saved: new Date().toISOString(), mode: gMode(), beat: P, timeline: T, image: I };
+  return { app: 'kiru', v: 2, saved: new Date().toISOString(), mode: gMode(), beat: P, timeline: T, image: I, puppet: U, animation: A };
 }
-const projInfo = F => [F.beat && 'Beat Sync', F.timeline && 'Timeline', F.image && 'Image'].filter(Boolean).join(' + ');
+const projInfo = F => [F.beat && 'Beat Sync', F.timeline && 'Timeline', F.image && 'Image', F.puppet && 'Puppet', F.animation && 'Animation'].filter(Boolean).join(' + ');
 function projSig() {            // changes whenever the edit changes (not when you only move the playhead or select something)
   try { const b = S.song && S.an ? JSON.stringify([S.song.name, S.bin.map(e => e.lid + (e.id || '')), PROJ_FIELDS.filter(k => k !== 'msel' && k !== 'selPane' && k !== 'exp' && k !== 'lastFill').map(k => plain(S[k]))]) : '';
     const t = TL.clips.length || TL.media.length ? JSON.stringify([TL.clips, TL.markers, TL.tracks, TL.media.map(m => m.lid + m.name)]) : '';
@@ -24231,6 +25215,8 @@ async function projectOpen(F, name, keepDirty) {
   try { await projFat(F); } catch (e) {}
   if (!keepDirty) { const mark = () => { PROJ.clean = projSig(); PROJ.fileSig = PROJ.clean; projDirtyTell(); }; setTimeout(mark, 1500); setTimeout(mark, 4000); }      // (once everything has settled) this is the saved state
   if (F.v >= 2 || 'beat' in F || 'timeline' in F) {
+    if (F.puppet) { try { await pupProjLoad(F.puppet); } catch (e) { toast('The Puppet part of this project could not be read.', 'bad'); } }
+    if (F.animation) { try { ANI.loaded = true; await aniProjLoad(F.animation); aniDirty(); if (gMode() === 'ani') aniUI(); } catch (e) { toast('The Animation part of this project could not be read.', 'bad'); } }
     if (F.timeline && F.timeline.snap) { try { await tlProjLoad(F.timeline); } catch (e) { toast('The Timeline part of this project could not be read.', 'bad'); } }
     if (F.image && F.image.doc) { try { await imProjLoad(F.image); } catch (e) { toast('The picture in this project could not be read.', 'bad'); } }
     const m = F.mode === 'tl' ? 'timeline' : F.mode === 'img' ? 'image' : 'video';
@@ -24541,6 +25527,8 @@ function imRenderText(L, nVis, gA) {
 function imMix(a, b, q) { const A = hexRGB(a), B = hexRGB(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * q).toString(16).padStart(2, '0')).join(''); }
 /* ---- shared text engine (styled text picture + animation maths; same formulas as the render) ---- */
 const IM_FONTS = ['Arial Black', 'Impact', 'Arial', 'Segoe UI', 'Segoe UI Black', 'Georgia', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Times New Roman', 'Courier New', 'Comic Sans MS'];
+/* a frame of a film as a file, at once. (canvas.toBlob waits until the page has nothing to do: on a busy PC that is seconds for every frame) */
+const cvBlob = (cv, type, q) => { const u = cv.toDataURL(type, q), b = atob(u.slice(u.indexOf(',') + 1)), n = b.length, a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type }); };
 const imCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 
 /* =====================================================================================
@@ -25045,7 +26033,7 @@ async function bgbBake() {
     const sends = [];
     for (let i = 0; i < N; i++) {
       bgbDraw(x, sp, w, h, i / N, bpm);
-      const blob = await new Promise(r => alpha ? cv.toBlob(r, 'image/png') : cv.toBlob(r, 'image/jpeg', 0.93));
+      const blob = alpha ? cvBlob(cv, 'image/png') : cvBlob(cv, 'image/jpeg', 0.93);
       sends.push(fetch(`/api/bake/${id}/frame/${i}`, { method: 'POST', body: blob }));
       if (sends.length >= 8) await Promise.all(sends.splice(0));
       if (i % 6 === 0) { $('#bgb-st').textContent = `Making it ${Math.round(i * 100 / N)}%`; await new Promise(r => setTimeout(r, 0)); }
@@ -25747,7 +26735,7 @@ function tlDrawTimeline() {
     }
     if (kind === 'audio') { const dk = tlDuckSpans(c); if (dk && !c.p.mute) for (const [a, b] of dk) { const xa = Math.max(X0, tlXof(a)), xb = Math.min(X1, tlXof(b)); if (xb - xa < 2) continue;
       x.fillStyle = 'rgba(0,0,0,.20)'; x.fillRect(xa, y0 + 3, xb - xa, y1 - y0 - 7);
-      if (xb - xa > 46) { x.fillStyle = 'rgba(255,255,255,.72)'; x.font = '600 9.5px Inter, system-ui, sans-serif'; x.textBaseline = 'alphabetic'; x.fillText('DUCKED', xa + 5, y1 - 8); } } }
+      if (xb - xa > 46) { x.fillStyle = 'rgba(255,255,255,.72)'; x.font = '600 9.5px Inter, system-ui, sans-serif'; x.textBaseline = 'alphabetic'; x.fillText(T('DUCKED'), xa + 5, y1 - 8); } } }
     if (kind === 'audio' && (m.audio || m.kind === 'audio')) tlDrawFades(x, c, X0, X1, y0, y1);
     if (c.tr && tlTrOk(c.tr.t) && !c.adj) { const w = tlTrOf(c), n = w ? w.n : c.tr.n, pf = TL.view.pps / FPS, xa = X0 - Math.floor(n / 2) * pf, xb = X0 + (n - Math.floor(n / 2)) * pf, ym = (y0 + y1) / 2;   // the transition: a bow tie over the cut
       x.save(); x.globalAlpha = w ? 1 : 0.45; x.fillStyle = 'rgba(94,234,212,.30)'; x.strokeStyle = 'rgba(94,234,212,.95)'; x.lineWidth = 1.3;
@@ -25760,22 +26748,24 @@ function tlDrawTimeline() {
       if (din) x.fillRect(X0, y0 + 3, din * v.pps, y1 - y0 - 7);
       if (dout) x.fillRect(X1 - dout * v.pps, y0 + 3, dout * v.pps, y1 - y0 - 7);
     }
-    x.fillStyle = '#fff'; x.font = '600 12px ' + getComputedStyle(document.body).fontFamily; x.textBaseline = 'top';
+    const thin = y1 - y0 < 30, fs = thin ? clamp(Math.round((y1 - y0 - 7) * 0.72), 7, 12) : 12;        // (many tracks: thin rows get one small, centred label)
+    x.fillStyle = '#fff'; x.font = `600 ${fs}px ` + getComputedStyle(document.body).fontFamily; x.textBaseline = thin ? 'middle' : 'top';
     const tag = (tlCurveOn(c) ? '  · speed graph' : c.speed !== 1 ? ` ${Math.round(c.speed * 100)}%` : '') + (Object.keys(c.kf).length || c.p.blur || c.p.hue || c.p.sat || c.p.bri || c.p.blend !== 'normal' ? '  fx' : '') +
       (c.anim ? ['in', 'loop', 'out'].map(sl => c.anim[sl].type !== 'none' ? '  ' + txaName(sl, c.anim[sl].type) : '').join('') : '') +
       (c.p.mute && (m.audio || m.kind === 'audio') ? '  · muted' : c.p.volume !== 100 && (m.audio || m.kind === 'audio') && !c.kf.volume ? `  · vol ${Math.round(c.p.volume)}%` : '');
-    if (X1 - Math.max(X0, TL_HDR) > 34) x.fillText((m.kind === 'text' ? 'T  ' : '') + m.name + tag, Math.max(X0, TL_HDR) + 6 + (kind !== 'audio' && m.thumbImg && X1 - X0 > 50 ? (y1 - y0) * 1.2 : 0), y0 + 7);
-    if (c.lk && X1 - X0 > 30) { const cx = Math.max(X0, TL_HDR) + 10, cy = y1 - 13;                 // the chain: this clip is linked with its sound / picture
+    if (X1 - Math.max(X0, TL_HDR) > 34) x.fillText((m.kind === 'text' ? 'T  ' : '') + m.name + tag, Math.max(X0, TL_HDR) + 6 + (kind !== 'audio' && m.thumbImg && X1 - X0 > 50 ? (y1 - y0) * 1.2 : 0), thin ? (y0 + y1) / 2 : y0 + 7);
+    x.textBaseline = 'top';
+    if (c.lk && !thin && X1 - X0 > 30) { const cx = Math.max(X0, TL_HDR) + 10, cy = y1 - 13;                 // the chain: this clip is linked with its sound / picture
       x.save(); x.fillStyle = 'rgba(8,8,16,.62)'; x.beginPath(); x.roundRect(cx - 7, cy - 6, 20, 12, 6); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.5;
       x.beginPath(); x.roundRect(cx - 4, cy - 2.5, 8, 5, 2.5); x.stroke(); x.beginPath(); x.roundRect(cx + 2, cy - 2.5, 8, 5, 2.5); x.stroke(); x.restore(); }
     { const nfx = (c.fx || []).filter(e => e.on !== false).length;                 // effects badge
-      if (nfx && X1 - X0 > 34) { const bx = Math.min(X1, w) - 30, by = y0 + 6; x.fillStyle = 'rgba(8,8,16,.72)'; x.beginPath(); x.roundRect(bx, by, 25, 15, 7); x.fill();
+      if (nfx && !thin && X1 - X0 > 34) { const bx = Math.min(X1, w) - 30, by = y0 + 6; x.fillStyle = 'rgba(8,8,16,.72)'; x.beginPath(); x.roundRect(bx, by, 25, 15, 7); x.fill();
         x.fillStyle = ACC; x.font = '700 10px ' + getComputedStyle(document.body).fontFamily; x.textBaseline = 'top'; x.fillText('✦' + nfx, bx + 4, by + 2.5); } }
     // keyframe diamonds
     const ks = new Set(); for (const p in c.kf) for (const e of c.kf[p]) ks.add(e[0]);
     x.fillStyle = sel ? ACC : '#ffffff';
-    for (const kk of ks) {
-      const X = tlXof(c.start + kk) + v.pps / FPS / 2, Y = y1 - 11;
+    let kX = -99; if (!thin || sel) for (const kk of ks) {
+      const X = tlXof(c.start + kk) + v.pps / FPS / 2, Y = y1 - (thin ? 7 : 11); if (X - kX < 3) continue; kX = X;
       x.beginPath(); x.moveTo(X, Y - 4); x.lineTo(X + 4, Y); x.lineTo(X, Y + 4); x.lineTo(X - 4, Y); x.closePath(); x.fill();
     }
     x.restore(); x.globalAlpha = 1;
@@ -25785,8 +26775,8 @@ function tlDrawTimeline() {
     const cx = TL_HDR + (w - TL_HDR) / 2, cy = TL_RULER + (h - TL_RULER) / 2; x.save(); x.textAlign = 'center'; x.textBaseline = 'middle';
     const bw = Math.min(520, w - TL_HDR - 40), bh = Math.min(96, h - TL_RULER - 16);
     if (bw > 220 && bh > 50) { x.setLineDash([7, 6]); x.strokeStyle = 'rgba(255,255,255,.16)'; x.lineWidth = 1.5; x.beginPath(); x.roundRect ? x.roundRect(cx - bw / 2, cy - bh / 2, bw, bh, 14) : x.rect(cx - bw / 2, cy - bh / 2, bw, bh); x.stroke(); x.setLineDash([]);
-      x.fillStyle = 'rgba(255,255,255,.82)'; x.font = '600 17px Poppins, Segoe UI, system-ui, sans-serif'; x.fillText('Drop your media here to start', cx, cy - 11);
-      x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '12.5px Poppins, Segoe UI, system-ui, sans-serif'; x.fillText(TL.media.length ? 'Drag a clip from the Project bin onto a track, or double-click it there' : 'Drop videos, music or pictures on the tracks, or click  \uFF0B Import  in the Project bin', cx, cy + 15); }
+      x.fillStyle = 'rgba(255,255,255,.82)'; x.font = '600 17px Poppins, Segoe UI, system-ui, sans-serif'; x.fillText(T('Drop your media here to start'), cx, cy - 11);
+      x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '12.5px Poppins, Segoe UI, system-ui, sans-serif'; x.fillText(TL.media.length ? T('Drag a clip from the Project bin onto a track, or double-click it there') : 'Drop videos, music or pictures on the tracks, or click  \uFF0B Import  in the Project bin', cx, cy + 15); }
     x.restore(); }
   // drop ghost / snap line / razor line
   if (TL.ghost) { const [y0, y1] = R[TL.ghost.tr]; x.fillStyle = `rgba(${ACC_RGB},.35)`; x.strokeStyle = ACC; const X0 = tlXof(TL.ghost.s), X1 = tlXof(TL.ghost.s + TL.ghost.d);
@@ -26622,7 +27612,19 @@ function txaFrame(c, k) {
   return [clamp(tlVal(c, 'opacity', k) / 100 * al, 0, 1), gx >= 0.3 ? gx : 0, gy >= 0.3 ? gy : 0, m];
 }
 /* the styled text picture (drawn by the Image Editor's own text code), cached per style */
-const TLTX = new Map(), TLTXW = new WeakMap();
+const TLTX = new Map(); let TLTXW = new WeakMap();
+/* A font from the PC loads the first time something is drawn with it. Until then the words come out in a stand-in face, so every picture of text
+   is thrown away and drawn again when a font arrives, and an export waits for the fonts it uses. */
+function fontsRedraw() {
+  TLTX.clear(); TLTXW = new WeakMap(); if (typeof TLTXS !== 'undefined') TLTXS.clear(); if (typeof TL !== 'undefined') TL.dirtyTL = true; S.dirty = true;
+  if (typeof IM !== 'undefined' && IM.layers && IM.layers.some(L => L.type === 'text')) { IM.layers.forEach(L => { if (L.type === 'text' && L.t) try { imRefresh(L); } catch (e) {} }); IM.dirty = true; }
+  if (!S.playing && S.phase === 'overlays' && typeof renderActive === 'function') try { renderActive(); } catch (e) {}
+}
+document.fonts.addEventListener('loadingdone', e => { if (e.fontfaces && e.fontfaces.length) fontsRedraw(); });
+async function fontsReady() {
+  const L = [...TL.clips.filter(c => c.text).map(c => c.text), ...(S.govs || []).filter(o => o.t).map(o => o.t)], seen = new Set();
+  await Promise.race([Promise.all(L.map(t => { const f = imFont(t); if (seen.has(f)) return 0; seen.add(f); return document.fonts.load(f, t.text || 'A').catch(() => 0); })), new Promise(z => setTimeout(z, 8000))]);
+}
 function tlTxEnt(c) {
   if (c.pic) return c.pic;
   let e = TLTXW.get(c.text);
@@ -27180,6 +28182,52 @@ $('#tl-thumps').onclick = e => {
   if (!n) { TL.undo.pop(); tlMsg('No video clip sits under the markers.'); return; }
   tlChanged(); toast(`<b>${n}</b> beat thump${n === 1 ? '' : 's'} added (Scale keyframes, ${Math.round(amt * 100)}% punch). Ctrl+Z takes them off.`, 'ok');
 };
+/* Slam: what a scripted edit does on a beat. One Adjustment Layer over everything (zoom, tilt, jolt as keyframes; zoom blur and colour split only
+   on the hit frames) and one white layer whose opacity jumps on every 4th hit. Both are ordinary layers: nothing below them is touched. */
+function tlSlamKeys(marks, dur, o) {          // marks = local frames -> { scale, pos, rot, hit, big }
+  const W = tlW(), H = tlH(), a = o.amt, R = tlRnd(o.seed || 41), sc = [], ps = [], ro = [], hit = [], big = [], base = 100 + 3.2 * a;      // (a little headroom, so the tilt never shows an edge)
+  const at = new Map(); marks.forEach((k, i) => at.set(k, i)); let cur = null;
+  for (let k = 0; k < dur; k++) {
+    if (at.has(k)) { const i = at.get(k), hv = (i + (o.phase || 0)) % 4 === 0; cur = { k, p: hv ? 1 : 0.62, dir: i % 2 ? 1 : -1, x: R() * 2, y: R() * 2 }; hit.push([k, k + (hv ? 2 : 1)]); if (hv) big.push(k); }
+    const d = cur ? k - cur.k : 99, e = cur ? Math.exp(-d / 3.1) * cur.p * a : 0, j = cur && d < 8 ? (1 - d / 8) * cur.p * a : 0;
+    sc.push([k, Math.round((base + 15 * e) * 100) / 100]); ro.push([k, Math.round(cur ? cur.dir * 2.1 * e * Math.cos(d * 0.55) * 100 : 0) / 100]);
+    ps.push([k, [Math.round((W / 2 + (j ? cur.x * W * 0.022 * j * Math.cos(d * 2.5) : 0)) * 10) / 10, Math.round((H / 2 + (j ? cur.y * H * 0.03 * j * Math.cos(d * 2.1) : 0)) * 10) / 10]]);
+  }
+  const thin = L => L.filter((e, i) => !i || i === L.length - 1 || JSON.stringify(e[1]) !== JSON.stringify(L[i - 1][1]) || JSON.stringify(e[1]) !== JSON.stringify(L[i + 1][1]));
+  return { scale: thin(sc), pos: thin(ps), rot: thin(ro), hit, big };
+}
+function tlSlam(marks, o) {
+  o = Object.assign({ amt: 1, flash: 0.8 }, o || {}); const end = Math.max(0, ...TL.clips.filter(c => tlIsV(c.track)).map(c => c.start + c.dur));
+  marks = marks.filter(f => f >= 0 && f < end - 1); if (!marks.length) return 0;
+  const top = need => { const V = tlVRows().slice().reverse(), used = V.filter(t => TL.clips.some(c => c.track === t)), i = used.length ? V.indexOf(used[used.length - 1]) + 1 : 0;
+    if (!V[i]) { if (V.length >= TL_MAXV) return null; tlSetRows(V.length + 1, tlARows().length); } return tlVRows().slice().reverse()[i]; };
+  const f0 = marks[0], dur = end - f0, t1 = top(); if (!t1) return -1;
+  const K = tlSlamKeys(marks.map(f => f - f0), dur, o), c = { id: 'c' + (++TL.seq), mid: null, adj: true, track: t1, start: f0, dur, in: 0, speed: 1, p: tlDefaults(), kf: { scale: K.scale, pos: K.pos, rot: K.rot }, fx: [
+    { t: 'rgb', on: true, a: Math.round(clamp(42 * o.amt, 0, 100)), s: 50, win: K.hit.slice(0, 96) }, { t: 'zblur', on: true, a: Math.round(clamp(46 * o.amt, 0, 100)), s: 50, win: K.hit.map(w => [w[0], w[0] + 1]).slice(0, 96) }], audioOnly: false };
+  TL.clips.push(c); TL.sel = c.id;
+  if (o.flash > 0 && K.big.length) tlFlashLayer(f0, dur, K.big, o.flash);
+  tlChanged(); return marks.length;
+}
+/* a white picture over everything whose opacity jumps up on the given frames and is gone 4 frames later */
+function tlFlashLayer(start, dur, hits, op, col) {
+  const name = `flash-${(col || '#ffffff').slice(1)}.png`, place = m => {
+    const V = tlVRows().slice().reverse(), free = t => !TL.clips.some(q => q.track === t && q.start < start + dur && q.start + q.dur > start); let last = -1; V.forEach((t, i) => { if (!free(t)) last = i; });
+    let tr = V[last + 1]; if (!tr) { if (V.length >= TL_MAXV) return; tlSetRows(V.length + 1, tlARows().length); tr = tlVRows()[0]; }
+    const c = tlNewClip(m, tr, start); c.dur = dur; tlFrameFit(c, 'stretch'); const op1 = [0]; hits.forEach(k => [1, 0.62, 0.3, 0.1].forEach((v, d) => { if (k + d < dur) op1[k + d] = Math.round(v * op * 100); }));
+    c.p.opacity = 0; const ks = []; for (let k = 0; k < dur; k++) { const v = op1[k] || 0, a = op1[k - 1] || 0, b = op1[k + 1] || 0; if (v || a || b || !k || k === dur - 1) ks.push([k, v]); }
+    c.kf.opacity = ks; TL.clips.push(c); tlChanged(); };
+  const have = TL.media.find(m => m.name === name && m.status === 'ready'); if (have) { place(have); return; }
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = col || '#ffffff'; x.fillRect(0, 0, 64, 64);
+  cv.toBlob(async b => { await tlImport([new File([b], name, { type: 'image/png' })]); const t0 = performance.now();
+    const tick = () => { const m = TL.media.find(q => q.name === name); if (m && m.status === 'ready') place(m); else if (performance.now() - t0 < 60000) setTimeout(tick, 120); }; tick(); }, 'image/png');
+}
+$('#tl-slam').onclick = e => {
+  if (!TL.markers.length) { tlMsg('No markers yet: tap them with Tap to Sync, or press Beat markers first.'); toast('No markers yet: use <b>Tap to Sync</b> or <b>Beat markers</b> first, then Slam on markers.', 'bad'); return; }
+  tlPush(); const n = tlSlam(TL.markers.slice(), { amt: e.shiftKey ? 1.5 : 1 });
+  if (n === -1) { TL.undo.pop(); toast('No free video track above the clips here (the track limit is reached).', 'bad'); return; }
+  if (!n) { TL.undo.pop(); tlMsg('No video clip sits under the markers.'); return; }
+  toast('<b>Slam</b> added: an Adjustment Layer and a flash layer on top. Trim, fade or delete them like any clip.', 'ok');
+};
 $('#tl-autobeats').onclick = async () => {
   const c = tlSelClip(); if (!c) return; const m = tlMediaOf(c), btn = $('#tl-autobeats');
   if (!(m.kind === 'audio' || m.audio)) { tlMsg('This clip has no sound.'); return; }
@@ -27396,6 +28444,7 @@ async function tlRender() {
   if (!tlExportClips().some(c => (tlMediaOf(c) || {}).status === 'ready')) { toast('<b>Nothing to export.</b> The timeline is empty: drag a clip from the Project bin onto a track first.', 'bad'); tlMsg('The timeline is empty.'); return; }
   if (TL.playing) tlPause();
   if (!(await diskOk(tlSeqEnd() / FPS))) return;
+  await fontsReady();
   ov.classList.remove('hidden'); ovState('rendering'); $('#ov-eta').textContent = ''; poll.eta = null;
   $('#ov-title').textContent = 'Exporting the timeline'; $('#ov-fill').style.width = '0%'; $('#ov-pct').textContent = '0%';
   $('#ov-meta').textContent = 'starting…'; $('#ov-note').textContent = '';
@@ -27740,7 +28789,9 @@ const TL_FXDEF = {
 };
 const TL_FXORDER = ['mirror', 'flipv', 'gkey', 'kmirror', 'mosaic', 'zblur', 'sharp', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', 'mblur', 'shake', 'pulse', 'wiggle', 'posterize', ...FX2_ALL];
 const TL_FXSRC = ['mirror', 'flipv', 'gkey', 'kmirror', 'mosaic', 'zblur', 'sharp', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', ...FX2_ALL];
+let TLFX_K = null;                       // the frame being drawn, while a layer's effects are on
 function tlFx(c, t) { const L = c.fx; if (!L || !L.length) return null; const e = L.find(x => x.t === t && x.on !== false); if (!e) return null;
+  if (e.win && TLFX_K != null && t !== 'mblur' && !e.win.some(w => TLFX_K >= w[0] && TLFX_K <= w[1])) return null;       // (only on some frames)
   if (t === 'posterize') return { fps: clamp(Math.round(+e.fps || 12), 1, FPS) };
   if (t === 'mosaic') return { a: clamp(+e.a || 0, 0, 100) / 100, block: clamp(+e.block || 12, 2, 96) };
   if (FX2_ALL.includes(t)) { const ms = FX2_MODES[t]; return { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100, sp: clamp(e.sp == null ? 50 : +e.sp, 0, 100) / 100, seed: Math.round(clamp(+e.seed || 1, 0, 1e9)),
@@ -27784,7 +28835,7 @@ function tlFxEnsure(c, t, a, win) {      // win = [first, last] local frame: the
   if (e) { const wasOn = e.on !== false; e.on = true; e.a = Math.max(e.a, a); if (!w) delete e.win; else if (e.win) e.win = tlWinMerge(e.win.concat(w)); else if (!wasOn) e.win = w; }
   else c.fx.push(w ? { t, on: true, a, s: 50, win: w } : { t, on: true, a, s: 50 });
 }
-function tlWinMerge(ws) { const a = ws.filter(w => w[1] >= w[0]).sort((p, q) => p[0] - q[0]), o = []; for (const w of a) { const l = o[o.length - 1]; if (l && w[0] <= l[1] + 1) l[1] = Math.max(l[1], w[1]); else o.push([w[0], w[1]]); } return o.slice(0, 16); }
+function tlWinMerge(ws) { const a = ws.filter(w => w[1] >= w[0]).sort((p, q) => p[0] - q[0]), o = []; for (const w of a) { const l = o[o.length - 1]; if (l && w[0] <= l[1] + 1) l[1] = Math.max(l[1], w[1]); else o.push([w[0], w[1]]); } return o.slice(0, 96); }
 function tlWinIn(f, k) { return !f.win || f.win.some(w => k >= w[0] - 1 && k <= w[1] + 1); }
 /* [name, hint, icon path, what it does(c)]  -  every one only writes keyframes / adds an effect, so it can be edited or removed afterwards */
 const TL_PRESETS = {
@@ -28053,7 +29104,7 @@ function wmPaint() {
   $('#wm-wtools').classList.toggle('hidden', WM.mode !== 'window'); $('#wm-stools').classList.toggle('hidden', WM.mode !== 'shape');
   $('#wm-tol').value = WM.tol; $('#wm-ring').value = WM.ring; $('#wm-ringc').value = WM.ringc; $('#wm-name').value = WM.name || '';
   const v = $('#wm-cv'), x = v.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, v.width, v.height);
-  if (!WM.cv) { x.fillStyle = '#9aa'; x.font = '16px Segoe UI, sans-serif'; x.textAlign = 'center'; x.fillText('Pick a picture or a shape', v.width / 2, v.height / 2); $('#wm-save').disabled = true; return; }
+  if (!WM.cv) { x.fillStyle = '#9aa'; x.font = '16px Segoe UI, sans-serif'; x.textAlign = 'center'; x.fillText(T('Pick a picture or a shape'), v.width / 2, v.height / 2); $('#wm-save').disabled = true; return; }
   $('#wm-save').disabled = false;
   const k = Math.min(v.width / WM.cv.width, v.height / WM.cv.height), w = WM.cv.width * k, h = WM.cv.height * k, ox = (v.width - w) / 2, oy = (v.height - h) / 2; WM.view = { k, ox, oy };
   const L = wmLayer(); x.drawImage(L, ox, oy, w, h);
@@ -28819,7 +29870,8 @@ $('#tl-snapshot').addEventListener('click', () => tlSaveClipSnapshot(tlSnapshotT
 /* the picture effects on the preview (same order + numbers as tl_fx_source) */
 const tlFxC = [0, 1, 2].map(() => document.createElement('canvas'));
 let tlNoise = null, tlLeak = {}, tlMosaic = null;
-function tlFxSource(c, k, src, fullResolution = false) {
+function tlFxSource(c, k, src, fullResolution = false) { TLFX_K = k; try { return tlFxSource0(c, k, src, fullResolution); } finally { TLFX_K = null; } }
+function tlFxSource0(c, k, src, fullResolution) {
   if (!c.fx || !c.fx.length || !TL_FXSRC.some(t => tlFx(c, t))) return src;
   const sw0 = src.videoWidth || src.naturalWidth || src.width, sh0 = src.videoHeight || src.naturalHeight || src.height; if (!sw0 || !sh0) return src;
   const m = c._m || tlMediaOf(c), w = Math.min(fullResolution ? sw0 : 960, sw0), h = Math.max(2, Math.round(w * sh0 / sw0)), mw = m.w || sw0, mh = m.h || sh0, r = w / mw;
@@ -28852,7 +29904,10 @@ function tlFxSource(c, k, src, fullResolution = false) {
   if (f && f.a > 0) { const blockPx = Math.max(1, f.block * r), bw = Math.max(1, Math.ceil(w / blockPx)), bh = Math.max(1, Math.ceil(h / blockPx));
     if (!tlMosaic) tlMosaic = document.createElement('canvas');
     if (tlMosaic.width !== bw || tlMosaic.height !== bh) { tlMosaic.width = bw; tlMosaic.height = bh; }
-    const mc = tlMosaic.getContext('2d'); mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, bw, bh); mc.imageSmoothingEnabled = true; mc.drawImage(A, 0, 0, bw, bh);
+    const mc = tlMosaic.getContext('2d'); mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, bw, bh); mc.imageSmoothingEnabled = true;
+    let hw = w, hh = h, hs = A;                       // halved step by step, so every block is the average of its pixels (as in the export), not one of them
+    while (hw / 2 >= bw && hh / 2 >= bh) { const nw = Math.max(bw, Math.round(hw / 2)), nh = Math.max(bh, Math.round(hh / 2)); tx.setTransform(1, 0, 0, 1, 0, 0); tx.globalAlpha = 1; tx.globalCompositeOperation = 'copy'; tx.imageSmoothingEnabled = true; tx.drawImage(hs, 0, 0, hw, hh, 0, 0, nw, nh); hs = tmp; hw = nw; hh = nh; }
+    mc.drawImage(hs, 0, 0, hw, hh, 0, 0, bw, bh);
     const px = tmp.getContext('2d'); px.setTransform(1, 0, 0, 1, 0, 0); px.globalAlpha = 1; px.globalCompositeOperation = 'source-over'; px.clearRect(0, 0, w, h); px.imageSmoothingEnabled = false; px.drawImage(tlMosaic, 0, 0, w, h);
     const pix = px.getImageData(0, 0, w, h), src = A.getContext('2d').getImageData(0, 0, w, h), d = src.data, p = pix.data, amount = f.a;
     for (let i = 0; i < d.length; i += 4) for (let q = 0; q < 4; q++) d[i + q] = Math.round(d[i + q] * (1 - amount) + p[i + q] * amount);
@@ -29816,7 +30871,7 @@ fetch('/api/fonts/system').then(r => r.json()).then(j => {
   const css = (j.fonts || []).map(f => `@font-face{font-family:"${f.family.replace(/"/g, '')}";src:local("${f.family.replace(/"/g, '')}"),url("/api/fonts/sys/${f.i}");font-display:swap}`).join('\n');
   const st = document.createElement('style'); st.id = 'pc-fonts'; st.textContent = css; document.head.appendChild(st);
   for (const f of j.fonts || []) if (!PC_FONTS.includes(f.family)) PC_FONTS.push(f.family);
-  imFontOptions();
+  imFontOptions(); fontsRedraw();
 }).catch(() => {});
 /* ---- the Font library: search everything on this PC and in Kiru, and get free Google Fonts in one click */
 const FONT_LIB = {
@@ -29906,8 +30961,8 @@ function imPhCanvas(cut) {                      // the subject's outline as a gr
   const d = cut.getContext('2d').getImageData(0, 0, W, H).data; let best = [0, Math.round(H * 0.6), 0];        // the widest row: the words go there
   for (let y = Math.round(H * 0.3); y < H * 0.88; y += Math.max(1, Math.round(H / 60))) { let a = -1, b = -1; for (let px = 0; px < W; px += 2) if (d[(y * W + px) * 4 + 3] > 128) { if (a < 0) a = px; b = px; } if (b - a > best[0]) best = [b - a, y, (a + b) / 2]; }
   const fs = Math.max(14, Math.min(W / 9, best[0] / 8.5)); x.font = `700 ${fs}px "Segoe UI", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = '#7df0c8'; x.fillText('Drop image here', best[2] || W / 2, best[1]);
-  x.font = `500 ${fs * 0.5}px "Segoe UI", Arial, sans-serif`; x.fillStyle = 'rgba(255,255,255,.72)'; x.fillText('or double-click', best[2] || W / 2, best[1] + fs * 0.95);
+  x.fillStyle = '#7df0c8'; x.fillText(T('Drop image here'), best[2] || W / 2, best[1]);
+  x.font = `500 ${fs * 0.5}px "Segoe UI", Arial, sans-serif`; x.fillStyle = 'rgba(255,255,255,.72)'; x.fillText(T('or double-click'), best[2] || W / 2, best[1] + fs * 0.95);
   return c;
 }
 function imTplPlace(L) {                        // put the letters (not the box around them) exactly where the reference had them
@@ -31788,7 +32843,1327 @@ $('#btn-mangamode').onclick = () => { MANGA.on = !MANGA.on; mangaSave(); mangaPa
 $('#manga-rtl').onchange = e => { MANGA.rtl = e.target.value === '1'; mangaSave(); };
 $('#manga-hold').onchange = e => { MANGA.hold = e.target.checked; mangaSave(); };
 mangaPaint();
-/* ---------------------------------------------------------------- switching between the three editors */
+/* ============================================================ Puppet: cut-out characters that bounce to the beat
+   A character is a stack of separate parts (head, ears, eyes, mouth, body, arms, legs). Every part hangs on another one
+   and turns, moves and squashes round its own joint. The Bounce drives them all from the beat: every part a little
+   after the one it hangs on (follow-through), with springy overshoot. Keyframes (Animate) add hand-made poses on top.
+   The loop is made into a clip (see-through or on a colour) for Beat Sync or the Timeline. */
+const PUP = { parts: [], img: {}, thumbs: {}, keys: {}, seq: 0, sel: null, selKey: -1, mode: 'build', tool: 'move', t: 0, playing: false, song: false,
+  B: { on: true, preset: 'groove', bnc: 55, sm: 60, lag: 50, amp: 100, sq: 100, every: 1, blink: true, mouth: true },
+  bpm: 120, len: 4, shape: 'square', bg: { k: 'none', c: '#2b3a8f', shp: 'circle', sc: '#5cc9bd', pop: true },
+  poses: [], pi: 0, src: 'keys', P: { loop: 'loop', over: 35, ik: true, ghost: true, feet: true }, still: null,
+  undo: [], redo: [], loaded: false, looping: false, busy: false, taps: [], hitCache: {}, drag: null };
+const PUP_ROLES = [['body', 'Body'], ['head', 'Head'], ['eye', 'Eye'], ['mouth', 'Mouth'], ['ear', 'Ear / hair'], ['armL', 'Arm (left)'], ['armR', 'Arm (right)'], ['legL', 'Leg (left)'], ['legR', 'Leg (right)'], ['other', 'Other (follows)']];
+const PUP_PRESETS = {             // per role: rot = turn on the hit, alt = turns the other way every other hit, mir = the right one mirrors the left,
+  groove: { name: 'Groove', mul: 1, roles: { body: { cyc: 6, per: 2, same: 1, cx: 16, dcy: 14, sqc: 0.7 }, head: { cyc: -9, per: 2, same: 1, dcy: 5 }, ear: { cyc: 9, per: 2, same: 1 }, armL: { cyc: 17, per: 2, same: 1 }, armR: { cyc: 17, per: 2, same: 1 }, mouth: { open: 0.4 } } },
+  walk:  { name: 'Walk', mul: 1, roles: { body: { cyc: 2.5, per: 2, same: 1, dcy: 13 }, head: { cyc: -3.5, per: 2, same: 1, dcy: 3 }, ear: { cyc: 9, per: 2, same: 1 }, armL: { cyc: 26, per: 2 }, armR: { cyc: 26, per: 2 }, legL: { cyc: -21, per: 2 }, legR: { cyc: -21, per: 2 }, mouth: { open: 0.3 } } },
+  bop:   { name: 'Head bob', mul: 1, roles: { body: { dy: 18, sq: 1.3 }, head: { alt: 8, dy: 12 }, ear: { alt: 22 }, armL: { rot: 16, mir: 1 }, armR: { rot: 16, mir: 1 }, legL: {}, legR: {}, mouth: { open: 0.6 } } },
+  sway:  { name: 'Sway', mul: 1, roles: { body: { alt: 10, dy: 8, sq: 0.6 }, head: { alt: -12, dy: 4 }, ear: { alt: 26 }, armL: { alt: 24 }, armR: { alt: 24 }, legL: { alt: -6 }, legR: { alt: -6 }, mouth: { open: 0.45 } } },
+  kick:  { name: 'Leg kick', mul: 1, roles: { body: { alt: -7, dy: 10, sq: 0.8 }, head: { alt: 9, dy: 6 }, ear: { alt: 22 }, armL: { rot: 14, mir: 1 }, armR: { rot: 14, mir: 1 }, legL: { kick: 48 }, legR: { kick: 48 }, mouth: { open: 0.55 } } },
+  laugh: { name: 'Laugh', mul: 0.5, roles: { body: { dy: 10, sq: 2 }, head: { alt: 7, dy: 14 }, ear: { alt: 24 }, armL: { rot: 10, mir: 1 }, armR: { rot: 10, mir: 1 }, mouth: { open: 1 } } },
+  shock: { name: 'Shock', mul: 4, roles: { body: { dy: -20, sq: -1.4 }, head: { dy: -28, shake: 4 }, ear: { rot: 32, mir: 1 }, armL: { rot: -40, mir: 1 }, armR: { rot: -40, mir: 1 }, legL: { rot: 9, mir: 1 }, legR: { rot: 9, mir: 1 }, eye: { open: 0.4 }, mouth: { open: 1 } } },
+  flail: { name: 'Flail', mul: 1, roles: { body: { cyc: 6, dy: 6, sq: 0.5 }, head: { cyc: -9 }, ear: { cyc: 22 }, armL: { cyc: 55, per: 0.5 }, armR: { cyc: 55, per: 0.5 }, legL: { cyc: 50, per: 0.5 }, legR: { cyc: 50, per: 0.5 }, mouth: { open: 0.8 } } },
+  ride:  { name: 'Ride', mul: 1, roles: { body: { cyc: 9, per: 2, same: 1, dy: 4 }, head: { cyc: -5, per: 2, same: 1, dy: 3 }, ear: { cyc: 16, per: 2, same: 1 }, armL: { cyc: 4, per: 2, same: 1 }, armR: { cyc: 4, per: 2, same: 1 }, legL: {}, legR: {}, mouth: { open: 0.3 } } },
+  dance: { name: 'Dance', mul: 1, roles: { body: { alt: 11, dy: 18, sq: 1.2 }, head: { alt: -13, dy: 7 }, ear: { alt: 28 }, armL: { alt: 42 }, armR: { alt: 42 }, legL: { kick: 28 }, legR: { kick: 28 }, mouth: { open: 0.7 } } } };
+const pupWH = () => PUP.shape === 'landscape' ? [1920, 1080] : PUP.shape === 'portrait' ? [1080, 1920] : [1080, 1080];
+const pupPart = id => PUP.parts.find(p => p.id === id);
+const pupGroup = r => r === 'armL' || r === 'armR' || r === 'legL' || r === 'legR' ? r : r;
+function pupDepth(p) { let d = 0, q = p; while (q && q.parent && d < 12) { q = pupPart(q.parent); d++; } return d; }
+function pupSnap() { return JSON.stringify({ parts: PUP.parts, keys: PUP.keys, B: PUP.B, bpm: PUP.bpm, len: PUP.len, shape: PUP.shape, bg: PUP.bg, poses: PUP.poses, src: PUP.src, P: PUP.P }); }
+function pupApplySnap(js) { const o = JSON.parse(js); PUP.multi = []; Object.assign(PUP, { parts: o.parts, keys: o.keys, B: o.B, bpm: o.bpm, len: o.len, shape: o.shape, bg: o.bg, poses: o.poses || [], src: o.src || 'keys', P: Object.assign({}, PUP.P, o.P || {}) }); PUP.pi = Math.max(0, Math.min(PUP.pi, PUP.poses.length - 1)); if (PUP.mode === 'poses' && !PUP.poses.length) PUP.mode = 'build'; if (PUP.sel && !pupPart(PUP.sel)) PUP.sel = null; PUP.selKey = -1; pupUI(); pupDirty(); }
+function pupPush() { PUP.undo.push(pupSnap()); if (PUP.undo.length > 120) PUP.undo.shift(); PUP.redo = []; gPaint(); }
+function pupUndo() { if (!PUP.undo.length) return; PUP.redo.push(pupSnap()); pupApplySnap(PUP.undo.pop()); gPaint(); }
+function pupRedo() { if (!PUP.redo.length) return; PUP.undo.push(pupSnap()); pupApplySnap(PUP.redo.pop()); gPaint(); }
+
+/* ---------- motion */
+const PUP_SPR = {};
+function pupSpring(tau, bnc) {           // the hit, as in Minus8's loops: a snap out ON the beat (fast, easing out), then a slow, smooth drift back
+  const b = bnc / 100, up = 0.1 + 0.06 * (1 - b), t = Math.max(0, tau);                         // through the rest of the beat (never a jitter); bouncier = a snappier hit
+  if (t < up) { const u = t / up; return 1 - Math.pow(1 - u, 3); }                                 //   and a small dip past rest on the way back
+  const u = Math.min(1, (t - up) / (0.96 - up)), e = u * u * (3 - 2 * u);
+  return (1 - e) - 0.32 * b * Math.sin(Math.PI * e) * e;
+}
+function pupSwing(tau, bnc, from, to) {  // pose to pose: travels to the new side fast and overshoots it a little, then holds
+  const b = bnc / 100, u = Math.min(1, Math.max(0, tau) / 0.38), c = 1.2 + 2.2 * b;
+  const e = u >= 1 ? 1 : 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  return from + (to - from) * e;
+}
+function pupBounce(p, tb, H) {
+  const o = { rot: 0, dx: 0, dy: 0, sx: 1, sy: 1, open: 0, s: 0, free: 0 }, B = PUP.B;
+  if (!B.on || PUP.restNow || PUP.still != null) return o;
+  const pre = PUP_PRESETS[B.preset] || PUP_PRESETS.bop, P = Math.max(0.25, B.every * pre.mul), c = pre.roles[p.role] || (p.role === 'eye' ? pre.roles.eye : null) || {};
+  const lag = B.lag / 100, ear = p.role === 'ear';
+  const tp = tb - (lag * 0.16 * P * pupDepth(p) + (ear ? lag * 0.14 * P : 0));
+  const k = Math.floor(tp / P), tau = tp / P - k, side = ((k % 2) + 2) % 2 ? -1 : 1, sm = Math.max(0, Math.min(1, (B.sm || 0) / 100));
+  const s = pupSpring(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc) * (1 - sm) + (0.5 + 0.5 * Math.cos(2 * Math.PI * tau)) * sm;      // Smoothness blends the snap into one long wave per beat
+  const A = (B.amp / 100) * (p.w8 == null ? 1 : p.w8), sc = H / 1080, lr = /R$/.test(p.role) ? -1 : 1;
+  o.s = s;
+  o.rot = A * ((c.rot || 0) * (c.mir ? lr : 1) * s + (c.alt || 0) * (pupSwing(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc, -side, side) * (1 - sm) + side * -Math.cos(Math.PI * tau) * sm));       // rocking: from one side to the other, then held
+  if (c.kick) { const mine = lr === 1 ? side === 1 : side === -1; o.rot += A * c.kick * lr * (mine ? s : 0.12 * s); }
+  if (c.cyc) o.rot += A * c.cyc * Math.sin(2 * Math.PI * tp / (P * (c.per || 1)) + (lr === -1 && !c.same ? Math.PI : 0));      // continuous swinging (flailing limbs, a rider leaning): it never stops, the beat sets its speed
+  const wave = 2 * Math.PI * tp / (P * (c.per || 1)), hop = 0.5 - 0.5 * Math.cos(2 * Math.PI * tp / P);
+  o.free = c.kick || c.cyc || c.rot || c.alt ? 1 : 0;
+  if (c.shake) o.rot += A * c.shake * (1 - sm) * Math.sin(tb * Math.PI * 12) * Math.max(0, 1 - tau * 1.6);
+  o.dy = A * ((c.dy || 0) * s + (c.dcy || 0) * hop) * sc; o.dx = A * ((c.dx || 0) * side * s + (c.cx || 0) * Math.sin(wave)) * sc;
+  const q = (B.sq / 100) * ((c.sq || 0) * s + (c.sqc || 0) * hop) * Math.min(1.5, A); o.sy = 1 - 0.12 * q; o.sx = 1 + 0.08 * q;
+  if (c.open) o.open = c.open * Math.max(0, s) * Math.min(1.5, A);
+  if (p.role === 'mouth' && B.mouth && !c.open) o.open = 0.55 * Math.max(0, s);
+  if (p.role === 'mouth' && !B.mouth) o.open = 0;
+  return o;
+}
+const PUP_EASE = { smooth: t => t * t * (3 - 2 * t), pop: t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, hold: t => 0, linear: t => t };
+function pupKeyed(p, tb) {             // the keyframed pose at tb (the loop wraps round: the last key flows into the first)
+  const ks = PUP.keys[p.id]; if (!ks || !ks.length || PUP.restNow) return null;
+  const L = PUP.len, t = ((tb % L) + L) % L;
+  if (ks.length === 1) return { ...PUP_REST, ...ks[0] };
+  let i = ks.findIndex(k => k.b > t); if (i < 0) i = ks.length;
+  const a = ks[(i - 1 + ks.length) % ks.length], b = ks[i % ks.length];
+  let span = b.b - a.b; if (span <= 0) span += L; let u = t - a.b; if (u < 0) u += L;
+  const e = (PUP_EASE[a.e] || PUP_EASE.pop)(Math.max(0, Math.min(1, u / span)));
+  const m = (x, y) => x + (y - x) * e;
+  return { rot: m(a.rot, b.rot), dx: m(a.dx, b.dx), dy: m(a.dy, b.dy), sx: m(a.sx, b.sx), sy: m(a.sy, b.sy), free: m(a.rot ? 1 : 0, b.rot ? 1 : 0) };
+}
+/* ---------- poses: the whole character is posed by hand, Kiru moves it from pose to pose.
+   A pose keeps, for every part that differs from rest, how it is turned / moved / sized (v), and if wanted its own stacking order, hidden parts and second drawings.
+   mv = beats it takes to get INTO the pose, hd = beats it stays there, e = how it gets there. */
+const PUP_REST = { rot: 0, dx: 0, dy: 0, sx: 1, sy: 1, free: 0 }, pupV = (o, k) => o[k] == null ? PUP_REST[k] : o[k];      // free = a leg off the ground
+const PUP_FEEL = [['flow', 'Flow', 'Glides through the pose without stopping: one long, smooth movement'], ['soft', 'Soft', 'Starts and lands gently'], ['snap', 'Snappy', 'Shoots off, goes a little too far and settles'], ['spring', 'Bouncy', 'Wobbles like a spring when it arrives'], ['jump', 'Jump', 'No movement in between: the pose is simply there']];
+const pupPosesOn = () => PUP.src === 'poses' && PUP.poses.length > 0;
+function pupSteps() {                  // the poses laid out in time: [{ i, a: arrives, b: leaves }], and how long it all takes
+  const Q = PUP.poses, n = Q.length, seq = Q.map((_, i) => i); if (PUP.P.loop === 'ping' && n > 2) for (let i = n - 2; i > 0; i--) seq.push(i);
+  let t = 0; const st = seq.map((i, j) => { if (j) t += Q[i].mv; const a = t; t += Q[i].hd; return { i, a, b: t }; });
+  if (n < 2) return { st, L: 4 };
+  if (PUP.P.loop === 'once') t += pupLag() * Math.max(0, ...PUP.parts.map(pupDepth)); else t += Q[0].mv;
+  return { st, L: Math.max(0.25, t) };
+}
+const pupLag = () => PUP.P.over / 100 * 0.3;
+const pupLen = () => pupPosesOn() ? pupSteps().L : PUP.len;
+function pupSpan(tb, lag) {            // where the animation is at beat tb: resting in one pose, or on the way between two
+  const { st, L } = pupSteps(), once = PUP.P.loop === 'once', n = st.length; let t = once ? Math.max(0, Math.min(tb >= L ? (PUP.playing ? tb % L : L) : tb, L) - lag) : (((tb - lag) % L) + L) % L;
+  let j = 0; while (j < n - 1 && st[j + 1].a <= t) j++;
+  if (t <= st[j].b || (once && j === n - 1) || n < 2) return { st, L, j, u: 0 };
+  const nx = (j + 1) % n, ta = j + 1 < n ? st[j + 1].a : L; return { st, L, j, nx, u: Math.max(0, Math.min(1, (t - st[j].b) / Math.max(1e-6, ta - st[j].b))), d: ta - st[j].b };
+}
+function pupPosed(p, tb) {
+  const Q = PUP.poses, V = i => (Q[i] && Q[i].v[p.id]) || PUP_REST;
+  if (PUP.still != null) return V(PUP.still);
+  const g = pupSpan(tb, pupLag() * pupDepth(p)), A = V(g.st[g.j].i); if (!g.u) return A;
+  const to = Q[g.st[g.nx].i], B = V(g.st[g.nx].i), u = g.u, once = PUP.P.loop === 'once', n = g.st.length; let f;
+  if (to.e === 'flow') {               // a curve through the poses: it only slows down where the pose holds
+    const pr = g.j > 0 ? g.j - 1 : once ? -1 : n - 1, nn = g.nx + 1 < n ? g.nx + 1 : once ? -1 : 0, C = pr < 0 ? A : V(g.st[pr].i), D = nn < 0 ? B : V(g.st[nn].i);
+    const gap = (x, y) => Math.max(1e-6, x < y ? g.st[y].a - g.st[x].b : g.L - g.st[x].b + g.st[y].a), d0 = pr < 0 ? 0 : gap(pr, g.j), d2 = nn < 0 ? 0 : gap(g.nx, nn);
+    const s0 = pr < 0 || g.st[g.j].b - g.st[g.j].a > 1e-6 ? 0 : g.d / (d0 + g.d), s1 = nn < 0 || g.st[g.nx].b - g.st[g.nx].a > 1e-6 ? 0 : g.d / (g.d + d2);
+    const u2 = u * u, u3 = u2 * u, h0 = 2 * u3 - 3 * u2 + 1, h1 = u3 - 2 * u2 + u, h2 = -2 * u3 + 3 * u2, h3 = u3 - u2;
+    f = k => h0 * pupV(A, k) + h1 * (pupV(B, k) - pupV(C, k)) * s0 + h2 * pupV(B, k) + h3 * (pupV(D, k) - pupV(A, k)) * s1;
+  } else {
+    const e = to.e === 'snap' ? PUP_EASE.pop(Math.min(1, u * 1.25)) : to.e === 'spring' ? 1 - Math.exp(-6 * u) * (Math.cos(u * 14) + 6 / 14 * Math.sin(u * 14)) * (1 - u * u) : to.e === 'jump' ? 0 : PUP_EASE.smooth(u);
+    f = k => pupV(A, k) + (pupV(B, k) - pupV(A, k)) * e;
+  }
+  return { rot: f('rot'), dx: f('dx'), dy: f('dy'), sx: Math.max(0.02, f('sx')), sy: Math.max(0.02, f('sy')), free: Math.max(0, Math.min(1, f('free'))) };
+}
+function pupPoseNow(tb) {              // the pose whose stacking order, hidden parts and second drawings count at beat tb (they change half-way)
+  if (!pupPosesOn() || PUP.restNow) return null; if (PUP.still != null) return PUP.poses[PUP.still] || null;
+  const g = pupSpan(tb, 0); return PUP.poses[g.st[g.u >= 0.5 && PUP.poses[g.st[g.nx].i].e !== 'jump' ? g.nx : g.j].i];
+}
+function pupOrder(q) {                 // back to front; parts made after the pose was (a new cut) sit right in front of what they hang on
+  if (!q || !q.ord) return PUP.parts; const L = q.ord.map(pupPart).filter(Boolean);
+  for (const p of PUP.parts) if (!L.includes(p)) { const i = L.findIndex(o => o.id === p.parent); L.splice(i < 0 ? L.length : i + 1, 0, p); } return L;
+}
+function pupBlink(tb) {                // once a loop (twice in long loops): closed for about a sixth of a second
+  if (!PUP.B.blink || PUP.restNow || PUP.still != null) return 0; const L = pupLen(), t = ((tb % L) + L) % L, d = 0.17 * PUP.bpm / 60;
+  let best = 0; for (const c of L >= 8 ? [L * 0.2, L * 0.66] : [L * 0.62]) { const x = Math.abs(t - c) / (d / 2); if (x < 1) best = Math.max(best, 1 - x * x); }
+  return best;
+}
+const PUP_AX = new Map(), pupLimb = p => /^(arm|leg)/.test(p.role);
+function pupAxis(p) {                  // which way the part runs from its joint (u), how long it is (L) and how thick (h, half its width)
+  const key = p.img + '|' + Math.round(p.px) + '|' + Math.round(p.py) + '|' + p.role, cv = PUP.img[p.img], old = PUP_AX.get(key); if (old && old.cv === cv) return old;
+  let r = { u: [0, 1], L: 1, h: 1, cv }; if (cv) {
+    const a = pupAlpha(p.img), st = Math.max(1, Math.round(Math.max(a.w, a.h) / 90)), P = []; let mx = 0, my = 0;
+    for (let y = 0; y < a.h; y += st) for (let x = 0; x < a.w; x += st) if (a.d[(y * a.w + x) * 4 + 3] > 100) { P.push([x - p.px, y - p.py]); mx += x - p.px; my += y - p.py; }
+    if (P.length) { mx /= P.length; my /= P.length; const m = Math.hypot(mx, my); let u = m > 0.08 * Math.max(a.w, a.h) && p.role !== 'body' ? [mx / m, my / m] : p.role === 'body' || p.role === 'head' ? [0, -1] : [0, 1];
+      const pr = P.map(q => q[0] * u[0] + q[1] * u[1]).sort((x, y) => x - y), L = Math.max(4, pr[Math.floor(pr.length * 0.995)]); r = { u, L, h: P.length * st * st / Math.max(4, pr[pr.length - 1] - pr[0]) / 2, cv }; } }
+  if (PUP_AX.size > 300) PUP_AX.clear(); PUP_AX.set(key, r); return r;
+}
+function pupPose(tb, H) {              // every part's frame (without its own squash) and drawing matrix at beat tb. The pieces keep their shape: they turn at their joints
+  const out = {}, done = new Set(), D = Math.PI / 180, rest = PUP.restNow, feet = PUP.P.feet !== false && !rest, body = PUP.parts.find(p => p.role === 'body'), norm = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const go = p => {
+    if (out[p.id]) return out[p.id]; if (done.has(p.id)) return null; done.add(p.id);
+    const par = p.parent ? pupPart(p.parent) : null, pp = par ? go(par) : null;
+    const mo = pupBounce(p, tb, H), ky = pupPosesOn() ? (rest ? null : pupPosed(p, tb)) : pupKeyed(p, tb), g = k => ky ? pupV(ky, k) : PUP_REST[k];
+    let rot = mo.rot + g('rot'), sx = mo.sx * g('sx'), sy = mo.sy * g('sy'); const dx = mo.dx + g('dx'), dy = mo.dy + g('dy'), leg = /^leg/.test(p.role), low = pp && pupLimb(p) && par.role === p.role;
+    if (low && pp.knee != null) rot = rot * (1 - pp.stand) + pp.knee * pp.stand;
+    let fr;
+    if (pp) { const rx = (p.x - par.x) * pp.sx, ry = (p.y - par.y) * pp.sy; fr = pp.frame.translate(rx + dx, ry + dy).rotate(rot); }
+    else {
+      let x = p.x + dx, y = p.y + dy;
+      if (leg && feet && body && body !== p && go(body)) { const b = out[body.id], a = b.frame.transformPoint(new DOMPoint((p.x - body.x) * b.sx, (p.y - body.y) * b.sy)); x += a.x - p.x; y += a.y - p.y; }      // a loose leg still hangs under the hips
+      fr = new DOMMatrix().translate(x, y).rotate(rot);
+    }
+    const q = { frame: fr, sx, sy, rot, open: mo.open, s: mo.s };
+    if (leg && !low && feet) {         // standing: the foot stays where it is, the hip and the knee turn
+      const w = q.stand = 1 - Math.max(mo.free, g('free')), kn = PUP.parts.find(c => c.parent === p.id && c.role === p.role), ax = pupAxis(kn || p), J = kn || p;
+      if (w > 0) {
+        const o = fr.transformPoint(new DOMPoint(0, 0)), tx = J.x + ax.u[0] * ax.L * 0.96, ty = J.y + ax.u[1] * ax.L * 0.96, want = Math.atan2(ty - o.y, tx - o.x), d = Math.hypot(tx - o.x, ty - o.y); let turn;
+        if (kn) { const a = Math.hypot(kn.x - p.x, kn.y - p.y), b = Math.hypot(tx - kn.x, ty - kn.y), dd = Math.max(Math.abs(a - b) + 1, Math.min(a + b - 0.01, d)), h0 = Math.atan2(kn.y - p.y, kn.x - p.x), s0 = Math.atan2(ty - kn.y, tx - kn.x), sg = norm(s0 - h0) > 0.03 ? -1 : norm(s0 - h0) < -0.03 ? 1 : /L$/.test(p.role) ? 1 : -1;
+          const th = want + sg * Math.acos(Math.max(-1, Math.min(1, (a * a + dd * dd - b * b) / (2 * a * dd)))), sh = Math.atan2(o.y + Math.sin(want) * dd - (o.y + Math.sin(th) * a), o.x + Math.cos(want) * dd - (o.x + Math.cos(th) * a)); turn = norm(th - h0); q.knee = norm(sh - s0 - turn) / D; }
+        else { const r0 = Math.atan2(ty - p.y, tx - p.x), L = Math.hypot(tx - p.x, ty - p.y); turn = norm(want - r0); q.sy *= 1 + (Math.max(0.8, Math.min(1.12, d / Math.max(1, L))) - 1) * w; }
+        q.frame = fr = fr.rotate(norm(turn - Math.atan2(fr.b, fr.a)) / D * w);
+      }
+    }
+    q.draw = fr.scale(q.sx, q.sy); return (out[p.id] = q);
+  };
+  for (const p of PUP.parts) go(p);
+  return out;
+}
+function pupShapePath(x, kind, cx, cy, r) {
+  x.beginPath();
+  if (kind === 'circle') x.arc(cx, cy, r, 0, Math.PI * 2);
+  else if (kind === 'cloud') { const n = 9; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; x.moveTo(cx + Math.cos(a) * r * 0.72 + r * 0.34, cy + Math.sin(a) * r * 0.72); x.arc(cx + Math.cos(a) * r * 0.72, cy + Math.sin(a) * r * 0.72, r * 0.34, 0, Math.PI * 2); } x.moveTo(cx + r * 0.8, cy); x.arc(cx, cy, r * 0.8, 0, Math.PI * 2); }
+  else { const n = 12; for (let i = 0; i <= n * 2; i++) { const a = i / (n * 2) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? r * 0.74 : r; i ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } x.closePath(); }
+}
+function pupDraw(x, W, H, tb, ui, bare) {
+  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
+  const bg = bare ? { k: 'none', shp: 'none' } : PUP.bg; if (bg.k === 'color') { x.fillStyle = bg.c; x.fillRect(0, 0, W, H); }
+  if (bg.shp !== 'none' && PUP.parts.length) {
+    const P = Math.max(0.5, PUP.B.every), k = Math.floor(tb / P), tau = tb / P - k;
+    const sm_ = pupPosesOn() ? 1 : Math.min(1, (PUP.B.sm || 0) / 100), pop = bg.pop ? 1 + 0.06 * pupSpring(tau, 70) * (1 - sm_) + 0.03 * (0.5 + 0.5 * Math.cos(2 * Math.PI * tau)) * sm_ : 1, r = Math.min(W, H) * 0.36 * pop;
+    let cx = W / 2, cy = H / 2; let y0 = 1e9, y1 = -1e9; const body = PUP.parts.find(p => p.role === 'body'); for (const p of PUP.parts) { const c = PUP.img[p.img]; if (!c || p.hide) continue; const l = pupAxis(p); if (p === body) { y0 = Math.min(y0, p.y - l.L); y1 = Math.max(y1, p.y); } else { y0 = Math.min(y0, p.y - p.py); y1 = Math.max(y1, p.y - p.py + c.height); } }
+    if (body) { cx = body.x; cy = Math.min(H * 0.62, Math.max(H * 0.38, (y0 + y1) / 2 + r * 0.05)); }
+    x.save(); x.translate(cx, cy); if (bg.shp === 'star') x.rotate(k * 0.12); pupShapePath(x, bg.shp, 0, 0, r); x.fillStyle = bg.sc; x.fill(); x.restore();
+  }
+  if (PUP.under) { x.globalAlpha = 0.3; x.drawImage(PUP.under, 0, 0); x.globalAlpha = 1; }        // the pose before, as a ghost
+  const pose = pupPose(tb, H), blink = pupBlink(tb), pq = pupPoseNow(tb), order = pupOrder(pq); PUP.order = order; x.imageSmoothingQuality = 'high';
+  for (const p of order) {
+    if (p.hide || (pq && pq.off && pq.off[p.id])) continue; const q = pose[p.id]; if (!q) continue;
+    let cv = PUP.img[p.img]; if (!cv) continue; let ey = 1;
+    if (p.role === 'eye') { if (blink > 0.5 && p.alt && PUP.img[p.alt]) cv = PUP.img[p.alt]; else if (blink > 0) ey = 1 - 0.92 * blink; ey *= 1 + 0.3 * q.open; }
+    if (p.role === 'mouth') { if (q.open > 0.3 && p.alt && PUP.img[p.alt]) cv = PUP.img[p.alt]; else if (!p.alt) ey = 1 + 0.9 * q.open; }
+    if (pq && pq.alt && pq.alt[p.id] && p.alt && PUP.img[p.alt]) { cv = PUP.img[p.alt]; ey = 1; }
+    x.setTransform(q.draw.scale(1, ey)); x.drawImage(cv, -p.px, -p.py);
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  if (ui) pupOverlay(x, pose, W, H);
+  return pose;
+}
+function pupSelGroup() {                  // the selected parts (Ctrl / Shift click adds more); a part whose ancestor is also picked moves with it anyway
+  const ids = [PUP.sel, ...(PUP.multi || [])].filter((id, i, a) => id && a.indexOf(id) === i && pupPart(id));
+  return ids.map(pupPart).filter(p => !ids.some(o => o !== p.id && pupDescend(o).some(c => c.id === p.id)));
+}
+function pupInGroup(id) { return id && (id === PUP.sel || (PUP.multi || []).includes(id)); }
+function pupPick(id, add) {            // click = only this one; Ctrl / Shift click = add or take away
+  if (!add) { PUP.multi = []; PUP.sel = id; }
+  else if (id) {
+    if (id === PUP.sel) { const m = PUP.multi || []; PUP.sel = m.length ? m[0] : null; PUP.multi = m.slice(1); }
+    else if ((PUP.multi || []).includes(id)) PUP.multi = PUP.multi.filter(x => x !== id);
+    else if (!PUP.sel) PUP.sel = id; else PUP.multi = [...(PUP.multi || []), id];
+  }
+  PUP.selKey = -1; pupList(); pupSelPanel();
+}
+function pupOverlay(x, pose, W, H) {
+  const k = W / 1080, sel = PUP.sel && pupPart(PUP.sel);
+  if (PUP.lasso && PUP.lasso.length > 1) { x.beginPath(); PUP.lasso.forEach((q, i) => i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y)); x.closePath(); x.fillStyle = 'rgba(110,240,208,.16)'; x.fill(); x.setLineDash([12 * k, 8 * k]); x.lineWidth = 3 * k; x.strokeStyle = '#6ef0d0'; x.stroke(); x.setLineDash([]); }
+  for (const p of PUP.parts) {                // every joint as a small dot (Build), the selected part boxed
+    const q = pose[p.id]; if (!q || p.hide) continue; const o = q.frame.transformPoint(new DOMPoint(0, 0));
+    const gs = p !== sel && pupInGroup(p.id);
+    if (PUP.mode === 'build' || p === sel || gs) { x.beginPath(); x.arc(o.x, o.y, (p === sel || gs ? 9 : 5.5) * k, 0, Math.PI * 2); x.fillStyle = p === sel || gs ? '#6ef0d0' : 'rgba(255,255,255,.75)'; x.fill(); x.lineWidth = 2.5 * k; x.strokeStyle = 'rgba(10,10,20,.85)'; x.stroke(); }
+    if (p === sel || gs) {
+      const cv = PUP.img[p.img]; if (!cv) continue; const m = q.draw;
+      const pts = [[-p.px, -p.py], [cv.width - p.px, -p.py], [cv.width - p.px, cv.height - p.py], [-p.px, cv.height - p.py]].map(([a, b]) => m.transformPoint(new DOMPoint(a, b)));
+      x.beginPath(); pts.forEach((pt, i) => i ? x.lineTo(pt.x, pt.y) : x.moveTo(pt.x, pt.y)); x.closePath(); x.setLineDash([10 * k, 7 * k]); x.lineWidth = 2.5 * k; x.strokeStyle = 'rgba(110,240,208,.9)'; x.stroke(); x.setLineDash([]);
+      const par = p.parent && pupPart(p.parent), pq = par && pose[par.id];
+      if (pq) { const a = pq.frame.transformPoint(new DOMPoint(0, 0)); x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(o.x, o.y); x.strokeStyle = 'rgba(110,240,208,.55)'; x.lineWidth = 2 * k; x.stroke(); }
+    }
+  }
+}
+
+/* ---------- the stage */
+const pupCv = $('#pup-cv'), pupX = pupCv.getContext('2d');
+function pupSize() {
+  const [W, H] = pupWH(), v = $('#pup-view'), r = v.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const k = Math.min((r.width - 28) / W, (r.height - 28) / H, 1) * dpr, w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
+  if (pupCv.width !== w || pupCv.height !== h) { pupCv.width = w; pupCv.height = h; }
+  pupCv.style.width = Math.round(w / dpr) + 'px'; pupCv.style.height = Math.round(h / dpr) + 'px';
+}
+function pupFrame() {
+  const [W, H] = pupWH(), k = pupCv.width / W;
+  pupX.setTransform(1, 0, 0, 1, 0, 0); pupX.clearRect(0, 0, pupCv.width, pupCv.height);
+  const off = PUP.off && PUP.off.width === W && PUP.off.height === H ? PUP.off : (PUP.off = imCanvas(W, H)), ox = off.getContext('2d');
+  PUP.restNow = PUP.mode === 'build' && !PUP.playing;           // Build, stopped: the parts at rest, so they are easy to place
+  const pz = PUP.mode === 'poses' && !PUP.playing && PUP.poses.length > 0;                      // Poses, stopped: exactly the chosen pose, nothing on top
+  if (pz) {
+    PUP.pi = Math.max(0, Math.min(PUP.pi, PUP.poses.length - 1)); const bf = PUP.pi - 1;
+    if (PUP.P.ghost && bf >= 0) { const g = PUP.gh && PUP.gh.width === W && PUP.gh.height === H ? PUP.gh : (PUP.gh = imCanvas(W, H)); PUP.still = bf; pupDraw(g.getContext('2d'), W, H, 0, false, true); PUP.under = g; }
+    PUP.still = PUP.pi;
+  }
+  PUP.pose = pupDraw(ox, W, H, PUP.t, true); PUP.restNow = false; PUP.still = null; PUP.under = null;
+  pupX.imageSmoothingQuality = 'high'; pupX.drawImage(off, 0, 0, pupCv.width, pupCv.height);
+  if (PUP.mode === 'poses') pupPosesTick(); else { pupStrip(); $('#pup-time').textContent = (Math.floor(((PUP.t % PUP.len) + PUP.len) % PUP.len) + 1) + '.' + (Math.floor((((PUP.t % 1) + 1) % 1) * 4) + 1); }
+}
+function pupLoop(ts) {
+  if (!document.body.classList.contains('pup')) { PUP.looping = false; return; }
+  PUP.looping = true; const dt = PUP.last ? Math.min(0.1, (ts - PUP.last) / 1000) : 0; PUP.last = ts;
+  if (PUP.playing) {
+    if (PUP.song && typeof audio !== 'undefined' && S.an && !audio.paused) { const b0 = S.an.beats && S.an.beats.length ? S.an.beats[0][0] : 0; PUP.t = (audio.currentTime - b0) * PUP.bpm / 60; }
+    else PUP.t += dt * PUP.bpm / 60;
+    if (PUP.t > 1e6) PUP.t = 0;
+  }
+  pupSize(); pupFrame();
+  requestAnimationFrame(pupLoop);
+}
+function pupPlay(on) {
+  PUP.playing = on == null ? !PUP.playing : on;
+  $('#pup-play').innerHTML = PUP.playing ? '<svg class="ic" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+  if (PUP.song && typeof audio !== 'undefined' && S.an) {
+    if (PUP.playing) { const b0 = S.an.beats && S.an.beats.length ? S.an.beats[0][0] : 0; audio.currentTime = Math.max(S.a || 0, b0); audio.play().catch(() => {}); }
+    else audio.pause();
+  }
+  if (PUP.playing && PUP.mode === 'poses' && !PUP.song) PUP.t = 0;
+  if (!PUP.playing) PUP.t = Math.round(PUP.t * 8) / 8;
+}
+function pupStrip() {
+  const el = $('#pup-strip'), cv = $('#pup-scv'), r = el.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(10, Math.round(r.width * dpr)), h = Math.max(10, Math.round(r.height * dpr)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const x = cv.getContext('2d'), L = PUP.len, px = b => (b / L) * w; x.clearRect(0, 0, w, h);
+  for (let i = 0; i <= L * 4; i++) { const b = i / 4, X = Math.round(px(b)) + 0.5; x.fillStyle = i % 16 === 0 ? 'rgba(255,255,255,.35)' : i % 4 === 0 ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.07)'; x.fillRect(X, i % 4 ? h * 0.55 : h * 0.18, dpr, i % 4 ? h * 0.3 : h * 0.64); }
+  x.font = `600 ${10 * dpr}px Inter,Segoe UI,sans-serif`; x.fillStyle = 'rgba(255,255,255,.5)'; for (let b = 0; b < L; b++) x.fillText(String(b + 1), px(b) + 4 * dpr, 12 * dpr);
+  const ks = PUP.sel && PUP.keys[PUP.sel];
+  if (ks) ks.forEach((k, i) => { const X = px(k.b), Y = h * 0.62, s = 7 * dpr; x.beginPath(); x.moveTo(X, Y - s); x.lineTo(X + s, Y); x.lineTo(X, Y + s); x.lineTo(X - s, Y); x.closePath(); x.fillStyle = i === PUP.selKey ? '#ffffff' : '#6ef0d0'; x.fill(); });
+  const t = ((PUP.t % L) + L) % L; x.fillStyle = '#ff5c7a'; x.fillRect(Math.round(px(t)) - dpr, 0, 2 * dpr, h);
+}
+$('#pup-strip').addEventListener('pointerdown', e => {
+  const r = $('#pup-strip').getBoundingClientRect(), b = Math.max(0, Math.min(PUP.len - 1e-6, (e.clientX - r.left) / r.width * PUP.len));
+  const ks = PUP.sel && PUP.keys[PUP.sel], hit = ks ? ks.findIndex(k => Math.abs(k.b - b) / PUP.len * r.width < 9) : -1;
+  if (e.button === 2) { if (hit >= 0) { pupPush(); ks.splice(hit, 1); PUP.selKey = -1; pupSelPanel(); pupDirty(); } return; }
+  pupPlay(false); PUP.selKey = hit; PUP.t = hit >= 0 ? ks[hit].b : Math.round(b * 8) / 8; pupSelPanel();
+  const mv = ev => { const bb = Math.max(0, Math.min(PUP.len - 1e-6, (ev.clientX - r.left) / r.width * PUP.len)); PUP.t = Math.round(bb * 8) / 8; };
+  if (hit < 0) { window.addEventListener('pointermove', mv); window.addEventListener('pointerup', () => window.removeEventListener('pointermove', mv), { once: true }); }
+});
+$('#pup-strip').addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- pointer on the stage */
+function pupPt(e) { const r = pupCv.getBoundingClientRect(), [W, H] = pupWH(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+function pupAlpha(id) { if (!PUP.hitCache[id]) { const cv = PUP.img[id]; PUP.hitCache[id] = { w: cv.width, h: cv.height, d: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data }; } return PUP.hitCache[id]; }
+function pupHit(pt) {
+  const pose = PUP.pose || {};
+  const order = PUP.order || PUP.parts, pz = PUP.mode === 'poses' && PUP.poses[PUP.pi];
+  for (let i = order.length - 1; i >= 0; i--) {
+    const p = order[i], q = pose[p.id]; if (!q || p.hide || (pz && pz.off && pz.off[p.id]) || !PUP.img[p.img]) continue;
+    const l = q.draw.inverse().transformPoint(new DOMPoint(pt.x, pt.y)), ix = Math.floor(l.x + p.px), iy = Math.floor(l.y + p.py), a = pupAlpha(p.img);
+    if (ix >= 0 && iy >= 0 && ix < a.w && iy < a.h && a.d[(iy * a.w + ix) * 4 + 3] > 24) return p;
+  }
+  return null;
+}
+function pupDescend(id) { const out = []; const walk = pid => { for (const c of PUP.parts) if (c.parent === pid && !out.includes(c)) { out.push(c); walk(c.id); } }; walk(id); return out; }
+function pupPoseV(p) { const q = PUP.poses[PUP.pi]; return q.v[p.id] || (q.v[p.id] = { ...PUP_REST }); }
+function pupKeyAtT(p) {                // the key at the playhead (made if there is none: it starts from the pose the part has there)
+  if (PUP.mode === 'poses') return pupPoseV(p);
+  const b = Math.round(((PUP.t % PUP.len) + PUP.len) % PUP.len * 8) / 8 % PUP.len, ks = PUP.keys[p.id] || (PUP.keys[p.id] = []);
+  let k = ks.find(k => Math.abs(k.b - b) < 1e-6);
+  if (!k) { const cur = pupKeyed(p, b) || { rot: 0, dx: 0, dy: 0, sx: 1, sy: 1 }; k = { b, rot: cur.rot, dx: cur.dx, dy: cur.dy, sx: cur.sx, sy: cur.sy, e: 'pop' }; ks.push(k); ks.sort((a, c) => a.b - c.b); }
+  PUP.selKey = ks.indexOf(k); return k;
+}
+pupCv.addEventListener('pointerdown', e => {
+  if (!PUP.parts.length) return; if (PUP.mode === 'poses' && PUP.playing) { pupPlay(false); pupFrame(); }        // (it stops in the chosen pose first)
+  const pt = pupPt(e), hit = pupHit(pt);
+  if (PUP.tool === 'pin' && PUP.sel) {             // Joint: the selected part now turns round this point (the picture stays where it is)
+    const p = pupPart(PUP.sel); if (!p) return; pupPlay(false); pupPush();
+    p.px += pt.x - p.x; p.py += pt.y - p.y; p.x = pt.x; p.y = pt.y; pupDirty(); pupMsg('Joint set. It turns and squashes round this point now.'); return;
+  }
+  if (PUP.tool === 'cut') {                      // Cut: a loop drawn over the selected picture (or the one under the pointer)
+    if (!PUP.sel && hit) pupPick(hit.id, false);
+    if (!PUP.sel) { pupMsg('Click the picture to cut first, then draw a loop round the arm, leg or head.'); return; }
+    pupPlay(false); pupCv.setPointerCapture(e.pointerId); PUP.lasso = [pt]; return;
+  }
+  const add = e.ctrlKey || e.metaKey;
+  if (!hit) { if (!add) pupPick(null, false); return; }
+  if (add) { pupPick(hit.id, true); if (!pupInGroup(hit.id)) return; }
+  else if (!pupInGroup(hit.id)) pupPick(hit.id, false);
+  else if (PUP.sel !== hit.id) { PUP.multi = [PUP.sel, ...(PUP.multi || []).filter(x => x !== hit.id)]; PUP.sel = hit.id; PUP.selKey = -1; pupList(); pupSelPanel(); }   // grab one of the group: it leads
+  if (PUP.tool === 'pin') return;
+  pupPlay(false); pupCv.setPointerCapture(e.pointerId);
+  const p = hit, q = PUP.pose[p.id], o = q.frame.transformPoint(new DOMPoint(0, 0));
+  const mk = g => { const gq = PUP.pose[g.id], go = gq ? gq.frame.transformPoint(new DOMPoint(0, 0)) : o;
+    return { p: g, o: go, parInv: (g.parent && PUP.pose[g.parent] ? PUP.pose[g.parent].frame : new DOMMatrix()).inverse(), rest: { x: g.x, y: g.y }, kids: pupDescend(g.id).map(c => ({ c, x: c.x, y: c.y })) }; };
+  const grp = pupSelGroup(); if (!grp.includes(p)) grp.unshift(p);
+  let chain = null, grab = null;                    // Poses: a limb is pulled by the point it is grabbed at, and what it hangs on bends along
+  if (PUP.mode === 'poses' && PUP.tool === 'move' && !e.shiftKey && grp.length === 1 && (p.parent || /^(arm|leg)/.test(p.role)) && !/^(eye|mouth)$/.test(p.role)) {
+    const cv = PUP.img[p.img], far = Math.hypot(pt.x - o.x, pt.y - o.y) > 0.16 * Math.max(cv.width, cv.height);
+    if (far) { grab = q.draw.inverse().transformPoint(new DOMPoint(pt.x, pt.y)); chain = [p]; let a = pupPart(p.parent); while (PUP.P.ik && a && a.parent && chain.length < 3 && a.role === p.role) { chain.push(a); a = pupPart(a.parent); } }
+  }
+  PUP.drag = { chain, grab, p, start: pt, moved: false, o, a0: Math.atan2(pt.y - o.y, pt.x - o.x), shift: e.shiftKey, all: grp.map(mk) };
+});
+pupCv.addEventListener('pointermove', e => {
+  if (PUP.lasso) { const q = pupPt(e), l = PUP.lasso[PUP.lasso.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) > 3) PUP.lasso.push(q); return; }
+  const d = PUP.drag; if (!d) return; const pt = pupPt(e);
+  if (!d.moved) { if (Math.hypot(pt.x - d.start.x, pt.y - d.start.y) < 3) return; d.moved = true; pupPush(); }
+  const dx = pt.x - d.start.x, dy = pt.y - d.start.y, da = (Math.atan2(pt.y - d.o.y, pt.x - d.o.x) - d.a0) * 180 / Math.PI;
+  const lead = PUP.sel;
+  if (d.chain) { pupPull(d.chain, d.grab, pt); return; }
+  for (const g of d.all) {             // every selected part gets the same move / turn (each round its own joint)
+    const p = g.p;
+    if (PUP.mode === 'build') { p.x = g.rest.x + dx; p.y = g.rest.y + dy; for (const k of g.kids) { k.c.x = k.x + dx; k.c.y = k.y + dy; } continue; }
+    if (!g.key) { g.key = pupKeyAtT(p); g.k0 = { ...g.key }; }
+    const k = g.key;
+    if (PUP.tool === 'turn' && !e.shiftKey) { k.rot = g.k0.rot + da; if (/^leg/.test(p.role)) k.free = 1; }
+    else { const v0 = g.parInv.transformPoint(new DOMPoint(d.start.x, d.start.y)), v1 = g.parInv.transformPoint(new DOMPoint(pt.x, pt.y)); k.dx = g.k0.dx + (v1.x - v0.x); k.dy = g.k0.dy + (v1.y - v0.y); }
+  }
+  if (PUP.mode === 'anim' && lead && PUP.keys[lead]) { const lk = d.all.find(g => g.p.id === lead); if (lk && lk.key) PUP.selKey = PUP.keys[lead].indexOf(lk.key); }
+});
+function pupPull(chain, grab, to) {      // turns the parts of the chain (hand first) until the grabbed point is under the pointer
+  const [, H] = pupWH(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hand = chain[0], P2 = () => pupPose(0, H), tipOf = q => q[hand.id].draw.transformPoint(grab); PUP.still = PUP.pi;
+  for (const p of chain) if (/^leg/.test(p.role)) pupPoseV(p).free = 1;
+  let up = pupPart(hand.parent); while (up && up.role === hand.role && /^leg/.test(up.role)) { pupPoseV(up).free = 1; up = pupPart(up.parent); }
+  for (let n = 0; n < 14; n++) {
+    let left = 0;
+    for (const p of chain) {
+      const q = P2(), tip = tipOf(q), j = q[p.id].frame.transformPoint(new DOMPoint(0, 0));
+      const da = wrap(Math.atan2(to.y - j.y, to.x - j.x) - Math.atan2(tip.y - j.y, tip.x - j.x)); pupPoseV(p).rot += da * 180 / Math.PI; left = Math.hypot(tip.x - to.x, tip.y - to.y);
+    }
+    if (left < 0.8 || chain.length < 2) break;
+  }
+  PUP.still = null;
+}
+pupCv.addEventListener('pointerup', () => { if (PUP.lasso) { const l = PUP.lasso; PUP.lasso = null; if (l.length > 8) pupCut(l); return; } if (PUP.drag && PUP.drag.moved) { pupDirty(); pupSelPanel(); pupThumbs(); } PUP.drag = null; });
+pupCv.addEventListener('wheel', e => {          // Animate: the wheel over the selected part squashes / grows it at the playhead
+  if (PUP.mode === 'build' || !PUP.sel) return; e.preventDefault(); if (PUP.mode === 'poses' && PUP.playing) return; const p = pupPart(PUP.sel); if (!p) return;
+  if (!PUP.wheelT || performance.now() - PUP.wheelT > 600) pupPush(); PUP.wheelT = performance.now();
+  const k = pupKeyAtT(p), f = e.deltaY < 0 ? 1.04 : 1 / 1.04; if (e.shiftKey) k.sy *= f; else if (e.altKey) k.sx *= f; else { k.sx *= f; k.sy *= f; } pupDirty(); pupSelPanel();
+}, { passive: false });
+
+/* ---------- parts in: PNGs, the Image Editor's layers, the sample character */
+function pupTrim(cv) {                 // the picture cut down to its pixels (see-through around it removed)
+  const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 6) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null; const c = imCanvas(x1 - x0 + 1, y1 - y0 + 1); c.getContext('2d').drawImage(cv, -x0, -y0); return { c, x0, y0 };
+}
+function pupGuessRole(name, cx, W) {
+  const n = name.toLowerCase(), left = cx < W / 2;
+  if (/eye|öga|ögon|oeil|yeux|ojo|olho|目|瞳/.test(n)) return 'eye';
+  if (/mouth|mun|bouche|boca|口/.test(n)) return 'mouth';
+  if (/ear|hair|tail|bang|pony|öra|hår|svans|oreille|cheveu|oreja|pelo|orelha|cabelo|耳|髪/.test(n)) return 'ear';
+  if (/head|face|huvud|ansikte|tête|visage|cabeza|cara|cabeça|rosto|頭|顔/.test(n)) return 'head';
+  if (/arm|hand|sleeve|ärm|bras|main|brazo|mano|braço|mão|腕|手/.test(n)) return /right|_r\b|\br\b|höger|droit|derech|direit|右/.test(n) ? 'armR' : /left|_l\b|\bl\b|vänster|gauche|izq|esquer|左/.test(n) ? 'armL' : left ? 'armL' : 'armR';
+  if (/leg|foot|feet|shoe|ben|fot|sko|jambe|pied|pierna|pie|perna|pé|脚|足/.test(n)) return /right|_r\b|\br\b|höger|droit|derech|direit|右/.test(n) ? 'legR' : /left|_l\b|\bl\b|vänster|gauche|izq|esquer|左/.test(n) ? 'legL' : left ? 'legL' : 'legR';
+  if (/body|torso|chest|hip|kropp|corps|cuerpo|corpo|体|胴/.test(n)) return 'body';
+  return 'other';
+}
+function pupDefaultPivot(role, w, h) {
+  if (role === 'head' || role === 'body' || role === 'ear') return [w / 2, h * 0.94];
+  if (/^(arm|leg)/.test(role)) return [w / 2, Math.min(h * 0.12, w * 0.5)];
+  return [w / 2, h / 2];
+}
+function pupAddImg(cv) { const id = 'i' + (++PUP.seq); PUP.img[id] = cv; const t = imCanvas(76, 76), k = Math.min(76 / cv.width, 76 / cv.height); t.getContext('2d').drawImage(cv, (76 - cv.width * k) / 2, (76 - cv.height * k) / 2, cv.width * k, cv.height * k); PUP.thumbs[id] = t.toDataURL('image/png'); return id; }
+function pupNewPart(name, cv, cx, cy, role) {          // cx, cy: where the picture's centre goes on the stage
+  const [W] = pupWH(); role = role || pupGuessRole(name, cx, W);
+  const [px, py] = pupDefaultPivot(role, cv.width, cv.height);
+  return { id: 'p' + (++PUP.seq), name, role, parent: null, img: pupAddImg(cv), alt: null, px, py, x: cx - cv.width / 2 + px, y: cy - cv.height / 2 + py, w8: 1, hide: false };
+}
+function pupPlaceLayers(list) {        // [{name, cv}] all the same size (one canvas exported as layers): places kept, scaled to the stage
+  const [W, H] = pupWH(), cw = list[0].cv.width, ch = list[0].cv.height, k = Math.min(W * 0.82 / cw, H * 0.86 / ch), ox = (W - cw * k) / 2, oy = (H - ch * k) / 2;
+  const out = [];
+  for (const it of list) {
+    const tr = pupTrim(it.cv); if (!tr) continue;
+    const c = imCanvas(tr.c.width * k, tr.c.height * k), cx2 = c.getContext('2d'); cx2.imageSmoothingQuality = 'high'; cx2.drawImage(tr.c, 0, 0, c.width, c.height);
+    out.push(pupNewPart(it.name, c, ox + (tr.x0 + tr.c.width / 2) * k, oy + (tr.y0 + tr.c.height / 2) * k));
+  }
+  return out;
+}
+function pupPlaceLoose(list) {         // separate drawings of different sizes: scaled to sit well and fanned out round the centre
+  const [W, H] = pupWH(), out = [];
+  list.forEach((it, i) => {
+    const fit = list.length === 1 ? 0.86 : 0.42, tr = pupTrim(it.cv) || { c: it.cv }, k = Math.min(1, H * fit / tr.c.height, W * fit / tr.c.width);      // one picture = a whole character: big
+    const c = imCanvas(tr.c.width * k, tr.c.height * k); c.getContext('2d').drawImage(tr.c, 0, 0, c.width, c.height);
+    const a = i / Math.max(1, list.length) * Math.PI * 2, rr = list.length > 1 ? Math.min(W, H) * 0.2 : 0;
+    out.push(pupNewPart(it.name, c, W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr, list.length === 1 && pupGuessRole(it.name, W / 2, W) === 'other' ? 'body' : undefined));
+  });
+  return out;
+}
+function pupAddParts(parts, msg) {
+  if (!parts.length) { pupMsg('No pictures with something in them were found.'); return; }
+  pupPush(); PUP.parts.push(...parts); pupAutoLink(true); PUP.multi = []; PUP.sel = parts[0].id; pupUI(); pupDirty(); if (msg) pupMsg(msg);
+}
+$('#pup-add').onclick = () => $('#pup-file').click();
+$('#pup-file').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  const list = [];
+  for (const f of files) { try { const bmp = await createImageBitmap(f), c = imCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0); list.push({ name: f.name.replace(/\.[^.]+$/, ''), cv: c }); } catch (err) {} }
+  if (!list.length) { pupMsg('Those files could not be opened as pictures.'); return; }
+  const same = list.length > 1 && list.every(it => it.cv.width === list[0].cv.width && it.cv.height === list[0].cv.height);
+  pupAddParts(same ? pupPlaceLayers(list) : pupPlaceLoose(list), `${list.length} part${list.length === 1 ? '' : 's'} added. Check the roles and joints, then press Play.`);
+};
+$('#pup-fromim').onclick = () => {
+  if (typeof IM === 'undefined' || !IM.doc || !IM.layers.length) { pupMsg('Open a picture in the Image Editor first: every visible layer becomes a part.'); return; }
+  const list = [];
+  for (const L of IM.layers) { if (!L.visible || L.opacity <= 0) continue; const c = imCanvas(IM.doc.w, IM.doc.h), x = c.getContext('2d'); const src = imStyled(L, L.cv); x.globalAlpha = L.opacity / 100; x.setTransform(imMatrix(L)); x.drawImage(src, -src.width / 2, -src.height / 2); list.push({ name: L.name || 'Layer', cv: c }); }
+  pupAddParts(pupPlaceLayers(list), `${list.length} layers became parts. Check the roles and joints, then press Play.`);
+};
+function pupAutoLink(onlyNew) {         // head, arms -> body; eyes, mouth, ears -> head; legs stay on the ground
+  const body = PUP.parts.find(p => p.role === 'body') || null, head = PUP.parts.find(p => p.role === 'head') || null;
+  for (const p of PUP.parts) {
+    if (onlyNew && p.parent) continue; let par = null;
+    if (p.role === 'head' || /^arm/.test(p.role) || p.role === 'other') par = body;
+    else if (p.role === 'eye' || p.role === 'mouth' || p.role === 'ear') par = head || body;
+    if (par && par !== p && !pupDescend(p.id).includes(par)) p.parent = par.id; else if (!onlyNew) p.parent = null;
+  }
+}
+$('#pup-autolink').onclick = () => { if (!PUP.parts.length) return; pupPush(); pupAutoLink(false); pupUI(); pupDirty(); pupMsg('Attached by role: head and arms to the body, eyes, mouth and ears to the head. Legs stay on the ground.'); };
+
+/* the sample character: drawn here, part by part, on a 1080 stage */
+function pupSample() {
+  const S0 = 1080, C = { hood: '#8b6cf2', hood2: '#6f53d8', ear: '#ffadd0', face: '#ffe2c8', hair: '#2c2244', eye: '#1c1630', blush: 'rgba(255,128,150,.55)', mouth: '#9a2f4c', tongue: '#ff8fa6', pants: '#363b63', shoe: '#f4f3fb', sole: '#c6c4dc', hand: '#ffe2c8' };
+  const mk = draw => { const c = imCanvas(S0, S0), x = c.getContext('2d'); x.lineJoin = 'round'; x.lineCap = 'round'; draw(x); return c; };
+  const cap = (x, ax, ay, bx, by, w, col) => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); };
+  const ear = s => mk(x => { x.save(); x.translate(540 + s * 112, 268); x.rotate(s * 0.32); x.fillStyle = C.hood2; x.beginPath(); x.moveTo(-58, 40); x.quadraticCurveTo(-30, -96, 6, -112); x.quadraticCurveTo(40, -70, 58, 40); x.closePath(); x.fill();
+    x.fillStyle = C.ear; x.beginPath(); x.moveTo(-30, 26); x.quadraticCurveTo(-14, -60, 4, -74); x.quadraticCurveTo(24, -44, 32, 26); x.closePath(); x.fill(); x.restore(); });
+  const leg = s => mk(x => { const lx = 540 + s * 52; cap(x, lx, 770, lx + s * 6, 880, 72, C.pants); x.fillStyle = C.sole; x.beginPath(); x.ellipse(lx + s * 20, 922, 64, 26, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = C.shoe; x.beginPath(); x.ellipse(lx + s * 18, 910, 60, 30, 0, Math.PI, Math.PI * 2); x.lineTo(lx + s * 18 + 60, 916); x.lineTo(lx + s * 18 - 60, 916); x.fill(); });
+  const arm = s => mk(x => { const sx = 540 + s * 98; cap(x, sx, 618, sx + s * 52, 742, 64, C.hood2); x.fillStyle = C.hand; x.beginPath(); x.arc(sx + s * 58, 760, 32, 0, Math.PI * 2); x.fill(); });
+  const body = mk(x => { x.fillStyle = C.hood; x.beginPath(); x.moveTo(430, 600); x.quadraticCurveTo(540, 560, 650, 600); x.quadraticCurveTo(700, 720, 690, 800); x.quadraticCurveTo(540, 830, 390, 800); x.quadraticCurveTo(380, 720, 430, 600); x.closePath(); x.fill();
+    x.fillStyle = C.hood2; x.beginPath(); x.moveTo(470, 708); x.quadraticCurveTo(540, 724, 610, 708); x.lineTo(600, 760); x.quadraticCurveTo(540, 772, 480, 760); x.closePath(); x.fill();
+    x.strokeStyle = C.hood2; x.lineWidth = 7; x.beginPath(); x.moveTo(540, 610); x.lineTo(540, 700); x.stroke(); });
+  const head = mk(x => { x.fillStyle = C.hood; x.beginPath(); x.arc(540, 400, 178, 0, Math.PI * 2); x.fill();
+    x.fillStyle = C.face; x.beginPath(); x.ellipse(540, 430, 134, 124, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = C.hair; x.beginPath(); x.moveTo(406, 418); x.quadraticCurveTo(420, 296, 540, 300); x.quadraticCurveTo(660, 296, 674, 418); x.quadraticCurveTo(640, 360, 600, 376); x.quadraticCurveTo(572, 344, 540, 372); x.quadraticCurveTo(500, 340, 470, 380); x.quadraticCurveTo(436, 364, 406, 418); x.fill();
+    x.fillStyle = C.blush; for (const s of [-1, 1]) { x.beginPath(); x.ellipse(540 + s * 82, 478, 30, 16, 0, 0, Math.PI * 2); x.fill(); } });
+  const eye = s => mk(x => { const ex = 540 + s * 50; x.fillStyle = C.eye; x.beginPath(); x.ellipse(ex, 440, 21, 30, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(ex + 7, 428, 8, 0, Math.PI * 2); x.fill(); x.beginPath(); x.arc(ex - 6, 452, 4, 0, Math.PI * 2); x.fill(); });
+  const eyeShut = s => mk(x => { const ex = 540 + s * 50; x.strokeStyle = C.eye; x.lineWidth = 9; x.beginPath(); x.moveTo(ex - 22, 438); x.quadraticCurveTo(ex, 458, ex + 22, 438); x.stroke(); });
+  const mouth = mk(x => { x.strokeStyle = C.mouth; x.lineWidth = 8; x.beginPath(); x.moveTo(518, 494); x.quadraticCurveTo(540, 512, 562, 494); x.stroke(); });
+  const mouthOpen = mk(x => { x.fillStyle = C.mouth; x.beginPath(); x.moveTo(506, 488); x.quadraticCurveTo(540, 492, 574, 488); x.quadraticCurveTo(570, 538, 540, 540); x.quadraticCurveTo(510, 538, 506, 488); x.fill(); x.fillStyle = C.tongue; x.beginPath(); x.ellipse(540, 526, 18, 10, 0, 0, Math.PI * 2); x.fill(); });
+  const [W, H] = pupWH(), k = Math.min(W, H) / S0 * 0.98, ox = (W - S0 * k) / 2, oy = (H - S0 * k) / 2 + (H > W ? H * 0.04 : 0);
+  const part = (name, role, c, pivot, c2) => {                 // pivot in 1080-stage coordinates; c2 = a second drawing (same frame)
+    let tr = pupTrim(c); if (c2) { const t2 = pupTrim(c2); const x0 = Math.min(tr.x0, t2.x0), y0 = Math.min(tr.y0, t2.y0), x1 = Math.max(tr.x0 + tr.c.width, t2.x0 + t2.c.width), y1 = Math.max(tr.y0 + tr.c.height, t2.y0 + t2.c.height); tr = { x0, y0, w: x1 - x0, h: y1 - y0 }; } else tr = { x0: tr.x0, y0: tr.y0, w: tr.c.width, h: tr.c.height };
+    const crop = src => { const cc = imCanvas(tr.w * k, tr.h * k); cc.getContext('2d').drawImage(src, -tr.x0 * k, -tr.y0 * k, S0 * k, S0 * k); return cc; };
+    const p = { id: 'p' + (++PUP.seq), name, role, parent: null, img: pupAddImg(crop(c)), alt: c2 ? pupAddImg(crop(c2)) : null, w8: 1, hide: false, x: ox + pivot[0] * k, y: oy + pivot[1] * k };
+    p.px = p.x - (ox + tr.x0 * k); p.py = p.y - (oy + tr.y0 * k); return p;
+  };
+  const P = [part('Ear (left)', 'ear', ear(-1), [470, 300]), part('Ear (right)', 'ear', ear(1), [610, 300]), part('Leg (left)', 'legL', leg(-1), [488, 772]), part('Leg (right)', 'legR', leg(1), [592, 772]),
+    part('Body', 'body', body, [540, 806]), part('Arm (left)', 'armL', arm(-1), [442, 620]), part('Arm (right)', 'armR', arm(1), [638, 620]), part('Head', 'head', head, [540, 572]),
+    part('Eye (left)', 'eye', eye(-1), [490, 440], eyeShut(-1)), part('Eye (right)', 'eye', eye(1), [590, 440], eyeShut(1)), part('Mouth', 'mouth', mouth, [540, 500], mouthOpen)];
+  return P;
+}
+$('#pup-sample').onclick = () => {
+  if (PUP.parts.length && !confirm(T('Replace the parts on the stage with the sample character?'))) return;
+  pupPush(); PUP.parts = []; PUP.keys = {}; PUP.poses = []; PUP.src = 'keys'; PUP.mode = 'build'; const P = pupSample(); PUP.parts = P; pupAutoLink(false); PUP.multi = []; PUP.sel = null; PUP.B.preset = 'bop'; PUP.B.on = true;
+  pupUI(); pupDirty(); pupPlay(true); pupMsg('Try the presets on the right, or open Poses to animate it your own way.');
+};
+
+/* ---------- cutting a whole picture into parts */
+async function pupCut(loop) {
+  const P = pupPart(PUP.sel); if (!P || PUP.busy) return; const src = PUP.img[P.img]; if (!src) return;
+  const ox = P.x - P.px, oy = P.y - P.py;                    // Build shows the parts at rest: image pixel = stage point - (pivot place - pivot)
+  const poly = loop.map(q => ({ x: q.x - ox, y: q.y - oy }));
+  const w = src.width, h = src.height, m = imCanvas(w, h), mx = m.getContext('2d');
+  mx.beginPath(); poly.forEach((q, i) => i ? mx.lineTo(q.x, q.y) : mx.moveTo(q.x, q.y)); mx.closePath(); mx.fillStyle = '#fff'; mx.fill();
+  mx.globalCompositeOperation = 'destination-in'; mx.drawImage(src, 0, 0);          // the loop AND the picture's own pixels
+  const pc0 = imCanvas(w, h), px2 = pc0.getContext('2d'); px2.drawImage(src, 0, 0); px2.globalCompositeOperation = 'destination-in'; px2.drawImage(m, 0, 0);
+  const tr = pupTrim(pc0); if (!tr || tr.c.width < 4 || tr.c.height < 4) { pupMsg('The loop has nothing of the picture inside it.'); return; }
+  PUP.busy = true; $('#pup-st').textContent = T('Painting in the gap…');
+  let rest = null, piece = tr, best = null, extP = null;
+  try {                                                    // the server lifts the shapes inside the loop, fills what was behind them and finds the joint
+    const lm = imCanvas(w, h), lx = lm.getContext('2d'); lx.beginPath(); poly.forEach((q, i) => i ? lx.lineTo(q.x, q.y) : lx.moveTo(q.x, q.y)); lx.closePath(); lx.fillStyle = '#fff'; lx.fill();
+    const fd = new FormData(); fd.append('file', await new Promise(r => src.toBlob(r, 'image/png')), 'part.png'); fd.append('mask', await new Promise(r => lm.toBlob(r, 'image/png')), 'mask.png');
+    const r = await fetch('/api/pup/cut', { method: 'POST', body: fd }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
+    const ld = async u => { const bm = await createImageBitmap(await (await fetch(u)).blob()), c = imCanvas(w, h); c.getContext('2d').drawImage(bm, 0, 0, w, h); return c; };
+    rest = await ld(j.rest); const pt = pupTrim(await ld(j.piece)); if (pt) piece = pt;
+    if (j.ext) extP = pupTrim(await ld(j.ext));          // the same limb with a hidden bit past the cut (used when it goes under its parent)
+    if (j.joint) best = { x: j.joint[0], y: j.joint[1] };
+  } catch (err) {                                          // without the server: the loop as drawn, the gap simply stays open
+    rest = imCanvas(w, h); const rx = rest.getContext('2d'); rx.drawImage(src, 0, 0); rx.globalCompositeOperation = 'destination-out'; rx.drawImage(m, 0, 0);
+  }
+  PUP.busy = false; $('#pup-st').textContent = '';
+  pupPush();
+  // no clear cut line (the whole limb was inside the loop): the joint is the loop point that lies deepest in what is left
+  const ra = rest.getContext('2d').getImageData(0, 0, w, h).data, cx0 = piece.x0 + piece.c.width / 2, cy0 = piece.y0 + piece.c.height / 2;
+  let bd = -1, scx = 0, scy = 0, sn = 0;
+  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) if (ra[(y * w + x) * 4 + 3] > 128) { scx += x; scy += y; sn++; }
+  const mcx = sn ? scx / sn : w / 2, mcy = sn ? scy / sn : h / 2;
+  if (!best) for (const q of poly) { const ix = Math.round(q.x), iy = Math.round(q.y); if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue; if (ra[(iy * w + ix) * 4 + 3] < 128) continue;
+    const dd = -Math.hypot(q.x - mcx, q.y - mcy); if (best == null || dd > bd) { bd = dd; best = q; } }
+  if (!best) { let bx = 0, by = 0; for (const q of poly) { bx += q.x; by += q.y; } best = { x: bx / poly.length, y: by / poly.length }; const dx = mcx - best.x, dy = mcy - best.y, L = Math.hypot(dx, dy) || 1; best = { x: best.x + dx / L * Math.min(piece.c.width, piece.c.height) * 0.35, y: best.y + dy / L * Math.min(piece.c.width, piece.c.height) * 0.35 }; }
+  // its role, from where it sits on the picture
+  // its role, from which way it hangs off its joint and how high the joint sits on the picture as it was
+  const sa = src.getContext('2d').getImageData(0, 0, w, h).data; let y0r = h, y1r = 0;
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 6) if (sa[(y * w + x) * 4 + 3] > 128) { if (y < y0r) y0r = y; if (y > y1r) y1r = y; }
+  const jr = (best.y - y0r) / Math.max(1, y1r - y0r), rx = (cx0 - mcx) / w, side = rx < 0 ? 'L' : 'R';
+  const ddx = cx0 - best.x, ddy = cy0 - best.y, dl = Math.hypot(ddx, ddy) || 1;
+  const role = ddy < -0.5 * dl && jr < 0.5 ? 'head' : ddy > 0.5 * dl && jr > 0.35 && piece.y0 + piece.c.height >= y1r - 0.1 * (y1r - y0r) ? 'leg' + side : 'arm' + side;
+  const name = T(Object.fromEntries(PUP_ROLES)[role] || 'Part');
+  const under = /^leg/.test(role) && extP, pic = under ? extP : piece;          // legs go under the body (a skirt, a coat), with their hidden top
+  const len = Math.hypot(piece.c.width, piece.c.height), stH = Math.min(...pupWH());
+  const w8 = /^(arm|leg)/.test(role) ? Math.round(Math.max(0.4, Math.min(1, 0.26 * stH / Math.max(1, len))) * 100) / 100 : 1;   // long limbs swing less, so they don't fly about
+  const np = { id: 'p' + (++PUP.seq), name, role, parent: P.id, img: pupAddImg(pic.c), alt: null, w8, hide: false,
+    px: best.x - pic.x0, py: best.y - pic.y0, x: ox + best.x, y: oy + best.y };
+  if (/^leg/.test(role) && !P.parent) {                   // both legs off: the body turns and curves from its hips, not from the old floor
+    let b1 = 0, b0 = h; for (let y = 0; y < h; y += 2) { let c = 0; for (let x = 0; x < w; x += 2) if (ra[(y * w + x) * 4 + 3] > 128) c++; if (c > 3) { b1 = y; if (y < b0) b0 = y; } }
+    if (P.py > b1 - 2 && b1 > b0) { const yy = b1 - 0.1 * (b1 - b0); let sx = 0, c = 0; for (let y = Math.round(yy) - 6; y < yy + 6; y += 2) for (let x = 0; x < w; x += 2) if (ra[(y * w + x) * 4 + 3] > 128) { sx += x; c++; } if (c) { P.px = sx / c; P.py = yy; P.x = ox + P.px; P.y = oy + P.py; } }
+  }
+  PUP.img[P.img] = rest; delete PUP.hitCache[P.img]; { const t = imCanvas(76, 76), k = Math.min(76 / w, 76 / h); t.getContext('2d').drawImage(rest, (76 - w * k) / 2, (76 - h * k) / 2, w * k, h * k); PUP.thumbs[P.img] = t.toDataURL('image/png'); }
+  PUP.parts.splice(PUP.parts.indexOf(P) + (under ? 0 : 1), 0, np); PUP.multi = []; PUP.sel = np.id;
+  pupUI(); pupDirty(); pupMsg(`${T('Cut out a part')}: "${name}" → ${P.name}. ${T('Check its role and joint (P), then cut the next one.')}`);
+}
+async function pupRemoveBg(p) {
+  const src = PUP.img[p.img]; if (!src || PUP.busy) return; PUP.busy = true; $('#pup-st').textContent = T('Finding the subject…');
+  try {
+    const fd = new FormData(); fd.append('file', await new Promise(r => src.toBlob(r, 'image/png')), 'part.png'); fd.append('clean', '1'); PUP.cutUsed = true;
+    const r = await fetch('/api/img/subject', { method: 'POST', body: fd }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
+    const bmp = await createImageBitmap(await (await fetch(j.cutout)).blob()), c = imCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0, src.width, src.height);
+    const tr = pupTrim(c); if (!tr) throw new Error(T('nothing was found'));
+    pupPush(); const ox = p.x - p.px, oy = p.y - p.py;
+    const id = pupAddImg(tr.c); p.img = id; p.px -= tr.x0; p.py -= tr.y0;
+    if (p.px < 0 || p.py < 0 || p.px > tr.c.width || p.py > tr.c.height) { const [a, b] = pupDefaultPivot(p.role, tr.c.width, tr.c.height); p.px = a; p.py = b; p.x = ox + tr.x0 + a; p.y = oy + tr.y0 + b; }
+    pupUI(); pupDirty(); pupMsg('Background removed. Now cut the arms, legs and head out with Cut (C).');
+  } catch (err) { pupMsg('The background could not be removed: ' + (err.message || err)); }
+  PUP.busy = false; if ($('#pup-st').textContent.startsWith(T('Finding'))) $('#pup-st').textContent = '';
+}
+
+/* ---------- the panels */
+function pupMsg(s) { $('#pup-st').textContent = s || ''; if (s) toast(s, 'ok'); }
+function pupList() {
+  $('#pup-n').textContent = PUP.parts.length + ' part' + (PUP.parts.length === 1 ? '' : 's');
+  const roles = Object.fromEntries(PUP_ROLES);
+  $('#pup-list').innerHTML = PUP.parts.slice().reverse().map(p => { const par = p.parent && pupPart(p.parent);
+    return `<div class="pup-row${p.id === PUP.sel ? ' on' : pupInGroup(p.id) ? ' on also' : ''}${p.hide ? ' hid' : ''}" draggable="true" data-id="${p.id}" data-d="${Math.min(3, pupDepth(p))}"><img src="${PUP.thumbs[p.img] || ''}" alt=""><span class="nm2"><b>${esc(p.name)}</b><span>${esc(T(roles[p.role] || p.role))}${par ? '<i> · &#8627; </i>' + esc(par.name) : ''}</span></span><button class="pup-eye" data-eye="${p.id}" title="${esc(T('Show / hide'))}">${p.hide ? '&#9711;' : '&#9673;'}</button></div>`; }).join('');
+  $('#pup-empty').classList.toggle('hidden', !!PUP.parts.length);
+}
+$('#pup-list').addEventListener('click', e => {
+  const eb = e.target.closest('[data-eye]'); if (eb) { const p = pupPart(eb.dataset.eye); if (p) { pupPush(); p.hide = !p.hide; pupList(); pupDirty(); } return; }
+  const r = e.target.closest('.pup-row'); if (!r) return; pupPick(r.dataset.id, e.ctrlKey || e.metaKey || e.shiftKey);
+});
+$('#pup-list').addEventListener('dragstart', e => { const r = e.target.closest('.pup-row'); if (!r) return; e.dataTransfer.setData('text/pup', r.dataset.id); e.dataTransfer.effectAllowed = 'link'; });
+$('#pup-list').addEventListener('dragover', e => { if (![...e.dataTransfer.types].includes('text/pup')) return; e.preventDefault(); document.querySelectorAll('#pup-list .over').forEach(x => x.classList.remove('over')); const r = e.target.closest('.pup-row'); if (r) r.classList.add('over'); });
+$('#pup-list').addEventListener('drop', e => {          // a part dropped on another hangs on it; dropped on empty space it stands alone
+  const id = e.dataTransfer.getData('text/pup'); if (!id) return; e.preventDefault(); document.querySelectorAll('#pup-list .over').forEach(x => x.classList.remove('over'));
+  const p = pupPart(id), r = e.target.closest('.pup-row'), to = r && pupPart(r.dataset.id); if (!p || to === p) return;
+  if (to && pupDescend(p.id).includes(to)) { pupMsg('A part cannot hang on one of its own parts.'); return; }
+  pupPush(); p.parent = to ? to.id : null; pupList(); pupSelPanel(); pupDirty();
+});
+$('#pup-list').addEventListener('dragend', () => document.querySelectorAll('#pup-list .over').forEach(x => x.classList.remove('over')));
+function pupSelPanel() {
+  const el = $('#pup-sel'), p = PUP.sel && pupPart(PUP.sel);
+  if (!p) { $('#pp-part').innerHTML = ''; el.innerHTML = `<div class="sub">${esc(T('Click a part on the stage or in the list.'))}</div>`; return; }
+  const kids = pupDescend(p.id).map(c => c.id), ks = PUP.keys[p.id] || [], sk = ks[PUP.selKey];
+  const gn = pupSelGroup().length + (PUP.multi || []).filter(id => pupPart(id) && !pupSelGroup().some(g => g.id === id)).length;
+  const note = gn > 1 ? `<div class="sub" style="margin-bottom:8px">${esc(T(gn + ' parts picked: dragging moves or turns them together. Ctrl+click adds or takes one away, Esc lets go.'))}</div>` : '';
+  const pq = PUP.mode === 'poses' && PUP.poses[PUP.pi];
+  const pz = pq ? `<div class="lbl">${esc(T('Only in this pose'))}: ${esc(T(p.name))}</div><div class="row wrap"><button class="btn sm" id="pq-up">&#8593; ${esc(T('Forward'))}</button><button class="btn sm" id="pq-dn">&#8595; ${esc(T('Back'))}</button><button class="btn sm${pq.off && pq.off[p.id] ? ' on' : ''}" id="pq-off">${esc(T('Hide'))}</button>${p.alt ? `<button class="btn sm${pq.alt && pq.alt[p.id] ? ' on' : ''}" id="pq-alt">${esc(T('Second drawing'))}</button>` : ''}<button class="btn sm" id="pq-rst">${esc(T('Straighten'))}</button></div>` : '';
+  $('#pp-part').innerHTML = pz;
+  el.innerHTML = `${note}<div class="pup-sel-grid">
+    <span>${esc(T('Name'))}</span><input type="text" id="pup-s-name" value="${esc(p.name)}">
+    <span>${esc(T('Role'))}</span><select id="pup-s-role">${PUP_ROLES.map(([v, n]) => `<option value="${v}"${v === p.role ? ' selected' : ''}>${esc(T(n))}</option>`).join('')}</select>
+    <span>${esc(T('Hangs on'))}</span><select id="pup-s-par"><option value="">${esc(T('Nothing (stands alone)'))}</option>${PUP.parts.filter(q => q !== p && !kids.includes(q.id)).map(q => `<option value="${q.id}"${q.id === p.parent ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></div>
+    <div class="srow" title="${esc(T('How much the bounce moves this part (0 = it only follows the part it hangs on)'))}"><span class="sl">${esc(T('Moves'))}</span><input type="range" id="pup-s-w8" min="0" max="200" value="${Math.round((p.w8 == null ? 1 : p.w8) * 100)}"><span class="val">${Math.round((p.w8 == null ? 1 : p.w8) * 100)}%</span></div>
+    <div class="row wrap"><button class="btn sm" id="pup-s-up" title="${esc(T('In front of the part above it'))}">&#8593; ${esc(T('Forward'))}</button><button class="btn sm" id="pup-s-dn" title="${esc(T('Behind the part below it'))}">&#8595; ${esc(T('Back'))}</button><button class="btn sm" id="pup-s-pin" title="${esc(T('Click a point inside the part on the stage: it turns and squashes round that point'))}">&#9678; ${esc(T('Set joint'))}</button><button class="btn sm" id="pup-s-del">${esc(T('Remove'))}</button></div>
+    <div class="row wrap"><button class="btn sm" id="pup-s-bg" title="${esc(T('Takes the background out of this picture with the built-in subject finder (works offline)'))}">&#9986; ${esc(T('Remove background'))}</button><button class="btn sm" id="pup-s-cut" title="${esc(T('Draw a loop round an arm, a leg, the head... It becomes its own part; the gap is painted in.'))}">&#9986; ${esc(T('Cut out a part'))} (C)</button></div>
+    <div class="lbl">${esc(T('Second drawing'))}</div>
+    <div class="pup-alt">${p.alt ? `<img src="${PUP.thumbs[p.alt] || ''}" alt="">` : ''}<button class="btn sm" id="pup-s-alt" title="${esc(T('A closed eye for blinks, an open mouth for the hits. Same size as the first drawing, or exported from the same canvas.'))}">${p.alt ? esc(T('Replace')) : '&#65291; ' + esc(T('Add'))}</button>${p.alt ? `<button class="btn sm" id="pup-s-altx">${esc(T('Remove'))}</button>` : ''}<input type="file" id="pup-s-altf" accept="image/*" hidden></div>
+    ${PUP.mode === 'anim' ? `<div class="lbl">${esc(T('Keyframes'))} &middot; ${ks.length}</div>${sk ? `<div class="seg" id="pup-s-ease" title="${esc(T('How the move from this keyframe to the next one feels'))}">${['smooth', 'pop', 'hold'].map(v => `<button data-v="${v}"${(sk.e || 'pop') === v ? ' class="on"' : ''}>${esc(T({ smooth: 'Smooth', pop: 'Pop', hold: 'Hold' }[v]))}</button>`).join('')}</div>` : `<div class="sub">${esc(T('Turn (R) or move a part at the playhead to make a keyframe. Shift+drag moves while turning; the wheel squashes or grows it.'))}</div>`}
+      <div class="row wrap">${sk ? `<button class="btn sm" id="pup-s-kdel">${esc(T('Remove keyframe'))}</button>` : ''}${ks.length ? `<button class="btn sm" id="pup-s-kclr">${esc(T('Clear all keyframes'))}</button>` : ''}</div>` : ''}`;
+  if (pq) {
+    const step = d => { const L = pupOrder(pq).map(o => o.id), i = L.indexOf(p.id), j = i + d; if (j < 0 || j >= L.length) return; pupPush(); L.splice(i, 1); L.splice(j, 0, p.id); pq.ord = L; pupThumbs(); pupDirty(); }, flag = k => { pupPush(); pq[k] = pq[k] || {}; if (pq[k][p.id]) delete pq[k][p.id]; else pq[k][p.id] = 1; pupSelPanel(); pupThumbs(); pupDirty(); };
+    $('#pq-up').onclick = () => step(1); $('#pq-dn').onclick = () => step(-1); $('#pq-off').onclick = () => flag('off'); if ($('#pq-alt')) $('#pq-alt').onclick = () => flag('alt');
+    $('#pq-rst').onclick = () => { pupPush(); for (const g of [p, ...pupDescend(p.id)]) delete pq.v[g.id]; pupThumbs(); pupDirty(); };
+  }
+  $('#pup-s-name').onchange = e => { pupPush(); p.name = e.target.value.trim() || p.name; pupList(); pupDirty(); };
+  $('#pup-s-role').onchange = e => { pupPush(); p.role = e.target.value; pupList(); pupDirty(); };
+  $('#pup-s-par').onchange = e => { pupPush(); p.parent = e.target.value || null; pupList(); pupDirty(); };
+  $('#pup-s-w8').oninput = e => { if (!PUP.w8T || performance.now() - PUP.w8T > 800) pupPush(); PUP.w8T = performance.now(); p.w8 = +e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; pupDirty(); };
+  $('#pup-s-up').onclick = () => { const i = PUP.parts.indexOf(p); if (i < PUP.parts.length - 1) { pupPush(); PUP.parts.splice(i, 1); PUP.parts.splice(i + 1, 0, p); pupList(); pupDirty(); } };
+  $('#pup-s-dn').onclick = () => { const i = PUP.parts.indexOf(p); if (i > 0) { pupPush(); PUP.parts.splice(i, 1); PUP.parts.splice(i - 1, 0, p); pupList(); pupDirty(); } };
+  $('#pup-s-pin').onclick = () => pupTool('pin'); $('#pup-s-cut').onclick = () => pupTool('cut'); $('#pup-s-bg').onclick = () => pupRemoveBg(p);
+  $('#pup-s-del').onclick = () => { pupPush(); for (const c of PUP.parts) if (c.parent === p.id) c.parent = p.parent; PUP.parts.splice(PUP.parts.indexOf(p), 1); delete PUP.keys[p.id]; PUP.sel = null; PUP.multi = []; pupUI(); pupDirty(); };
+  $('#pup-s-alt').onclick = () => $('#pup-s-altf').click();
+  $('#pup-s-altf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const b = await createImageBitmap(f), main = PUP.img[p.img]; let c = imCanvas(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0);
+    if (b.width !== main.width || b.height !== main.height) { const tr = pupTrim(c) || { c }, k = Math.min(main.width / tr.c.width, main.height / tr.c.height); const cc = imCanvas(main.width, main.height); cc.getContext('2d').drawImage(tr.c, (main.width - tr.c.width * k) / 2, (main.height - tr.c.height * k) / 2, tr.c.width * k, tr.c.height * k); c = cc; }
+    pupPush(); p.alt = pupAddImg(c); pupSelPanel(); pupDirty(); } catch (err) { pupMsg('That file could not be opened as a picture.'); } };
+  if ($('#pup-s-altx')) $('#pup-s-altx').onclick = () => { pupPush(); p.alt = null; pupSelPanel(); pupDirty(); };
+  if ($('#pup-s-ease')) $('#pup-s-ease').onclick = e => { const b = e.target.closest('button'); if (!b || !sk) return; pupPush(); sk.e = b.dataset.v; pupSelPanel(); pupDirty(); };
+  if ($('#pup-s-kdel')) $('#pup-s-kdel').onclick = () => { pupPush(); ks.splice(PUP.selKey, 1); PUP.selKey = -1; pupSelPanel(); pupDirty(); };
+  if ($('#pup-s-kclr')) $('#pup-s-kclr').onclick = () => { pupPush(); delete PUP.keys[p.id]; PUP.selKey = -1; pupSelPanel(); pupDirty(); };
+}
+function pupBounceUI() {
+  const B = PUP.B;
+  $('#pup-pre').innerHTML = Object.entries(PUP_PRESETS).map(([k, v]) => `<button class="btn sm${B.preset === k ? ' on' : ''}" data-p="${k}">${esc(T(v.name))}</button>`).join('');
+  $('#pup-bon').checked = B.on; $('#pup-btag').textContent = T(B.on ? 'on' : 'off');
+  for (const [id, k, f] of [['bnc', 'bnc', v => v], ['sm', 'sm', v => v || 0], ['lag', 'lag', v => v], ['amp', 'amp', v => v + '%'], ['sq', 'sq', v => v + '%']]) { $('#pup-' + id).value = B[k] || 0; $('#pup-' + id + '-v').textContent = f(B[k]); }
+  $('#pup-every').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === B.every));
+  $('#pup-blink').checked = B.blink; $('#pup-mouth').checked = B.mouth;
+  $('#pup-bpm').value = Math.round(PUP.bpm); $('#pup-len').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === PUP.len));
+  $('#pup-shape').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === PUP.shape));
+  $('#pup-mode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === PUP.mode));
+  $('#pup-tool').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === PUP.tool));
+  $('#pup-view').className = 'pup-view t-' + PUP.tool; pupPosesUI(); if (PUP.mode === 'poses') pupThumbs();
+  const bg = PUP.bg; $('#pup-bgk').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === bg.k)); $('#pup-bgcrow').classList.toggle('hidden', bg.k !== 'color'); $('#pup-bgc').value = bg.c;
+  $('#pup-shp').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === bg.shp)); $('#pup-shc').value = bg.sc; $('#pup-shpop').checked = bg.pop;
+  const can = typeof S !== 'undefined' && S.an && S.an.bpm > 40; $('#pup-songrow').classList.toggle('hidden', !can); $('#pup-song').checked = !!(can && PUP.song);
+  if (can) $('#pup-songsub').textContent = T('uses its tempo and beats') + ' · ' + Math.round(S.an.bpm) + ' BPM';
+}
+function pupUI() { pupList(); pupSelPanel(); pupBounceUI(); pupFeetUI(); }
+function pupPosesOpen() {
+  if (!PUP.parts.length) { PUP.mode = 'build'; pupMsg('Add a character first.'); return; }
+  if (PUP.src !== 'poses') { PUP.P.bk = PUP.B.on; PUP.B.on = !!PUP.P.bp; } PUP.mode = 'poses'; PUP.src = 'poses'; if (PUP.tool === 'pin' || PUP.tool === 'cut') PUP.tool = 'move';
+  if (!PUP.poses.length) { pupPush(); PUP.poses = [pupNewPose()]; PUP.pi = 0; pupDirty(); }
+}
+function pupNewPose(q) { return { id: 'q' + (++PUP.seq), v: q ? JSON.parse(JSON.stringify(q.v)) : {}, ord: q && q.ord ? q.ord.slice() : null, off: Object.assign({}, q && q.off), alt: Object.assign({}, q && q.alt), mv: q ? q.mv : 1, hd: q ? q.hd : 0, e: q ? q.e : 'flow' }; }
+function pupPoseAdd() { if (!PUP.poses.length) return; pupPlay(false); pupPush(); PUP.poses.splice(PUP.pi + 1, 0, pupNewPose(PUP.poses[PUP.pi])); PUP.pi++; pupPosesUI(); pupThumbs(); pupDirty(); pupSelPanel(); }
+function pupPoseGo(i) { pupPlay(false); PUP.pi = Math.max(0, Math.min(PUP.poses.length - 1, i)); pupPosesUI(); pupSelPanel(); }
+function pupPoseDel(i) { if (PUP.poses.length < 2) { pupMsg('One pose has to stay.'); return; } pupPlay(false); pupPush(); PUP.poses.splice(i, 1); if (PUP.pi >= i) PUP.pi = Math.max(0, PUP.pi - 1); pupPosesUI(); pupThumbs(); pupDirty(); pupSelPanel(); }
+const pupSec = b => (Math.round(b * 60 / PUP.bpm * 100) / 100) + ' s';
+function pupPosesUI() {
+  const on = PUP.mode === 'poses'; $('#pupapp').classList.toggle('poses', on); if (!on) return; const Q = PUP.poses, q = Q[PUP.pi]; if (!q) return;
+  $('#pup-cards').innerHTML = Q.map((o, i) => `<div class="pp-card${i === PUP.pi ? ' on' : ''}" data-i="${i}" draggable="true" title="${esc(T('Click to change this pose. Drag to move it to another place.'))}"><canvas width="104" height="104"></canvas><b>${i + 1}</b><span>${pupSec(o.mv + o.hd)}</span>${Q.length > 1 ? `<button data-x="${i}" title="${esc(T('Remove this pose'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>` : ''}</div>`).join('');
+  const c = $('#pup-cards .on'); if (c) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  (PUP.th || []).forEach((t, i) => { const v = $('#pup-cards').children[i]; if (v && t) v.firstChild.getContext('2d').drawImage(t, 0, 0); });
+  $('#pp-hint').hidden = Q.length > 1;
+  $('#pp-n').textContent = T('Pose {0}').replace('{0}', PUP.pi + 1); $('#pp-feel').innerHTML = PUP_FEEL.map(([k, n, h]) => `<button data-v="${k}" class="${q.e === k ? 'on' : ''}" title="${esc(T(h))}">${esc(T(n))}</button>`).join('');
+  $('#pp-mv').value = q.mv; $('#pp-mv-v').textContent = pupSec(q.mv); $('#pp-hd').value = q.hd; $('#pp-hd-v').textContent = pupSec(q.hd);
+  $('#pp-loop').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === PUP.P.loop));
+  $('#pp-over').value = PUP.P.over; $('#pp-over-v').textContent = PUP.P.over; $('#pp-ik').checked = PUP.P.ik; $('#pp-ghost').checked = PUP.P.ghost;
+  const L = pupLen(); $('#pp-tot').textContent = Q.length < 2 ? '' : pupSec(L) + ' · ' + Math.round(L * 100) / 100 + ' ' + T('beats');
+}
+function pupThumbs() {                 // the little pictures on the pose cards
+  clearTimeout(PUP.thT); PUP.thT = setTimeout(() => {
+    if (PUP.mode !== 'poses' || PUP.playing) return; const [W, H] = pupWH(), f = imCanvas(W, H), fx = f.getContext('2d');
+    PUP.th = PUP.poses.map((_, i) => { PUP.still = i; pupDraw(fx, W, H, 0, false, true); PUP.still = null; const t = imCanvas(104, 104), k = Math.min(104 / W, 104 / H), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(f, (104 - W * k) / 2, (104 - H * k) / 2, W * k, H * k); return t; });
+    pupPosesUI(); }, 120);
+}
+function pupPosesTick() {
+  const L = pupLen(), t = PUP.playing ? ((PUP.t % L) + L) % L : 0; let i = PUP.pi; if (PUP.playing) { const g = pupSpan(PUP.t, 0); i = g.st[g.u > 0.5 ? g.nx : g.j].i; }
+  if (PUP.tickI !== i || PUP.tickP !== PUP.playing) { PUP.tickI = i; PUP.tickP = PUP.playing; [...$('#pup-cards').children].forEach((c, j) => c.classList.toggle('now', PUP.playing && j === i)); }
+  $('#pup-time').textContent = PUP.playing ? pupSec(t) : (PUP.pi + 1) + ' / ' + PUP.poses.length;
+}
+$('#pup-cards').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { pupPoseDel(+x.dataset.x); return; } const c = e.target.closest('.pp-card'); if (c) pupPoseGo(+c.dataset.i); };
+$('#pup-cards').addEventListener('dragstart', e => { const c = e.target.closest('.pp-card'); if (!c) return; e.dataTransfer.setData('text/pose', c.dataset.i); e.dataTransfer.effectAllowed = 'move'; });
+$('#pup-cards').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/pose')) e.preventDefault(); });
+$('#pup-cards').addEventListener('drop', e => { const f = +e.dataTransfer.getData('text/pose'), c = e.target.closest('.pp-card'); if (!c || isNaN(f)) return; e.preventDefault(); const to = +c.dataset.i; if (to === f) return; pupPush(); PUP.poses.splice(to, 0, PUP.poses.splice(f, 1)[0]); PUP.pi = to; pupPosesUI(); pupThumbs(); pupDirty(); });
+$('#pp-add').onclick = () => pupPoseAdd();
+$('#pp-feel').onclick = e => { const b = e.target.closest('button'), q = PUP.poses[PUP.pi]; if (!b || !q) return; pupPush(); q.e = b.dataset.v; pupPosesUI(); pupDirty(); };
+for (const k of ['mv', 'hd']) $('#pp-' + k).oninput = e => { const q = PUP.poses[PUP.pi]; if (!q) return; if (!PUP.slT || performance.now() - PUP.slT > 800) pupPush(); PUP.slT = performance.now(); q[k] = +e.target.value; $('#pp-' + k + '-v').textContent = pupSec(q[k]); const c = $('#pup-cards').children[PUP.pi]; if (c) c.querySelector('span').textContent = pupSec(q.mv + q.hd); const L = pupLen(); $('#pp-tot').textContent = PUP.poses.length < 2 ? '' : pupSec(L) + ' · ' + Math.round(L * 100) / 100 + ' ' + T('beats'); pupDirty(); };
+$('#pp-all').onclick = () => { const q = PUP.poses[PUP.pi]; if (!q) return; pupPush(); for (const o of PUP.poses) { o.mv = q.mv; o.hd = q.hd; o.e = q.e; } pupPosesUI(); pupDirty(); pupMsg('Every pose now has this timing and feel.'); };
+$('#pp-reset').onclick = () => { const q = PUP.poses[PUP.pi]; if (!q) return; pupPush(); Object.assign(q, { v: {}, ord: null, off: {}, alt: {} }); pupThumbs(); pupSelPanel(); pupDirty(); };
+$('#pp-loop').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.P.loop = b.dataset.v; pupPosesUI(); pupDirty(); };
+$('#pp-over').oninput = e => { PUP.P.over = +e.target.value; $('#pp-over-v').textContent = e.target.value; pupDirty(); };
+const pupFeetUI = () => { for (const c of document.querySelectorAll('.pp-feet')) c.checked = PUP.P.feet !== false; };
+for (const c of document.querySelectorAll('.pp-feet')) c.onchange = e => { PUP.P.feet = e.target.checked; pupFeetUI(); pupThumbs(); pupDirty(); };
+$('#pp-ik').onchange = e => { PUP.P.ik = e.target.checked; pupDirty(); }; $('#pp-ghost').onchange = e => { PUP.P.ghost = e.target.checked; pupDirty(); };
+function pupTool(t) { PUP.tool = t; if (t === 'cut' && PUP.mode !== 'build') { PUP.mode = 'build'; pupSelPanel(); } if (t === 'cut') pupPlay(false); if (t === 'turn' && PUP.mode === 'build') { pupPlay(false); if (pupPosesOn()) pupPosesOpen(); else PUP.mode = 'anim'; pupSelPanel(); } if (t === 'pin' && PUP.mode !== 'build') { PUP.mode = 'build'; pupSelPanel(); } if (t === 'pin') pupPlay(false); pupBounceUI(); }
+$('#pup-pre').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.B.preset = b.dataset.p; PUP.B.on = true; pupBounceUI(); pupDirty(); if (!PUP.playing) pupPlay(true); };
+$('#pup-bon').onchange = e => { pupPush(); PUP.B.on = e.target.checked; pupBounceUI(); pupDirty(); };
+for (const id of ['bnc', 'sm', 'lag', 'amp', 'sq']) $('#pup-' + id).oninput = e => { if (!PUP.slT || performance.now() - PUP.slT > 800) pupPush(); PUP.slT = performance.now(); PUP.B[id] = +e.target.value; $('#pup-' + id + '-v').textContent = e.target.value + (id === 'amp' || id === 'sq' ? '%' : ''); pupDirty(); };
+$('#pup-every').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.B.every = +b.dataset.v; pupBounceUI(); pupDirty(); };
+$('#pup-blink').onchange = e => { pupPush(); PUP.B.blink = e.target.checked; pupDirty(); };
+$('#pup-mouth').onchange = e => { pupPush(); PUP.B.mouth = e.target.checked; pupDirty(); };
+$('#pup-bpm').onchange = e => { pupPush(); PUP.bpm = Math.max(40, Math.min(240, +e.target.value || 120)); PUP.song = false; pupBounceUI(); pupDirty(); };
+$('#pup-tap').onclick = () => {
+  const now = performance.now(); PUP.taps = PUP.taps.filter(t => now - t < 2500); PUP.taps.push(now);
+  if (PUP.taps.length >= 3) { const d = (PUP.taps[PUP.taps.length - 1] - PUP.taps[0]) / (PUP.taps.length - 1); PUP.bpm = Math.round(Math.max(40, Math.min(240, 60000 / d))); PUP.song = false; pupBounceUI(); pupDirty(); }
+};
+$('#pup-song').onchange = e => { PUP.song = e.target.checked; if (PUP.song && S.an) { PUP.bpm = S.an.bpm; } if (!PUP.song && typeof audio !== 'undefined') audio.pause(); pupBounceUI(); pupDirty(); if (PUP.playing) pupPlay(true); };
+$('#pup-len').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.len = +b.dataset.v; for (const id in PUP.keys) PUP.keys[id] = PUP.keys[id].filter(k => k.b < PUP.len); pupBounceUI(); pupDirty(); };
+$('#pup-shape').onclick = e => {              // a new shape: everything keeps its place relative to the middle
+  const b = e.target.closest('button'); if (!b || b.dataset.s === PUP.shape) return; pupPush(); const [W0, H0] = pupWH(); PUP.shape = b.dataset.s; const [W1, H1] = pupWH();
+  for (const p of PUP.parts) { p.x += (W1 - W0) / 2; p.y += (H1 - H0) / 2; } pupBounceUI(); pupDirty();
+};
+$('#pup-mode').onclick = e => { const b = e.target.closest('button'); if (!b) return; PUP.mode = b.dataset.m; if (PUP.mode === 'anim' && PUP.src === 'poses') { PUP.P.bp = PUP.B.on; if (PUP.P.bk != null) PUP.B.on = PUP.P.bk; PUP.src = 'keys'; } if (PUP.mode === 'poses') { pupPlay(false); pupPosesOpen(); } if (PUP.mode === 'build' && PUP.tool === 'turn') PUP.tool = 'move'; if (PUP.mode === 'anim') pupPlay(false); pupBounceUI(); pupSelPanel(); };
+$('#pup-tool').onclick = e => { const b = e.target.closest('button'); if (b) pupTool(b.dataset.t); };
+$('#pup-bgk').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.bg.k = b.dataset.v; pupBounceUI(); pupDirty(); };
+$('#pup-bgc').oninput = e => { PUP.bg.c = e.target.value; pupDirty(); };
+$('#pup-shp').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.bg.shp = b.dataset.v; pupBounceUI(); pupDirty(); };
+$('#pup-shc').oninput = e => { PUP.bg.sc = e.target.value; pupDirty(); };
+$('#pup-shpop').onchange = e => { pupPush(); PUP.bg.pop = e.target.checked; pupDirty(); };
+$('#pup-play').onclick = () => pupPlay();
+
+/* ---------- the loop into a clip */
+async function pupBake(to) {
+  if (PUP.busy) return; if (!PUP.parts.length) { pupMsg('Add a character first.'); return; }
+  PUP.busy = true; pupPlay(false); const btns = ['#pup-save', '#pup-totl', '#pup-tobs'].map(s => $(s)); btns.forEach(b => b.disabled = true);
+  try {
+    const [W, H] = pupWH(), L = pupLen(), dur = L * 60 / PUP.bpm, N = Math.max(2, Math.round(dur * 60)), alpha = PUP.bg.k === 'none';
+    const cv = imCanvas(W, H), x = cv.getContext('2d', { willReadFrequently: true });      // every frame is read back: kept off the graphics card this is three times as fast
+    const { id } = await (await fetch('/api/bake/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: N, alpha, fps: 60 }) })).json();
+    const sends = [];
+    for (let i = 0; i < N; i++) {
+      pupDraw(x, W, H, (PUP.P.loop === 'once' && pupPosesOn() ? i / (N - 1) : i / N) * L, false);
+      const blob = alpha ? cvBlob(cv, 'image/png') : cvBlob(cv, 'image/jpeg', 0.94);
+      sends.push(fetch(`/api/bake/${id}/frame/${i}`, { method: 'POST', body: blob }));
+      if (sends.length >= 8) await Promise.all(sends.splice(0));
+      if (i % 6 === 0) { $('#pup-st').textContent = T('Making the clip') + ' ' + Math.round(i * 100 / N) + '%'; await new Promise(r => setTimeout(r, 0)); }
+    }
+    await Promise.all(sends); $('#pup-st').textContent = T('Making the clip…');
+    const j = await (await fetch(`/api/bake/${id}/done`, { method: 'POST' })).json(); if (!j.url) throw new Error(j.error || 'failed');
+    const blob = await (await fetch(j.url)).blob(), name = `Puppet ${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.${alpha ? 'mov' : 'mp4'}`, file = new File([blob], name, { type: alpha ? 'video/quicktime' : 'video/mp4' });
+    if (to === 'tl') { tlImport([file]); pupMsg(`The loop (${Math.round(L * 100) / 100} beats, ${PUP.bpm} BPM) is in the Timeline's Project panel. It loops: put it at a beat and stretch it as long as you like.`); }
+    else if (to === 'bs') { addToBin(file); pupMsg(`The loop (${Math.round(L * 100) / 100} beats, ${PUP.bpm} BPM) is in Beat Sync's bin: use it as a cut or as an overlay layer${alpha ? ' (it is see-through)' : ''}.`); }
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); pupMsg('Saved: ' + name); }
+  } catch (err) { pupMsg('The clip could not be made: ' + (err.message || err)); }
+  PUP.busy = false; btns.forEach(b => b.disabled = false);
+}
+$('#pup-save').onclick = () => pupBake('file'); $('#pup-totl').onclick = () => pupBake('tl'); $('#pup-tobs').onclick = () => pupBake('bs');
+
+/* ---------- kept between sessions (this PC's browser storage: the parts as PNG) */
+function pupDirty() { clearTimeout(PUP.saveT); PUP.saveT = setTimeout(pupStore, 900); }
+function pupDB() { return new Promise((res, rej) => { const r = indexedDB.open('kiru-puppet', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function pupStore() {
+  try {
+    const used = new Set(); for (const p of PUP.parts) { used.add(p.img); if (p.alt) used.add(p.alt); }
+    const imgs = {}; for (const id of used) { const cv = PUP.img[id]; if (cv) imgs[id] = await new Promise(r => cv.toBlob(r, 'image/png')); }
+    const db = await pupDB(), tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put({ js: pupSnap(), seq: PUP.seq, imgs }, 'cur'); await new Promise(r => { tx.oncomplete = r; tx.onerror = r; }); db.close();
+  } catch (e) {}
+}
+function pupProjSnap() {
+  if (!PUP.parts.length) return null; const imgs = {}; for (const p of PUP.parts) for (const i of [p.img, p.alt]) if (i && PUP.img[i]) imgs[i] = aniURL(PUP.img[i]); return { js: pupSnap(), seq: PUP.seq, imgs };
+}
+async function pupProjLoad(v) {
+  const imgs = {}; for (const [k, u] of Object.entries(v.imgs || {})) imgs[k] = await (await fetch(u)).blob();
+  try { const db = await pupDB(), tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put({ js: v.js, seq: v.seq, imgs }, 'cur'); await new Promise(r => { tx.oncomplete = r; tx.onerror = r; }); db.close(); } catch (e) {} PUP.loaded = true; PUP.sel = null; PUP.undo = []; PUP.redo = []; PUP.hitCache = {}; await pupLoad(); if (gMode() === 'pup') pupUI();
+}
+async function pupLoad() {
+  try {
+    const db = await pupDB(), tx = db.transaction('p', 'readonly'), rq = tx.objectStore('p').get('cur'); const v = await new Promise(r => { rq.onsuccess = () => r(rq.result); rq.onerror = () => r(null); }); db.close();
+    if (!v) return;
+    for (const [id, b] of Object.entries(v.imgs || {})) { const bmp = await createImageBitmap(b), c = imCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0); PUP.img[id] = c;
+      const t = imCanvas(76, 76), k = Math.min(76 / c.width, 76 / c.height); t.getContext('2d').drawImage(c, (76 - c.width * k) / 2, (76 - c.height * k) / 2, c.width * k, c.height * k); PUP.thumbs[id] = t.toDataURL('image/png'); }
+    const o = JSON.parse(v.js); Object.assign(PUP, { parts: o.parts || [], keys: o.keys || {}, B: Object.assign(PUP.B, o.B || {}), bpm: o.bpm || 120, len: o.len || 4, shape: o.shape || 'square', bg: Object.assign(PUP.bg, o.bg || {}), poses: o.poses || [], src: o.src || 'keys', P: Object.assign(PUP.P, o.P || {}) });
+    PUP.seq = Math.max(PUP.seq, v.seq || 0);
+  } catch (e) {}
+}
+async function pupShow() {
+  if (!PUP.loaded) { PUP.loaded = true; await pupLoad(); if (typeof S !== 'undefined' && S.an && S.an.bpm > 40 && !PUP.parts.length) PUP.bpm = Math.round(S.an.bpm); }
+  pupUI(); PUP.last = 0; if (!PUP.looping) requestAnimationFrame(pupLoop);
+}
+document.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('pup') || isTyping(e.target)) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey) ? pupRedo() : pupUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'a' && PUP.parts.length) { e.preventDefault(); PUP.sel = PUP.sel || PUP.parts[0].id; PUP.multi = PUP.parts.map(p => p.id).filter(id => id !== PUP.sel); PUP.selKey = -1; pupList(); pupSelPanel(); return; }
+  if (k === 'escape' && (PUP.multi || []).length) { PUP.multi = []; pupList(); pupSelPanel(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); pupPlay(); return; }
+  if (PUP.mode === 'poses' && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); pupPoseGo(PUP.pi + (k === 'arrowright' ? 1 : -1)); return; }
+  if (PUP.mode === 'poses' && k === 'n') { pupPoseAdd(); return; }
+  if (k === 'v') pupTool('move'); else if (k === 'r') pupTool('turn'); else if (k === 'p') pupTool('pin'); else if (k === 'c') pupTool('cut');
+  else if ((k === 'delete' || k === 'backspace') && PUP.sel && PUP.selKey >= 0) { const ks = PUP.keys[PUP.sel]; if (ks && ks[PUP.selKey]) { e.preventDefault(); pupPush(); ks.splice(PUP.selKey, 1); PUP.selKey = -1; pupSelPanel(); pupDirty(); } }
+});
+
+/* ============================================================ Animation: whole animated scenes and music videos on one beat clock
+   A film is a row of scenes, a scene is a stack of layers (pictures, puppets, ready-made props, text). Nothing here runs on seconds:
+   every layer reads the same beat, so nothing can drift off the music. A layer can bounce / sway / hop / spin to the beat, repeat itself
+   into a row that rolls by (the ground, a fence, flowers) or come towards you (a road), swap between drawings, and travel along stops. */
+const ANI = { scenes: [], si: 0, sel: null, img: {}, thumbs: {}, pups: {}, seq: 0, bpm: 120, song: null, first: 0, shape: 'landscape', fps: 60, t: 0, playing: false, undo: [], redo: [], loaded: false, looping: false, busy: false, stop: false, drag: null, url: new WeakMap() };
+const aniWH = () => ANI.shape === 'portrait' ? [1080, 1920] : ANI.shape === 'square' ? [1080, 1080] : [1920, 1080];
+const aniEl = $('#ani-audio'), aniCv = $('#ani-cv');
+const aniLerp = (a, b, u) => a + (b - a) * u, aniSm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, aniFr = v => v - Math.floor(v);
+const aniRnd = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+const aniHit = u => u < 0.09 ? 1 - Math.pow(1 - u / 0.09, 3) : (1 - aniSm((u - 0.09) / 0.86)) - 0.12 * Math.sin(Math.PI * aniSm((u - 0.09) / 0.86));      // on the beat: out fast, back slowly, a little dip past rest
+
+/* ---------- props: drawn, not pictures, so they stay sharp and take any colour. Every one stands on (0, 0); s = how hard the beat is hitting right now, b = the beat */
+const aniPath = (x, col, f) => { x.fillStyle = col; x.beginPath(); f(x); x.fill(); }, aniC = (x, col, cx, cy, r, ry) => aniPath(x, col, () => x.ellipse(cx, cy, r, ry == null ? r : ry, 0, 0, 7));
+function aniFace(x, cx, cy, k, s, b) {  // the little singing face
+  const bl = aniFr(b / 7 + 0.31) < 0.035 ? 0.12 : 1; for (const d of [-1, 1]) { aniC(x, '#2b2233', cx + d * 17 * k, cy - 6 * k, 5.6 * k, 8.4 * k * bl); if (bl === 1) aniC(x, '#fff', cx + d * 17 * k + 2 * k, cy - 9 * k, 2 * k); aniC(x, 'rgba(255,110,130,.42)', cx + d * 27 * k, cy + 6 * k, 7 * k, 4.4 * k); }
+  const o = Math.max(0, s); if (o > 0.12) { aniC(x, '#8c2a44', cx, cy + 9 * k, 8.5 * k, 3 * k + 10 * k * o); aniC(x, '#ff8fa3', cx, cy + 9 * k + 6 * k * o, 5.5 * k, 4 * k * o); }
+  else { x.strokeStyle = '#2b2233'; x.lineWidth = 3 * k; x.lineCap = 'round'; x.beginPath(); x.arc(cx, cy + 4 * k, 7 * k, 0.35, Math.PI - 0.35); x.stroke(); }
+}
+const aniStem = (x, col, h) => { x.strokeStyle = col; x.lineWidth = 11; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(-8, -h / 2, 0, -h); x.stroke(); aniPath(x, col, () => { x.moveTo(-3, -h * 0.28); x.quadraticCurveTo(-52, -h * 0.62, -66, -h * 0.34); x.quadraticCurveTo(-36, -h * 0.1, -3, -h * 0.28); }); aniPath(x, col, () => { x.moveTo(1, -h * 0.16); x.quadraticCurveTo(44, -h * 0.52, 62, -h * 0.24); x.quadraticCurveTo(34, 0, 1, -h * 0.16); }); };
+const ANI_PROPS = {                     // name, size [w, h], colours, how it is drawn; tile = made to stand in a row without gaps
+  flower: ['Flower', 170, 250, ['#ff6f91', '#ffd166', '#3fae6a'], (x, c, s, b) => { aniStem(x, c[2], 170); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + 0.26; aniC(x, c[0], Math.cos(a) * 42, -185 + Math.sin(a) * 42, 31); } aniC(x, c[1], 0, -185, 38); aniFace(x, 0, -185, 0.9, s, b); }],
+  bigflower: ['Big flower', 260, 420, ['#ffc233', '#8a4b2a', '#2f9a5c'], (x, c, s, b) => { aniStem(x, c[2], 300); for (let r = 0; r < 2; r++) for (let i = 0; i < 14; i++) { const a = (i + r * 0.5) / 14 * 6.283; x.save(); x.translate(0, -300); x.rotate(a); x.globalAlpha = 1; aniPath(x, r ? c[0] : aniTone(c[0], -0.12), () => x.ellipse(0, -92, 20, 40, 0, 0, 7)); x.restore(); } aniC(x, c[1], 0, -300, 74); aniC(x, aniTone(c[1], 0.12), 0, -300, 64); x.save(); aniC(x, '#ffe7c2', 0, -298, 50, 46); x.restore(); aniFace(x, 0, -298, 1.35, s, b); }],
+  tulip: ['Tulip', 130, 230, ['#b86bff', '#d9a8ff', '#3fae6a'], (x, c, s, b) => { aniStem(x, c[2], 150); aniPath(x, c[0], () => { x.moveTo(-46, -205); x.lineTo(-24, -180); x.lineTo(0, -218); x.lineTo(24, -180); x.lineTo(46, -205); x.quadraticCurveTo(58, -118, 0, -114); x.quadraticCurveTo(-58, -118, -46, -205); }); aniPath(x, c[1], () => { x.moveTo(0, -218); x.quadraticCurveTo(26, -160, 0, -116); x.quadraticCurveTo(-26, -160, 0, -218); }); aniFace(x, 0, -152, 0.72, s, b); }],
+  grass: ['Grass', 150, 70, ['#4cbf6c', '#2f9a5c', '#ffffff'], (x, c) => { for (const [i, d, h, col] of [[-48, -26, 44, 1], [48, 26, 46, 1], [-24, -12, 62, 0], [22, 14, 60, 0], [0, 0, 70, 0]]) aniPath(x, c[col], () => { x.moveTo(i - 13, 0); x.quadraticCurveTo(i - 4, -h * 0.6, i + d, -h); x.quadraticCurveTo(i + 12, -h * 0.5, i + 13, 0); }); }],
+  bush: ['Bush', 300, 150, ['#3aa565', '#57c480', '#ff7a90'], (x, c) => { for (const [a, b, r] of [[-90, -46, 56], [88, -48, 58], [-34, -82, 66], [40, -78, 64], [0, -40, 70]]) aniC(x, c[0], a, b, r); aniPath(x, c[0], () => x.roundRect(-142, -56, 284, 56, 26)); for (const [a, b, r] of [[-46, -98, 24], [44, -104, 18], [96, -62, 16]]) aniC(x, c[1], a, b, r); for (const [a, b] of [[-88, -50], [0, -52], [60, -30], [-34, -22]]) aniC(x, c[2], a, b, 9); }],
+  tree: ['Tree', 320, 480, ['#2f9f73', '#54c493', '#7a4a34'], (x, c, s) => { aniPath(x, c[2], () => { x.moveTo(-30, 0); x.quadraticCurveTo(-14, -110, -18, -220); x.lineTo(20, -220); x.quadraticCurveTo(16, -110, 34, 0); }); const k = 1 + 0.03 * s; for (const [a, b, r] of [[-82, -250, 72], [84, -256, 74], [-46, -350, 82], [52, -352, 78], [0, -300, 98], [4, -412, 60]]) aniC(x, c[0], a * k, b, r * k); for (const [a, b, r] of [[-58, -384, 30], [36, -424, 22], [70, -320, 20]]) aniC(x, c[1], a, b, r); }],
+  pine: ['Pine', 240, 470, ['#23756a', '#2f9384', '#6a4334'], (x, c) => { aniPath(x, c[2], () => x.roundRect(-18, -90, 36, 90, 6)); for (let i = 0; i < 3; i++) { const y = -70 - i * 118, w = 118 - i * 26; aniPath(x, i % 2 ? c[1] : c[0], () => { x.moveTo(-w, y); x.quadraticCurveTo(0, y + 22, w, y); x.lineTo(0, y - 176); }); } }],
+  fence: ['Fence', 240, 170, ['#fff6e6', '#e4d3bd', '#c7b199'], (x, c) => { x.fillStyle = c[1]; x.fillRect(-121, -118, 242, 18); x.fillRect(-121, -56, 242, 18); for (let i = 0; i < 3; i++) { const a = -80 + i * 80; aniPath(x, c[0], () => { x.moveTo(a - 24, 0); x.lineTo(a - 24, -132); x.lineTo(a, -164); x.lineTo(a + 24, -132); x.lineTo(a + 24, 0); }); } }, 1],
+  house: ['House', 480, 470, ['#ffb36b', '#e4576b', '#fff1d0'], (x, c, s, b) => { aniPath(x, c[0], () => x.rect(-190, -270, 380, 270)); aniPath(x, c[1], () => { x.moveTo(-236, -258); x.lineTo(0, -458); x.lineTo(236, -258); }); aniPath(x, aniTone(c[1], -0.16), () => x.rect(108, -430, 48, 90)); for (const a of [-108, 108]) { const on = aniFr(b / 2 + (a > 0 ? 0.5 : 0)) < 0.5; aniPath(x, on ? c[2] : aniTone(c[2], -0.3), () => x.roundRect(a - 46, -200, 92, 92, 10)); x.fillStyle = aniTone(c[0], -0.2); x.fillRect(a - 4, -200, 8, 92); x.fillRect(a - 46, -158, 92, 8); } aniPath(x, aniTone(c[1], -0.1), () => x.roundRect(-40, -132, 80, 132, [40, 40, 0, 0])); aniC(x, c[2], 22, -58, 6); }],
+  lamp: ['Street lamp', 120, 430, ['#39405f', '#ffe49a', '#ffffff'], (x, c, s) => { aniPath(x, c[0], () => { x.roundRect(-8, -330, 16, 330, 6); x.roundRect(-26, -20, 52, 20, 6); }); x.globalAlpha = 0.22 + 0.2 * s; aniC(x, c[1], 0, -372, 92 + 14 * s); x.globalAlpha = 1; aniC(x, c[1], 0, -372, 40); aniPath(x, c[0], () => { x.moveTo(-46, -392); x.lineTo(0, -430); x.lineTo(46, -392); }); aniPath(x, c[0], () => x.rect(-30, -340, 60, 12)); }],
+  grave: ['Gravestone', 170, 200, ['#9aa3bd', '#7d86a2', '#4cbf6c'], (x, c) => { aniPath(x, c[1], () => x.roundRect(-62, -186, 140, 186, [70, 70, 6, 6])); aniPath(x, c[0], () => x.roundRect(-74, -186, 140, 186, [70, 70, 6, 6])); x.fillStyle = c[1]; x.fillRect(-13, -150, 18, 66); x.fillRect(-32, -130, 56, 18); aniPath(x, c[2], () => { x.moveTo(-84, 0); for (let i = 0; i <= 8; i++) x.lineTo(-84 + i * 21, i % 2 ? -26 : -4); x.lineTo(84, 0); }); }],
+  mushroom: ['Mushroom', 180, 180, ['#ff5d6c', '#fff3dc', '#ffffff'], (x, c, s, b) => { aniPath(x, c[1], () => x.roundRect(-40, -92, 80, 92, 26)); aniPath(x, c[0], () => { x.moveTo(-88, -78); x.quadraticCurveTo(-80, -178, 0, -178); x.quadraticCurveTo(80, -178, 88, -78); x.quadraticCurveTo(0, -56, -88, -78); }); for (const [a, d, r] of [[-42, -122, 15], [8, -146, 18], [48, -108, 12]]) aniC(x, c[2], a, d, r); aniFace(x, 0, -46, 0.75, s, b); }],
+  cloud: ['Cloud', 340, 160, ['#ffffff', '#dfeaff', '#ffffff'], (x, c) => { for (const k of [1, 0]) for (const [a, b, r] of [[-96, -48, 48], [-30, -84, 66], [52, -72, 56], [108, -44, 44]]) aniC(x, c[k], a, b + k * 10, r); aniPath(x, c[0], () => x.roundRect(-140, -60, 288, 58, 29)); }],
+  moon: ['Moon', 260, 260, ['#ffe9a8', '#f3d27a', '#fff6d6'], (x, c, s, b) => { x.globalAlpha = 0.2; aniC(x, c[2], 0, -130, 128 + 8 * s); x.globalAlpha = 1; aniC(x, c[0], 0, -130, 104); for (const [a, d, r] of [[-54, -178, 16], [58, -92, 20], [38, -190, 9], [-62, -86, 10]]) aniC(x, c[1], a, d, r); aniFace(x, 0, -132, 1.25, s, b); }],
+  sun: ['Sun', 320, 320, ['#ffd03b', '#ff9f43', '#ffffff'], (x, c, s, b) => { x.save(); x.translate(0, -160); x.rotate(b * 0.13); for (let i = 0; i < 12; i++) { x.rotate(6.2832 / 12); aniPath(x, c[1], () => { x.moveTo(-17, -112); x.lineTo(0, -146 - 12 * s); x.lineTo(17, -112); }); } x.restore(); aniC(x, c[0], 0, -160, 104); aniFace(x, 0, -162, 1.4, s, b); }],
+  star: ['Star', 120, 120, ['#ffe08a', '#ffffff', '#ffffff'], (x, c) => aniPath(x, c[0], () => { for (let i = 0; i < 10; i++) { const a = i / 10 * 6.2832 - 1.5708, r = i % 2 ? 25 : 56; x.lineTo(Math.cos(a) * r, -60 + Math.sin(a) * r); } })],
+  heart: ['Heart', 130, 120, ['#ff5d7d', '#ffffff', '#ffffff'], (x, c) => { aniPath(x, c[0], () => { x.moveTo(0, -4); x.bezierCurveTo(-92, -58, -58, -128, 0, -86); x.bezierCurveTo(58, -128, 92, -58, 0, -4); }); x.globalAlpha = 0.5; aniC(x, c[1], -28, -80, 9, 7); x.globalAlpha = 1; }],
+  note: ['Music note', 110, 150, ['#2b2f55', '#ffffff', '#ffffff'], (x, c) => { aniPath(x, c[0], () => { x.ellipse(-18, -22, 27, 20, -0.35, 0, 7); }); aniPath(x, c[0], () => { x.rect(-1, -140, 10, 118); }); aniPath(x, c[0], () => { x.moveTo(2, -142); x.quadraticCurveTo(12, -108, 46, -96); x.quadraticCurveTo(50, -70, 36, -56); x.quadraticCurveTo(36, -84, 2, -98); }); }],
+  hill: ['Hill', 1100, 330, ['#3f8f6b', '#57ab82', '#ffffff'], (x, c) => { aniPath(x, c[0], () => { x.moveTo(-551, 0); x.bezierCurveTo(-330, -20, -230, -330, 0, -330); x.bezierCurveTo(230, -330, 330, -20, 551, 0); }); x.globalAlpha = 0.5; for (const [a, b, r] of [[-90, -240, 26], [70, -180, 34], [-40, -120, 20], [190, -90, 22]]) aniC(x, c[1], a, b, r, r * 0.55); x.globalAlpha = 1; }, 1],
+  ground: ['Ground', 480, 420, ['#57bd6f', '#3f9f5d', '#7fd68d'], (x, c) => { x.fillStyle = c[0]; x.fillRect(-241, -392, 482, 392); aniPath(x, c[0], () => { x.moveTo(-241, -380); for (let i = 0; i < 12; i++) { x.lineTo(-241 + i * 40 + 20, -418); x.lineTo(-241 + i * 40 + 41, -388); } x.lineTo(241, -380); }); for (const [a, b, w] of [[-170, -318, 60], [30, -270, 86], [150, -340, 44], [-90, -200, 70], [110, -160, 60], [-190, -110, 50]]) aniPath(x, c[1], () => x.roundRect(a - w / 2, b, w, 13, 7)); for (const [a, b] of [[-40, -340], [190, -240], [-150, -250]]) aniC(x, c[2], a, b, 8); }, 1],
+  road: ['Road', 480, 300, ['#4a4f6e', '#ffe08a', '#6a7093'], (x, c) => { x.fillStyle = c[0]; x.fillRect(-241, -300, 482, 300); x.fillStyle = c[2]; x.fillRect(-241, -300, 482, 22); aniPath(x, c[1], () => x.roundRect(-110, -166, 220, 26, 8)); }, 1],
+  roadahead: ['Road ahead', 1920, 620, ['#454a68', '#ffe08a', '#50b56b'], (x, c, s, b, v) => { const H = 620, hw = 74, W = 1500, z = u => 1 / (1 + 7 * (1 - u)); x.fillStyle = c[2]; x.fillRect(-960, -H, 1920, H);
+    const Y = d => -H + H * (1 / d), X = d => hw / 2 + (W - hw) / 2 / d; const ph = aniFr(b * (v == null ? 0.5 : v)); for (let i = 0; i < 26; i++) { const d0 = 1 + (i - ph) * 0.9, d1 = d0 + 0.45; if (d1 <= 1) continue; const a = Math.max(1, d0); aniPath(x, aniTone(c[2], -0.09), () => { x.rect(-960, Y(d1), 1920, Y(a) - Y(d1)); }); }
+    aniPath(x, c[0], () => { x.moveTo(-hw / 2, -H); x.lineTo(hw / 2, -H); x.lineTo(W / 2, 0); x.lineTo(-W / 2, 0); }); for (const q of [-1, 1]) aniPath(x, '#ffffff', () => { x.moveTo(q * hw * 0.46, -H); x.lineTo(q * hw * 0.5, -H); x.lineTo(q * W * 0.5, 0); x.lineTo(q * W * 0.475, 0); });
+    for (let i = 0; i < 20; i++) { const d0 = 1 + (i - ph) * 0.9, d1 = d0 + 0.42; if (d1 <= 1) continue; const a = Math.max(1, d0), w0 = 36 / a, w1 = 36 / d1; aniPath(x, c[1], () => { x.moveTo(-w0, Y(a)); x.lineTo(w0, Y(a)); x.lineTo(w1, Y(d1)); x.lineTo(-w1, Y(d1)); }); } }],
+  rays: ['Sunrays', 2400, 2400, ['#ffd76b', '#ffc94a', '#ffffff'], (x, c, s, b) => { x.save(); x.translate(0, -1200); x.rotate(b * 0.05); for (let i = 0; i < 24; i++) { x.fillStyle = c[i % 2]; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 1300, i / 24 * 6.2832, (i + 1.02) / 24 * 6.2832); x.fill(); } x.restore(); }],
+  dots: ['Dots', 400, 400, ['#ffffff', '#ffffff', '#ffffff'], (x, c, s) => { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) aniC(x, c[0], -150 + i * 100 + (j % 2 ? 50 : 0) - 25, -350 + j * 100, 15 + 6 * s); }, 1],
+  ticks: ['Beat ticks', 200, 200, ['#ffe23d', '#ffffff', '#ffffff'], (x, c, s, b) => { const k = 0.7 + 0.3 * s; for (const [r, l, w] of [[-0.62, 56, 26], [0, 74, 30], [0.62, 56, 26]]) { x.save(); x.rotate(r); aniPath(x, c[0], () => { x.moveTo(-w * 0.32, -70 * k); x.lineTo(w * 0.32, -70 * k); x.lineTo(w * 0.5, (-70 - l) * k); x.lineTo(-w * 0.5, (-70 - l) * k); }); x.restore(); } }],
+  confetti: ['Confetti', 1920, 1080, ['#ff5d7d', '#ffd03b', '#45c4ff'], (x, c, s, b) => { for (let i = 0; i < 90; i++) { const v = 0.16 + 0.14 * aniRnd(i), y = aniFr(aniRnd(i + 50) + b * v) * 1180 - 1130, a = (aniRnd(i + 9) - 0.5) * 1920 + Math.sin(b * 1.3 + i) * 36; x.save(); x.translate(a, y); x.rotate(b * (1 + aniRnd(i + 3) * 2) + i); x.scale(1, Math.cos(b * 2.2 + i)); x.fillStyle = c[i % 3]; x.fillRect(-11, -7, 22, 14); x.restore(); } }],
+  fireflies: ['Fireflies', 1920, 1080, ['#fff2a1', '#ffffff', '#ffffff'], (x, c, s, b) => { for (let i = 0; i < 26; i++) { const a = (aniRnd(i) - 0.5) * 1880 + Math.sin(b * 0.4 + i * 2) * 60, y = -aniRnd(i + 30) * 1000 - 40 + Math.cos(b * 0.33 + i) * 40, g = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(b * 1.57 + i * 1.9), 2); x.globalAlpha = 0.25 * g; aniC(x, c[0], a, y, 17); x.globalAlpha = g; aniC(x, c[0], a, y, 5); } x.globalAlpha = 1; }],
+  bubble: ['Speech bubble', 320, 220, ['#ffffff', '#2b2f55', '#ffffff'], (x, c) => { aniPath(x, c[0], () => { x.roundRect(-150, -210, 300, 160, 62); }); aniPath(x, c[0], () => { x.moveTo(-60, -66); x.lineTo(-76, -4); x.lineTo(-8, -60); }); }],
+  circle: ['Circle', 200, 200, ['#6ef0d0', '#ffffff', '#ffffff'], (x, c) => aniC(x, c[0], 0, -100, 100)],
+  box: ['Box', 200, 200, ['#7aa5ff', '#ffffff', '#ffffff'], (x, c) => aniPath(x, c[0], () => x.roundRect(-100, -200, 200, 200, 26))],
+  tri: ['Triangle', 220, 200, ['#ff9f6b', '#ffffff', '#ffffff'], (x, c) => { x.lineJoin = 'round'; x.lineWidth = 22; x.strokeStyle = c[0]; aniPath(x, c[0], () => { x.moveTo(0, -186); x.lineTo(96, -14); x.lineTo(-96, -14); x.closePath(); }); x.stroke(); }],
+};
+function aniTone(hex, k) { const n = parseInt(hex.slice(1), 16), f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return '#' + [n >> 16, n >> 8 & 255, n & 255].map(v => f(v).toString(16).padStart(2, '0')).join(''); }
+
+/* ---------- what a layer does to the beat. u = how far into its beat, k = which one, a = how strong (0..2) */
+const ANI_MOVES = {
+  bop: ['Bop', 'Dips and squashes on every beat, like a game character waiting for its turn', (o, u, k, a) => { const v = aniHit(u); o.sy *= 1 - 0.13 * a * v; o.sx *= 1 + 0.09 * a * v; }],
+  hop: ['Hop', 'Jumps from beat to beat and lands on it', (o, u, k, a) => { const h = Math.sin(Math.PI * u), l = Math.max(0, 1 - u / 0.16) + Math.max(0, (u - 0.9) / 0.1) * 0.6; o.dy -= 70 * a * h; o.sy *= 1 - 0.14 * a * l + 0.05 * a * h; o.sx *= 1 + 0.1 * a * l - 0.03 * a * h; }],
+  sway: ['Sway', 'Swings gently from side to side, one side per beat', (o, u, k, a) => { o.rot += 9 * a * -Math.cos(Math.PI * (u + (k & 1))); }],
+  step: ['Step', 'Snaps over to the other side on every beat', (o, u, k, a) => { const d = k & 1 ? -1 : 1, e = u > 0.3 ? 1 : 1 + 2.7 * Math.pow(u / 0.3 - 1, 3) + 1.7 * Math.pow(u / 0.3 - 1, 2), v = -d + 2 * d * e; o.rot += 5.5 * a * v; o.dx += 16 * a * v; }],
+  pulse: ['Pulse', 'Swells on the beat', (o, u, k, a) => { const v = aniHit(u); o.k *= 1 + 0.14 * a * v; }],
+  float: ['Float', 'Drifts up and down, never stops', (o, u, k, a) => { o.dy -= 16 * a * Math.sin(2 * Math.PI * (u + k) / 2); o.rot += 1.6 * a * Math.sin(2 * Math.PI * (u + k) / 4); }],
+  spin: ['Spin', 'Turns round and round', (o, u, k, a) => { o.spin += 90 * a * (u + k); }],
+  shake: ['Shake', 'A short rattle on the beat', (o, u, k, a) => { const v = Math.max(0, 1 - u * 2.6); o.dx += 11 * a * v * Math.sin(u * 60); o.rot += 2.4 * a * v * Math.cos(u * 52); }],
+  flip: ['Flip', 'Turns round to face the other way on every beat', (o, u, k, a) => { const d = k & 1 ? -1 : 1, e = Math.min(1, u / 0.22); o.sx *= d * Math.cos(Math.PI * (1 - aniSm(e))); }],
+  blink: ['On and off', 'There for one beat, gone for the next', (o, u, k) => { if (k & 1) o.op = 0; }],
+};
+const ANI_INS = { none: 'None', pop: 'Pop', rise: 'From below', drop: 'From above', left: 'From the left', right: 'From the right', fade: 'Fade' };
+const ANI_TRANS = { cut: 'Cut', iris: 'Circle', wipe: 'Stripes', slide: 'Curtain', flash: 'Flash' };
+const aniNewLayer = (kind, o) => Object.assign({ id: 'l' + (++ANI.seq), kind, name: '', x: aniWH()[0] / 2, y: aniWH()[1] * 0.82, s: 1, rot: 0, op: 1, flip: false, hide: false, front: 1, moves: [], rep: { k: 'none', gap: 1, v: 0, wave: 0, vary: 0, spread: 1 }, on: 0, off: 0, in: 'none', out: 'none', keys: [], c: null }, o);
+const aniNewScene = o => Object.assign({ id: 's' + (++ANI.seq), len: 16, bg: { a: '#8fd8ff', b: '#e9fbff' }, layers: [], cam: { z0: 1, z1: 1, x0: 0, x1: 0, y0: 0, y1: 0, hit: 0 }, tr: 'cut', tc: '#2b2f55' }, o);
+const aniScene = () => ANI.scenes[ANI.si], aniLayer = () => { const s = aniScene(); return s && s.layers.find(l => l.id === ANI.sel); };
+
+/* ---------- the beat clock: with a song it runs on the song's own beats (they needn't be even), without one on the tempo */
+function aniSmooth(B) { const n = B.length; if (n < 8) return B.slice(); return B.map((_, i) => { const a = Math.max(0, i - 4), b = Math.min(n - 1, i + 4); let sx = 0, sy = 0, sxx = 0, sxy = 0, m = 0; for (let j = a; j <= b; j++) { sx += j; sy += B[j]; sxx += j * j; sxy += j * B[j]; m++; } const k = (m * sxy - sx * sy) / (m * sxx - sx * sx); return (sy - k * sx) / m + k * i; }); }
+function aniB2T(b) { const B = ANI.song && ANI.song.beats; if (!B || B.length < 4) return b * 60 / ANI.bpm; const i = b + ANI.first, n = B.length, j = Math.max(0, Math.min(n - 2, Math.floor(i))); return B[j] + (B[j + 1] - B[j]) * (i - j); }
+function aniT2B(t) { const B = ANI.song && ANI.song.beats; if (!B || B.length < 4) return t * ANI.bpm / 60; let a = 0, c = B.length - 2; while (a < c) { const m = (a + c + 1) >> 1; if (B[m] <= t) a = m; else c = m - 1; } return a + (t - B[a]) / (B[a + 1] - B[a]) - ANI.first; }
+const aniTotal = () => ANI.scenes.reduce((n, s) => n + s.len, 0), aniStart = i => { let n = 0; for (let k = 0; k < i; k++) n += ANI.scenes[k].len; return n; };
+function aniAt(b) { let n = 0; for (let i = 0; i < ANI.scenes.length; i++) { const l = ANI.scenes[i].len; if (b < n + l || i === ANI.scenes.length - 1) return { i, b: b - n }; n += l; } return { i: 0, b: 0 }; }
+
+/* ---------- drawing */
+function aniPlace(l, b) {              // where the layer is at beat b of its scene (its stops, one after the other)
+  const K = l.keys; if (!K || !K.length) return l; if (b <= K[0].b || K.length === 1) return K[0]; const z = K[K.length - 1]; if (b >= z.b) return z;
+  let i = 1; while (K[i].b < b) i++; const p = K[i - 1], q = K[i]; let u = (b - p.b) / Math.max(1e-6, q.b - p.b); u = q.e === 'even' ? u : q.e === 'snap' ? PUP_EASE.pop(Math.min(1, u * 1.2)) : q.e === 'jump' ? 0 : aniSm(u);
+  const o = {}; for (const k of ['x', 'y', 's', 'rot', 'op']) o[k] = aniLerp(p[k], q[k], u); return o;
+}
+function aniSize(l) {
+  if (l.kind === 'prop') { const P = ANI_PROPS[l.p]; return P ? [P[1], P[2]] : [100, 100]; }
+  if (l.kind === 'pup') { const r = ANI.pups[l.pid]; return r ? [r.box[2], r.box[3]] : [100, 100]; }
+  if (l.kind === 'text') { const x = aniMeas; x.font = aniFont(l); let w = 0; const L = String(l.text || '').split('\n'); for (const t of L) w = Math.max(w, x.measureText(t).width); return [Math.max(40, w + 30), l.size * 1.12 * L.length + 20]; }
+  const c = ANI.img[l.imgs[0]]; return c ? [c.width, c.height] : [100, 100];
+}
+const aniMeas = imCanvas(4, 4).getContext('2d'), aniFont = l => `${l.bold === false ? 500 : 800} ${l.size}px "${l.font || 'Arial Black'}", "Arial Black", Arial, sans-serif`;
+function aniPup(rec, b, l) {            // a puppet inside a scene: the Puppet tab's own drawing, with this puppet put in its place for a moment
+  const keep = {}, F = ['parts', 'img', 'keys', 'B', 'bpm', 'len', 'poses', 'src', 'P', 'shape', 'hitCache', 'still', 'restNow', 'under', 'order', 'mode', 'playing', 'pi']; for (const f of F) keep[f] = PUP[f];
+  const own = !l.preset || l.preset === 'own', W = rec.wh[0], H = rec.wh[1], cv = ANI.pcv && ANI.pcv.width === W && ANI.pcv.height === H ? ANI.pcv : (ANI.pcv = imCanvas(W, H));
+  try { Object.assign(PUP, { parts: rec.parts, img: rec.img, keys: own ? rec.keys : {}, B: own ? rec.B : { ...rec.B, on: true, preset: l.preset, sm: l.preset === 'groove' || l.preset === 'walk' ? 60 : 25, amp: 100 * (l.amp == null ? 1 : l.amp), every: l.every || 1 }, len: rec.len, poses: rec.poses, src: own ? rec.src : 'keys', P: rec.P, shape: rec.shape, hitCache: rec.hc, still: null, restNow: false, under: null, mode: 'x', playing: true });
+    pupDraw(cv.getContext('2d'), W, H, b * (own ? 1 / (l.every || 1) : 1), false, true); } finally { Object.assign(PUP, keep); }
+  return cv;
+}
+function aniOne(x, l, gb, lb, wob) {     // one copy of the layer, standing on (0, 0)
+  const [w, h] = aniSize(l), u0 = gb;
+  if (l.kind === 'prop') { const P = ANI_PROPS[l.p]; if (P) P[4](x, l.c || P[3], l.sing === false ? 0 : Math.max(0, aniHit(aniFr(u0 + wob))), u0 + wob, l.v); return; }
+  if (l.kind === 'pup') { const r = ANI.pups[l.pid]; if (!r) return; const cv = aniPup(r, u0 + wob, l), B = r.box; x.drawImage(cv, B[0], B[1], B[2], B[3], -w / 2, -h, w, h); return; }
+  if (l.kind === 'text') { x.font = aniFont(l); x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.lineJoin = 'round'; const L = String(l.text || '').split('\n'), c = l.c || ['#ffffff', '#2b2f55'];
+    const run = (fn) => L.forEach((t, j) => { const tw = x.measureText(t).width; let a = -tw / 2; const y = -h + 10 + l.size * (0.9 + j * 1.12); [...t].forEach((g, i) => { const gw = x.measureText(g).width, v = l.wave ? Math.max(0, aniHit(aniFr(u0 - (i % 8) / 8))) : 0; x.save(); x.translate(a + gw / 2, y - l.size * 0.22 * v); x.rotate(l.wave ? 0.05 * Math.sin(u0 * 3.14 + i) : 0); fn(g, -gw / 2, 0); x.restore(); a += gw; }); });
+    if (l.line !== 0) { x.strokeStyle = c[1]; x.lineWidth = l.size * 0.2 * (l.line == null ? 1 : l.line); run((g, a, b) => x.strokeText(g, a, b)); } x.fillStyle = c[0]; run((g, a, b) => x.fillText(g, a, b)); return; }
+  const I = l.imgs, cv = ANI.img[l.spr ? aniSprFrame(l, gb, lb, wob) : I[Math.floor(Math.max(0, u0 + wob) / (l.swap || 1)) % I.length]]; if (cv) { if (l.px) x.imageSmoothingEnabled = false; if (l.spr && aniCue(l, lb).f) x.scale(-1, 1); x.drawImage(cv, -cv.width / 2, -cv.height); }
+}
+function aniLayerDraw(x, l, gb, lb, sc, W, H, cam) {
+  if (l.hide || lb < l.on || (l.off && lb >= l.off)) return; const p = aniPlace(l, lb), [w, h] = aniSize(l), R = l.rep || { k: 'none' };
+  let ent = 1, ex = 0, ey = 0, ek = 1; const io = (kind, u, out) => { if (kind === 'none' || u >= 1) return; const e = kind === 'fade' ? aniSm(u) : out ? 1 - Math.pow(1 - u, 3) : PUP_EASE.pop(u), q = 1 - e; if (kind === 'pop') ek *= Math.max(0, e); else if (kind === 'fade') ent *= u; else if (kind === 'rise') ey += q * (H - p.y + h * p.s + 40); else if (kind === 'drop') ey -= q * (p.y + 60); else ex += (kind === 'left' ? -1 : 1) * q * W; };
+  io(l.in, (lb - l.on) / (l.in === 'fade' ? 1 : 0.6), false); io(l.out, ((l.off || sc.len) - lb) / 0.6, true); if (ent <= 0 || ek <= 0) return;
+  const f = cam.par(l.front), one = (X, Y, K, wob, flip) => {
+    const o = { dx: 0, dy: 0, sx: 1, sy: 1, k: 1, rot: 0, spin: 0, op: 1 }; for (const m of l.moves) { const M = ANI_MOVES[m.k]; if (!M) continue; const t = (gb + wob) / m.every + (m.off || 0), k = Math.floor(t); M[2](o, t - k, k, m.a); }
+    const op = p.op * ent * o.op; if (op <= 0.003) return; x.save(); x.globalAlpha = Math.min(1, op); const hk = Math.max(0.25, Math.min(1.6, h * K / 380)); x.translate(X + o.dx * hk + ex, Y + o.dy * hk + ey); x.rotate((p.rot + o.rot) * Math.PI / 180);
+    const c = o.spin ? h * K * ek / 2 : 0; if (o.spin) { x.translate(0, -c); x.rotate(o.spin * Math.PI / 180); x.translate(0, c); }
+    const mid = o.k !== 1 && l.kind !== 'pup' ? h * K / 2 : 0; if (mid) { x.translate(0, -mid); x.scale(o.k, o.k); x.translate(0, mid); } else x.scale(o.k, o.k);
+    x.scale(K * ek * o.sx * (l.flip !== !!flip ? -1 : 1), K * ek * o.sy); aniOne(x, l, gb, lb, wob); x.restore(); };
+  x.save(); x.translate(f.x, f.y); x.scale(f.z, f.z); const PX = p.x, PY = p.y;
+  if (R.k === 'row') {                 // side by side, rolling past and round again
+    const g = Math.max(8, w * p.s * R.gap - (R.alt ? 1.5 : 0)), sh = R.v * gb, i0 = Math.floor((-f.x / f.z - w * p.s - PX + sh) / g), i1 = Math.ceil(((W - f.x) / f.z + w * p.s - PX + sh) / g); let n = 0;
+    for (let i = i0; i <= i1 && n < 160; i++, n++) { const va = R.vary || 0, r = aniRnd(i + 5) - 0.5; one(PX + i * g - sh + r * va * g * 0.5, PY + (aniRnd(i + 77) - 0.5) * va * 26, p.s * (1 + (aniRnd(i + 31) - 0.5) * va * 0.6), (R.wave || 0) * i * 0.25, !!R.alt && !!(i & 1)); }
+  } else if (R.k === 'ahead') {        // both sides of the road, out of the distance and past you: PY = where the road meets the sky
+    const n = 9, ph = aniFr(gb * R.v / 9 * 1); for (let i = n - 1; i >= 0; i--) { const z = 1 + ((i + 1 - aniFr(gb * R.v)) / n) * 8, d = z; if (d <= 0.55) continue; const k = 1 / d, hz = H * 0.426, idx = i + Math.floor(gb * R.v), sd = idx & 1 ? 1 : -1; const op0 = x.globalAlpha; x.globalAlpha = op0; if (d > 8.4) x.globalAlpha *= Math.max(0, (9 - d) / 0.6); one(W / 2 + sd * (W * 0.52 * (R.spread || 1)) * k, hz + (H - hz) * k, p.s * k * 1.25, (R.wave || 0) * (idx & 1) * 0.5, sd > 0); x.globalAlpha = op0; }
+  } else one(PX, PY, p.s, 0, false);
+  x.restore();
+}
+function aniCam(sc, lb, gb, W, H) {
+  const c = sc.cam, u = aniSm(lb / sc.len), z = aniLerp(c.z0, c.z1, u) * (1 + 0.035 * c.hit * Math.max(0, aniHit(aniFr(gb)))), px = aniLerp(c.x0, c.x1, u) * W * 0.5, py = aniLerp(c.y0, c.y1, u) * H * 0.5;
+  return { par: fr => { const f = fr == null ? 1 : fr, zz = 1 + (z - 1) * f; return { z: zz, x: W / 2 - W / 2 * zz - px * f, y: H * 0.56 - H * 0.56 * zz - py * f }; } };
+}
+function aniDraw(x, W, H, gb, only) {    // the film at beat gb
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; if (!ANI.scenes.length) { x.clearRect(0, 0, W, H); return; }
+  const at = only == null ? aniAt(Math.max(0, gb)) : { i: only, b: gb - aniStart(only) }, sc = ANI.scenes[at.i], lb = Math.max(0, Math.min(sc.len, at.b)), cam = aniCam(sc, lb, gb, W, H);
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, sc.bg.a); g.addColorStop(1, sc.bg.b); x.fillStyle = g; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
+  for (const l of sc.layers) aniLayerDraw(x, l, gb, lb, sc, W, H, cam);
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+  const nx = ANI.scenes[at.i + 1], cov = (tr, col, u, inn) => {         // half a beat to close over the old scene, half a beat to open on the new one
+    if (tr === 'cut') return; x.fillStyle = col; if (tr === 'flash') { if (inn) { x.globalAlpha = 1 - u; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; } return; } const c = inn ? 1 - aniSm(u) : aniSm(u); if (c <= 0) return;
+    if (tr === 'iris') { x.beginPath(); x.rect(0, 0, W, H); x.moveTo(W / 2 + (1 - c) * Math.hypot(W, H) / 2, H / 2); x.arc(W / 2, H / 2, (1 - c) * Math.hypot(W, H) / 2, 0, Math.PI * 2); x.fill('evenodd'); }
+    else if (tr === 'slide') { x.fillRect(inn ? W * (1 - c) : 0, 0, W * c + 1, H); }
+    else { const n = 9, w = W / n; for (let i = 0; i < n; i++) { const q = Math.max(0, Math.min(1, c * 1.6 - (inn ? n - 1 - i : i) / n * 0.6)); if (q > 0) x.fillRect((inn ? i * w + w * (1 - q) : i * w) - 0.5, 0, w * q + 1.5, H); } } };
+  if (nx && only == null && lb > sc.len - 0.5) cov(nx.tr, nx.tc, (lb - sc.len + 0.5) / 0.5, false); if (at.i > 0 && only == null && lb < 0.5) cov(sc.tr, sc.tc, lb / 0.5, true);
+}
+
+/* ---------- the stage */
+function aniSizeCv() { const [W, H] = aniWH(), r = $('#ani-view').getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1), k = Math.min((r.width - 24) / W, (r.height - 24) / H, 1) * d, w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k)); if (aniCv.width !== w || aniCv.height !== h) { aniCv.width = w; aniCv.height = h; } aniCv.style.width = Math.round(w / d) + 'px'; aniCv.style.height = Math.round(h / d) + 'px'; }
+function aniBox(l) { const [W, H] = aniWH(), sc = aniScene(), lb = Math.max(0, ANI.t - aniStart(ANI.si)), p = aniPlace(l, lb), [w, h] = aniSize(l), f = aniCam(sc, lb, ANI.t, W, H).par(l.front); return { x: f.x + p.x * f.z, y: f.y + p.y * f.z, w: w * p.s * f.z, h: h * p.s * f.z, r: p.rot * Math.PI / 180, z: f.z }; }
+function aniFrame() {
+  const [W, H] = aniWH(), off = ANI.off && ANI.off.width === W && ANI.off.height === H ? ANI.off : (ANI.off = imCanvas(W, H)), x = off.getContext('2d'); aniDraw(x, W, H, ANI.t, ANI.playing ? undefined : ANI.si);
+  const l = !ANI.playing && aniLayer(); if (l && !l.hide) { const b = aniBox(l), k = W / 1100; x.save(); x.translate(b.x, b.y); x.rotate(b.r); x.setLineDash([11 * k, 8 * k]); x.lineWidth = 3 * k; x.strokeStyle = '#6ef0d0'; x.strokeRect(-b.w / 2, -b.h, b.w, b.h); x.setLineDash([]); if (!l.lock) for (const [a, c] of [[-1, -1], [1, -1], [1, 0], [-1, 0]]) { x.fillStyle = '#6ef0d0'; x.beginPath(); x.arc(a * b.w / 2, c * b.h, 9 * k, 0, 7); x.fill(); } x.restore(); }
+  const c = aniCv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(off, 0, 0, aniCv.width, aniCv.height); aniTick();
+}
+function aniLoop() {
+  if (!document.body.classList.contains('ani')) { ANI.looping = false; return; } ANI.looping = true; if (ANI.busy) { requestAnimationFrame(aniLoop); return; } const now = performance.now(), dt = ANI.last ? Math.min(0.1, (now - ANI.last) / 1000) : 0; ANI.last = now;
+  if (ANI.playing) {
+    if (ANI.song && !aniEl.paused) { const c = aniEl.currentTime; if (c !== ANI.ct) { ANI.ct = c; ANI.cp = now; } ANI.t = aniT2B(c + Math.min(0.12, (now - ANI.cp) / 1000)); } else ANI.t = aniT2B(aniB2T(ANI.t) + dt);
+    const end = ANI.one ? aniStart(ANI.si) + aniScene().len : aniTotal(); if (ANI.t >= end - 0.02) { if (ANI.one) aniSeek(aniStart(ANI.si)); else { aniPlay(false); ANI.t = Math.max(0, aniTotal() - 0.01); } }
+    const i = aniAt(ANI.t).i; if (i !== ANI.si && !ANI.one) { ANI.si = i; ANI.sel = null; aniUI(); }
+  }
+  aniSizeCv(); aniFrame(); requestAnimationFrame(aniLoop);
+}
+function aniSeek(b) { ANI.t = Math.max(0, Math.min(Math.max(0, aniTotal() - 0.01), b)); if (ANI.song) { try { aniEl.currentTime = aniB2T(ANI.t); } catch (e) {} } }
+function aniPlay(on) {
+  ANI.playing = on == null ? !ANI.playing : on; if (!ANI.scenes.length) ANI.playing = false; if (!ANI.playing) setTimeout(aniCardPics, 60); if (ANI.playing && ANI.t >= aniTotal() - 0.05) ANI.t = 0;
+  $('#ani-play').innerHTML = ANI.playing ? '<svg class="ic" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+  if (ANI.song) { if (ANI.playing) { aniEl.volume = monVol() * (ANI.song.trim || 1); aniEl.currentTime = Math.max(0, aniB2T(ANI.t)); ANI.ct = -1; aniEl.play().catch(() => {}); } else aniEl.pause(); } ANI.last = 0;
+}
+function aniTick() {
+  const lb = ANI.t - aniStart(ANI.si), sc = aniScene(); $('#ani-time').textContent = sc ? `${Math.floor(lb) + 1} / ${sc.len}` : ''; const c = $('#ani-cards').children[ANI.si]; if (c) { const i = c.querySelector('i'); if (i) i.style.width = Math.max(0, Math.min(100, lb / sc.len * 100)) + '%'; }
+  if (sc) { const r = ANI.rl || aniRulerAt(); $('#ani-ph').style.left = r[0] + r[1] * Math.max(0, Math.min(1, lb / sc.len)) + 'px'; }
+}
+
+/* ---------- undo, saving */
+const aniSnap = () => JSON.stringify({ scenes: ANI.scenes, bpm: ANI.bpm, first: ANI.first, shape: ANI.shape, fps: ANI.fps });
+function aniApply(js) { Object.assign(ANI, JSON.parse(js)); ANI.si = Math.max(0, Math.min(ANI.si, ANI.scenes.length - 1)); if (!aniLayer()) ANI.sel = null; aniUI(); aniDirty(); }
+function aniPush() { ANI.undo.push(aniSnap()); if (ANI.undo.length > 120) ANI.undo.shift(); ANI.redo = []; gPaint(); }
+function aniPushSoft() { const n = performance.now(); if (!ANI.pT || n - ANI.pT > 700) aniPush(); ANI.pT = n; }
+function aniUndo() { if (!ANI.undo.length) return; ANI.redo.push(aniSnap()); aniApply(ANI.undo.pop()); gPaint(); }
+function aniRedo() { if (!ANI.redo.length) return; ANI.undo.push(aniSnap()); aniApply(ANI.redo.pop()); gPaint(); }
+const aniURL = cv => { let u = ANI.url.get(cv); if (!u) { u = cv.toDataURL('image/png'); ANI.url.set(cv, u); } return u; };
+function aniPupPlain(r) { const { img, hc, ...o } = r; return { ...o, imgs: Object.fromEntries(Object.entries(img).map(([k, c]) => [k, aniURL(c)])) }; }
+function aniProjSnap() {                // everything as plain data (for the project file and between sessions)
+  if (!ANI.scenes.length) return null; const used = new Set(), pu = new Set(); for (const s of ANI.scenes) for (const l of s.layers) { for (const i of l.imgs || []) used.add(i); if (l.pid) pu.add(l.pid); }
+  const S_ = ANI.song; return { js: aniSnap(), seq: ANI.seq, song: S_ ? { id: S_.id, name: S_.name, url: S_.url, beats: S_.beats, dur: S_.dur, trim: S_.trim } : null, imgs: Object.fromEntries([...used].filter(i => ANI.img[i]).map(i => [i, aniURL(ANI.img[i])])), pups: Object.fromEntries([...pu].filter(i => ANI.pups[i]).map(i => [i, aniPupPlain(ANI.pups[i])])) };
+}
+async function aniProjLoad(v) {
+  const pic = u => new Promise(res => { const im = new Image(); im.onload = () => { const c = imCanvas(im.naturalWidth, im.naturalHeight); c.getContext('2d').drawImage(im, 0, 0); ANI.url.set(c, u); res(c); }; im.onerror = () => res(imCanvas(8, 8)); im.src = u; });
+  for (const [k, u] of Object.entries(v.imgs || {})) { ANI.img[k] = await pic(u); aniThumb(k); } for (const [k, r] of Object.entries(v.pups || {})) { const img = {}; for (const [i, u] of Object.entries(r.imgs)) img[i] = await pic(u); const { imgs, ...o } = r; ANI.pups[k] = { ...o, img, hc: {} }; }
+  ANI.seq = Math.max(ANI.seq, v.seq || 0); Object.assign(ANI, JSON.parse(v.js)); ANI.si = 0; ANI.sel = null; ANI.t = 0; ANI.undo = []; ANI.redo = []; ANI.song = null;
+  if (v.song) { const ok = await fetch(v.song.url, { method: 'HEAD' }).then(r => r.ok).catch(() => false); ANI.song = { ...v.song, gone: !ok }; if (ok) aniEl.src = v.song.url; }
+}
+function aniDirty() { clearTimeout(ANI.sT); ANI.sT = setTimeout(async () => { try { const db = await aniDB(), tx = db.transaction('a', 'readwrite'); tx.objectStore('a').put(aniProjSnap() || 0, 'cur'); await new Promise(r => { tx.oncomplete = r; tx.onerror = r; }); db.close(); } catch (e) {} }, 1200); clearTimeout(ANI.cT); ANI.cT = setTimeout(aniCardPics, 260); }
+const aniDB = () => new Promise((res, rej) => { const r = indexedDB.open('kiru-animation', 1); r.onupgradeneeded = () => r.result.createObjectStore('a'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function aniShow() {
+  if (!ANI.loaded) { ANI.loaded = true; try { const db = await aniDB(), rq = db.transaction('a').objectStore('a').get('cur'), v = await new Promise(r => { rq.onsuccess = () => r(rq.result); rq.onerror = () => r(null); }); db.close(); if (v) await aniProjLoad(v); } catch (e) {} if (!ANI.scenes.length) ANI.scenes = [aniNewScene()]; }
+  aniUI(); aniCardPics(); ANI.last = 0; if (!ANI.looping) requestAnimationFrame(aniLoop);
+}
+
+/* ---------- adding things */
+function aniThumb(id) { const c = ANI.img[id], t = imCanvas(76, 76), k = Math.min(72 / c.width, 72 / c.height); t.getContext('2d').imageSmoothingEnabled = k < 1; t.getContext('2d').drawImage(c, (76 - c.width * k) / 2, (76 - c.height * k) / 2, c.width * k, c.height * k); ANI.thumbs[id] = t.toDataURL(); }
+function aniAddImg(cv) { const m = Math.max(cv.width, cv.height), k = Math.min(1, 2400 / m); let c = cv; if (k < 1) { c = imCanvas(cv.width * k, cv.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, c.width, c.height); } const id = 'a' + (++ANI.seq); ANI.img[id] = c; aniThumb(id); return id; }
+const ANI_RANK = { rays: 1, dots: 1, star: 1, sun: 2, moon: 2, cloud: 2, hill: 3, roadahead: 3, house: 4, tree: 4, pine: 4, lamp: 4, fence: 5, ground: 6, road: 7, heart: 9, note: 9, ticks: 9, circle: 9, confetti: 11, fireflies: 11 };
+const aniRank = l => l.back ? 0 : l.kind === 'prop' ? ANI_RANK[l.p] || 8 : l.kind === 'text' ? 10 : 9;      // sky, hills, houses, ground, small things, characters, letters
+function aniPut(l) { const s = aniScene(); if (!s) return; aniPush(); const r = aniRank(l), i = s.layers.findIndex(q => aniRank(q) > r); s.layers.splice(i < 0 ? s.layers.length : i, 0, l); ANI.sel = l.id; aniUI(); aniDirty(); return l; }      // (scenery lands behind the characters; drag it in Layers to change that)
+const aniFit = (w, h, k) => { const [W, H] = aniWH(); return Math.round(Math.min(W * k / w, H * k / h) * 100) / 100; };
+function aniAddProp(k) {
+  const P = ANI_PROPS[k], [W, H] = aniWH(), full = ['confetti', 'fireflies', 'rays', 'roadahead'].includes(k), l = aniNewLayer('prop', { p: k, name: T(P[0]), c: P[3].slice() });
+  if (P[5]) { l.y = k === 'hill' || k === 'dots' ? H * 0.8 : H; l.rep = { ...l.rep, k: 'row', gap: k === 'hill' ? 0.72 : 1, v: ['ground', 'road', 'fence'].includes(k) ? 240 : 0 }; if (k === 'fence') l.y = H * 0.66; }
+  else if (full) { l.x = W / 2; l.y = k === 'rays' ? H / 2 + 1200 : H; l.s = k === 'rays' ? 1 : Math.max(W / 1920, H / 1080); if (k === 'rays') l.front = 0; if (k === 'roadahead') { l.v = 1; l.s = W / 1920; l.front = 0; } }
+  else if (['cloud', 'moon', 'sun', 'star'].includes(k)) { l.y = H * 0.36; l.front = 0.3; l.moves = [{ k: 'float', a: 1, every: 1, off: 0 }]; }
+  else l.moves = [{ k: ['heart', 'note', 'circle', 'ticks', 'box', 'tri'].includes(k) ? 'pulse' : 'bop', a: 1, every: 1, off: 0 }];
+  aniPut(l);
+}
+function aniIsBack(c) { const [W, H] = aniWH(), a = (c.width / c.height) / (W / H); if (c.width < 500 || a < 0.7 || a > 2.6) return false; const t = imCanvas(24, 24), x = t.getContext('2d'); x.drawImage(c, 0, 0, 24, 24); const d = x.getImageData(0, 0, 24, 24).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return false; const e = [0, 23, 552, 575].map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]); return !(e.every(p => Math.min(...p) > 244)); }      // (four white corners = a drawing on paper, not a background)
+function aniAsBack(l) { const [W, H] = aniWH(), c = ANI.img[l.imgs[0]], k = Math.max(W / c.width, H / c.height) * 1.002; Object.assign(l, { back: true, x: W / 2, y: H / 2 + c.height * k / 2, s: k, rot: 0, moves: [], keys: [] }); }
+async function aniAddFiles(files, swap) {
+  if (!swap && files.length === 1 && files[0].type === 'image/gif') { const g = await sprGif(files[0]); if (g && g.length > 1) return aniSprOpen(files); }      // a moving GIF is a sprite
+  for (const f of files) { if (!/^image\//.test(f.type)) { toast('Animation takes pictures: PNG, JPG, WebP or GIF.', 'bad'); continue; }
+    try { const b = await createImageBitmap(f), c = imCanvas(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0); const t = pupTrim(c) || { c }; const id = aniAddImg(t.c);
+      if (swap) { aniPush(); swap.imgs.push(id); aniUI(); aniDirty(); } else { const q = ANI.img[id]; const l = aniNewLayer('img', { imgs: [id], swap: 1, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40), s: aniFit(q.width, q.height, 0.6), moves: [{ k: 'bop', a: 1, every: 1, off: 0 }] }); if (aniIsBack(q)) aniAsBack(l); aniPut(l); } }
+    catch (e) { toast('That picture could not be read.', 'bad'); } }
+}
+function aniPupRec() {                  // a copy of what stands in the Puppet tab now
+  const o = JSON.parse(pupSnap()), img = {}; for (const p of o.parts) for (const i of [p.img, p.alt]) if (i && PUP.img[i]) img[i] = PUP.img[i]; const wh = pupWH(); let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
+  for (const p of o.parts) { const q = PUP.img[p.img]; if (!q || p.hide) continue; a = Math.min(a, p.x - p.px); b = Math.min(b, p.y - p.py); c = Math.max(c, p.x - p.px + q.width); d = Math.max(d, p.y - p.py + q.height); }
+  const mx = (c - a) * 0.42, my = (d - b) * 0.16, x0 = Math.max(0, a - mx), y0 = Math.max(0, b - my), x1 = Math.min(wh[0], c + mx), y1 = Math.min(wh[1], d + 8); return { parts: o.parts, keys: o.keys, B: o.B, bpm: o.bpm, len: o.len, poses: o.poses, src: o.src, P: o.P, shape: o.shape, wh, box: [x0, y0, x1 - x0, y1 - y0], img, hc: {} };
+}
+async function aniAddPup(into) {
+  if (!PUP.loaded) { PUP.loaded = true; await pupLoad(); } if (!PUP.parts.length) { toast('The Puppet tab is empty. Make a character there first, or start with its sample character.', 'bad'); return; }
+  const r = aniPupRec(), id = 'u' + (++ANI.seq); ANI.pups[id] = r; if (into) { aniPush(); into.pid = id; aniUI(); aniDirty(); return into; } return aniPut(aniNewLayer('pup', { pid: id, name: T('Puppet'), s: aniFit(r.box[2], r.box[3], 0.7), y: aniWH()[1] * 0.92, preset: 'groove', every: 1, amp: 1 }));
+}
+async function aniSetSong(id, name, url) {
+  $('#ani-st').textContent = T('Finding the beats…'); try {
+    const j = await (await fetch(`/api/audio/${id}/beats`, { method: 'POST' })).json(); if (!j.beats) throw new Error(j.error || 'no beats'); const lv = await fetch(`/api/audio/${id}/loud`).then(r => r.json()).catch(() => ({}));
+    ANI.song = { id, name, url, beats: aniSmooth(j.beats), trim: songTrim(lv.lufs) }; if (j.bpm > 40) ANI.bpm = Math.round(j.bpm * 10) / 10; aniEl.src = url; aniEl.load(); ANI.first = 0; aniPlay(false); aniSeek(0); aniUI(); aniDirty(); toast(`<b>${esc(name)}</b> · ${Math.round(ANI.bpm)} BPM`, 'ok');
+  } catch (e) { toast('The beats of that song could not be found.', 'bad'); } $('#ani-st').textContent = '';
+}
+async function aniSongFile(f) { $('#ani-st').textContent = T('Loading song…'); try { const fd = new FormData(); fd.append('file', f); const j = await (await fetch('/api/audio', { method: 'POST', body: fd })).json(); if (!j.id) throw new Error(j.error); await aniSetSong(j.id, f.name.replace(/\.[^.]+$/, ''), j.url); } catch (e) { $('#ani-st').textContent = ''; toast('That song could not be read.', 'bad'); } }
+
+/* ---------- the panels */
+const aniRow = (n, k, v, a, b, st, h, u) => `<div class="srow"${h ? ` title="${esc(h)}"` : ''}><span class="sl">${n}</span><input type="range" data-f="${k}" min="${a}" max="${b}" step="${st}" value="${v}"><span class="val">${Math.round(v * 100) / 100}${u || ''}</span></div>`;
+const aniSeg = (k, v, O, cls) => `<div class="seg ani-seg ${cls || ''}" data-g="${k}">${(Array.isArray(O) ? O : Object.entries(O)).map(([a, n]) => `<button data-v="${a}" class="${String(v) === String(a) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+const aniCol = (n, k, v) => `<label class="ani-col"><input type="color" data-f="${k}" value="${v}"><span>${n}</span></label>`;
+function aniUI() {
+  const sc = aniScene(); if (!sc) return; const l = aniLayer();
+  aniRows(sc);
+  $('#ani-n').textContent = sc.layers.length; aniCards(); aniPanel(l); aniScenePanel(sc);
+  $('#ani-shape').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === ANI.shape)); $('#ani-one').classList.toggle('on', !!ANI.one);
+  $('#ani-song').innerHTML = ANI.song ? `<b>${esc(ANI.song.name)}</b><span class="sub">${ANI.song.gone ? 'The song has to be added again.' : Math.round(ANI.bpm) + ' BPM'}</span>` : '<span class="sub">No song yet: the tempo below sets the beat.</span>'; $('#ani-bpm').value = ANI.bpm; $('#ani-bpmrow').hidden = !!ANI.song; $('#ani-firstrow').hidden = !ANI.song; $('#ani-first').value = ANI.first; $('#ani-first-v').textContent = ANI.first; $('#ani-fps').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === ANI.fps)); $('#ani-songbs').hidden = !(S.song && !S.song.silent);
+}
+const ANI_PIC = {}, ANI_TXT = (() => { const c = imCanvas(76, 76), x = c.getContext('2d'); x.fillStyle = '#dfe4ff'; x.font = '800 46px Arial'; x.textAlign = 'center'; x.fillText('T', 38, 54); return c.toDataURL(); })();
+function aniPropPic(k) { if (ANI_PIC[k]) return ANI_PIC[k]; if (k === 'confetti' || k === 'fireflies') { const c = imCanvas(112, 112), x = c.getContext('2d'); for (let i = 0; i < 13; i++) { const a = 12 + aniRnd(i * 3 + 1) * 88, b = 12 + aniRnd(i * 7 + 2) * 88; x.save(); x.translate(a, b); if (k === 'confetti') { x.rotate(aniRnd(i) * 6); x.fillStyle = ['#ff5d7d', '#ffd03b', '#6ef0d0', '#7ab8ff', '#c49bff'][i % 5]; x.fillRect(-7, -4, 14, 8); } else { const g = x.createRadialGradient(0, 0, 0, 0, 0, 11); g.addColorStop(0, '#fffbd0'); g.addColorStop(0.35, '#ffe96b'); g.addColorStop(1, 'rgba(255,233,107,0)'); x.fillStyle = g; x.fillRect(-11, -11, 22, 22); } x.restore(); } return (ANI_PIC[k] = c.toDataURL()); } const P = ANI_PROPS[k], c = imCanvas(112, 112), x = c.getContext('2d'), s = Math.min(98 / P[1], 98 / P[2]); x.translate(56, 56 + P[2] * s / 2); x.scale(s, s); P[4](x, k === 'dots' || k === 'cloud' ? ['#dfe9ff', '#b9c9ee', '#fff'] : k === 'note' ? ['#c9b8ff'] : P[3], 0.25, 1.3); return (ANI_PIC[k] = c.toDataURL()); }
+function aniPupPic(id) { if (ANI_PIC[id]) return ANI_PIC[id]; const r = ANI.pups[id]; if (!r) return ''; const cv = aniPup(r, 0.5, { preset: 'own' }), c = imCanvas(76, 76), k = Math.min(74 / r.box[2], 74 / r.box[3]); c.getContext('2d').drawImage(cv, ...r.box, (76 - r.box[2] * k) / 2, (76 - r.box[3] * k) / 2, r.box[2] * k, r.box[3] * k); return (ANI_PIC[id] = c.toDataURL()); }
+function aniCards() { $('#ani-cards').innerHTML = ANI.scenes.map((s, i) => `<div class="pp-card ani-card${i === ANI.si ? ' on' : ''}" data-i="${i}" draggable="true" title="Click to work on this scene. Drag to move it to another place."><canvas width="160" height="90"></canvas><b>${i + 1}</b><span>${s.len}</span><i></i>${ANI.scenes.length > 1 ? `<button data-x="${i}" title="Remove this scene"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>` : ''}</div>`).join(''); (ANI.cp_ || []).forEach((t, i) => { const v = $('#ani-cards').children[i]; if (v && t) v.firstChild.getContext('2d').drawImage(t, 0, 0); }); const c = $('#ani-cards .on'); if (c) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const n = aniTotal(), t = aniB2T(n) - aniB2T(0); $('#ani-len').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
+function aniCardPics() { if (ANI.busy || (ANI.playing && ANI.cp_ && ANI.cp_.length === ANI.scenes.length)) return; const [W, H] = aniWH(), f = imCanvas(W, H), x = f.getContext('2d'); ANI.cp_ = ANI.scenes.map((s, i) => { aniDraw(x, W, H, aniStart(i) + Math.min(s.len - 0.1, Math.max(1.5, s.len / 2 + 0.2)), i); const t = imCanvas(160, 90), c = t.getContext('2d'), k = Math.max(160 / W, 90 / H); c.imageSmoothingQuality = 'high'; c.drawImage(f, (160 - W * k) / 2, (90 - H * k) / 2, W * k, H * k); return t; }); aniCards(); }
+const ANI_EV = [[0.5, 'Half a beat'], [1, 'Every beat'], [2, 'Every 2nd'], [4, 'Every bar']];
+function aniPanel(l) {
+  const el = $('#ani-layer'); if (!l) { el.innerHTML = '<div class="sub">Click something on the stage or in the list. Drag moves it, a corner or the wheel resizes it, Shift+wheel turns it.</div>'; return; }
+  const p = l.keys.length ? aniPlace(l, ANI.t - aniStart(ANI.si)) : l, P = ANI_PROPS[l.p]; let h = `<div class="ani-top"><input type="text" class="pup-txt" data-f="name" value="${esc(l.name)}" aria-label="Name"><button class="btn sm" data-a="copy" title="Another one of these (Ctrl+D)">Copy</button><button class="btn sm" data-a="del" title="Delete">Remove</button></div>`;
+  if (l.kind === 'text') h += `<textarea data-f="text" rows="2" class="pup-txt">${esc(l.text)}</textarea><div class="srow"><span class="sl">Font</span><select data-f="font">${[...new Set(['Arial Black', ...IM_FONTS, ...FONT_FAMS()])].map(f => `<option${f === l.font ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></div>${aniRow('Letter size', 'size', l.size, 24, 420, 2)}${aniRow('Outline', 'line', l.line == null ? 1 : l.line, 0, 2, 0.05)}<div class="ani-cols">${aniCol('Letters', 'c.0', l.c[0])}${aniCol('Outline', 'c.1', l.c[1])}</div><label class="ani-chk"><input type="checkbox" data-f="wave"${l.wave ? ' checked' : ''}> The letters hop one after the other</label>`;
+  if (l.kind === 'prop') { const n = { flower: 3, bigflower: 3, tulip: 3, fence: 2, house: 3, roadahead: 3, confetti: 3, ground: 3, road: 3, bush: 3, tree: 3, pine: 3, mushroom: 3, grave: 3, moon: 2, sun: 2, rays: 2, hill: 2, grass: 2, lamp: 2, cloud: 2 }[l.p] || 1; h += `<div class="ani-cols">${l.c.slice(0, n).map((c, i) => aniCol(['Main', 'Second', 'Third'][i], 'c.' + i, c)).join('')}</div>${l.p === 'roadahead' ? aniRow('Speed', 'v', l.v == null ? 1 : l.v, 0, 3, 0.25) : ''}`; }
+  if (l.kind === 'pup') h += `<div class="lbl">How it moves</div><select data-f="preset" class="ani-full"><option value="own"${l.preset === 'own' ? ' selected' : ''}>${esc(T('As made in Puppet'))}</option>${Object.entries(PUP_PRESETS).map(([k, v]) => `<option value="${k}"${l.preset === k ? ' selected' : ''}>${esc(T(v.name))}</option>`).join('')}</select>${l.preset !== 'own' ? aniRow('How big', 'amp', l.amp == null ? 1 : l.amp, 0, 2, 0.05) : ''}${aniSeg('every', l.every || 1, [[0.5, 'Double'], [1, 'Normal'], [2, 'Half speed']])}<div class="row wrap"><button class="btn sm" data-a="puptake" title="Puts the character that stands in the Puppet tab now in this one's place">Take the one in Puppet</button><button class="btn sm" data-a="pupopen" title="Opens this character in the Puppet tab">Open in Puppet</button></div>`;
+  if (l.spr) h += aniSprPanel(l) + `<label class="ani-chk"><input type="checkbox" data-f="px"${l.px ? ' checked' : ''}> Crisp pixels</label>`;
+  else if (l.kind === 'img') h += `<div class="row wrap"><button class="btn sm" data-a="bg">Remove background</button><button class="btn sm${l.back ? ' on' : ''}" data-a="fill" title="Fills the whole film with this picture, behind everything else">Use as background</button><button class="btn sm" data-a="swap" title="Another drawing of the same thing: it switches between them to the beat">&#65291; Drawing</button>${l.imgs.length > 1 ? '<button class="btn sm" data-a="unswap">Remove the last drawing</button>' : ''}</div>${l.imgs.length > 1 ? `<div class="ani-swaps">${l.imgs.map(i => `<img src="${ANI.thumbs[i]}" alt="">`).join('')}</div>` + aniSeg('swap', l.swap || 1, ANI_EV) : ''}<label class="ani-chk" title="For pixel art: it stays sharp however big you make it"><input type="checkbox" data-f="px"${l.px ? ' checked' : ''}> Crisp pixels</label>`;
+  h += `<div class="lbl">To the beat</div><div class="ani-moves">${Object.entries(ANI_MOVES).map(([k, m]) => `<button class="btn sm${l.moves.some(q => q.k === k) ? ' on' : ''}" data-m="${k}" title="${esc(m[1])}">${m[0]}</button>`).join('')}</div>${l.moves.map((m, i) => `<div class="ani-mv"><b>${ANI_MOVES[m.k][0]}</b>${aniRow('How big', `moves.${i}.a`, m.a, 0, 2.5, 0.05)}${aniSeg(`moves.${i}.every`, m.every, ANI_EV)}</div>`).join('')}`;
+  h += `<div class="lbl">Repeat</div>${aniSeg('rep.k', l.rep.k, { none: 'Once', row: 'In a row', ahead: 'Towards you' })}`;
+  if (l.rep.k === 'row') h += aniRow('Rolls by', 'rep.v', l.rep.v, -900, 900, 20, 'How far the row moves every beat. 0 = it stands still') + aniRow('Gap', 'rep.gap', l.rep.gap, 0.4, 5, 0.05) + aniRow('Variety', 'rep.vary', l.rep.vary, 0, 1, 0.05, 'A little different in size and place, so it looks less like a pattern') + aniRow('Wave', 'rep.wave', l.rep.wave, 0, 2, 0.25, 'Each one moves a little after the one before') + `<label class="ani-chk" title="Any picture rolls by without a seam: great for backgrounds"><input type="checkbox" data-f="rep.alt"${l.rep.alt ? ' checked' : ''}> Mirror every second one</label>`;
+  if (l.rep.k === 'ahead') h += aniRow('Speed', 'rep.v', l.rep.v, 0, 3, 0.25) + aniRow('Width', 'rep.spread', l.rep.spread || 1, 0.5, 2.5, 0.05) + aniRow('Wave', 'rep.wave', l.rep.wave, 0, 1, 0.25);
+  const sc = aniScene(); h += `<div class="lbl">Comes and goes</div>${aniRow('From beat', 'on', l.on, 0, sc.len, 0.5)}${aniRow('Until beat', 'off', l.off || sc.len, 0.5, sc.len, 0.5)}<div class="ani-two"><label>In<select data-f="in">${Object.entries(ANI_INS).map(([k, n]) => `<option value="${k}"${l.in === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label>Out<select data-f="out">${Object.entries(ANI_INS).map(([k, n]) => `<option value="${k}"${l.out === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
+  h += `<div class="lbl">Travels</div><div class="sub">Go to a beat, press + Point, then drag it to where it should be by then.</div><div class="ani-stops"><button class="btn sm" data-a="stop">&#65291; Point</button>${l.keys.map((k, i) => `<button class="btn sm${Math.abs(k.b - (ANI.t - aniStart(ANI.si))) < 0.13 ? ' on' : ''}" data-k="${i}" title="Go to this point">${Math.round((k.b + 1) * 4) / 4}</button>`).join('')}</div>`; const ki = aniKeyAt(l); if (ki > 0) h += aniSeg(`keys.${ki}.e`, l.keys[ki].e || 'soft', { soft: 'Soft', even: 'Even', snap: 'Snappy', jump: 'Jump' }); if (ki >= 0) h += '<button class="btn sm" data-a="unstop">Remove this point</button>';
+  h += `<div class="lbl">Place</div>${aniRow('Size', '@s', p.s, 0.05, l.px ? 24 : 4, l.px ? 0.25 : 0.01)}${aniRow('Turn', '@rot', p.rot, -180, 180, 1, '', '°')}${aniRow('Opacity', '@op', p.op, 0, 1, 0.01)}${aniRow('Depth', 'front', l.front, 0, 2, 0.05, 'How much it moves with the camera: 0 = far away like the sky, 2 = right in front of the lens')}<div class="row wrap"><button class="btn sm${l.flip ? ' on' : ''}" data-a="flip">Mirror</button></div>`;
+  const t = el.closest('.pup-scroll').scrollTop; el.innerHTML = h; el.closest('.pup-scroll').scrollTop = t;
+}
+const FONT_FAMS = () => { try { return [...document.fonts].map(f => f.family.replace(/["']/g, '')).filter(f => !/mono|inter|icons/i.test(f)); } catch (e) { return []; } };
+function aniScenePanel(s) {
+  const c = s.cam; $('#ani-scene').innerHTML = `${aniRow('Beats', 'len', s.len, 1, 64, 1)}<div class="ani-cols">${aniCol('Sky, top', 'bg.a', s.bg.a)}${aniCol('Sky, bottom', 'bg.b', s.bg.b)}</div><div class="lbl">How it starts</div>${aniSeg('tr', s.tr, ANI_TRANS)}${['iris', 'wipe', 'slide'].includes(s.tr) ? `<div class="ani-cols">${aniCol('Colour', 'tc', s.tc)}</div>` : ''}<div class="lbl">Camera</div>${aniRow('Zoom, start', 'cam.z0', c.z0, 1, 3, 0.02)}${aniRow('Zoom, end', 'cam.z1', c.z1, 1, 3, 0.02)}${aniRow('Sideways, start', 'cam.x0', c.x0, -1, 1, 0.02)}${aniRow('Sideways, end', 'cam.x1', c.x1, -1, 1, 0.02)}${aniRow('Up, start', 'cam.y0', c.y0, -1, 1, 0.02)}${aniRow('Up, end', 'cam.y1', c.y1, -1, 1, 0.02)}${aniRow('Push on the beat', 'cam.hit', c.hit, 0, 2, 0.1)}`;
+}
+const aniKeyAt = l => l.keys.findIndex(k => Math.abs(k.b - (ANI.t - aniStart(ANI.si))) < 0.13);
+function aniKeyFor(l) { if (!l.keys.length) return l; const i = aniKeyAt(l); if (i >= 0) return l.keys[i]; const b = Math.round((ANI.t - aniStart(ANI.si)) * 4) / 4, p = aniPlace(l, b), k = { b, x: p.x, y: p.y, s: p.s, rot: p.rot, op: p.op, e: 'soft' }; l.keys.push(k); l.keys.sort((a, c) => a.b - c.b); return k; }      // with stops, a change makes one at the playhead
+function aniSet(root, path, v) { const P = path.split('.'); let o = root; while (P.length > 1) o = o[P.shift()]; o[P[0]] = v; }
+function aniWire(host, get) {
+  host.addEventListener('input', e => { const f = e.target.dataset.f, o = get(); if (!f || !o || e.target.tagName === 'SELECT') return; aniPushSoft(); let v = e.target.type === 'range' ? +e.target.value : e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (f[0] === '@') aniKeyFor(o)[f.slice(1)] = v; else { if (f === 'off' && v >= aniScene().len) v = 0; aniSet(o, f, v); } const q = e.target.nextElementSibling; if (q && q.classList.contains('val')) q.textContent = Math.round(v * 100) / 100 + (f === '@rot' ? '°' : ''); if (f === 'len') { aniRows(aniScene()); aniSeek(Math.min(ANI.t, aniStart(ANI.si) + v - 0.01)); } aniDirty(); });
+  host.addEventListener('change', e => { const f = e.target.dataset.f, o = get(); if (!o || !f) return; if (e.target.tagName === 'SELECT') { aniPush(); aniSet(o, f, e.target.value); aniUI(); aniDirty(); } else if (f === 'name' || f === 'text' || f === 'len' || /^spr\./.test(f)) aniUI(); });
+  host.addEventListener('click', e => { const b = e.target.closest('[data-g] button'), o = get(); if (!b || !o) return; const g = b.parentElement.dataset.g; let v = b.dataset.v; if (/every$|^swap$|acts\.\d+\.v$/.test(g)) v = +v; aniPush(); aniSet(o, g, v); if (/acts\.\d+\.by$/.test(g)) aniSet(o, g.replace(/by$/, 'v'), v === 'fps' ? 10 : 1); if (g === 'rep.k') { if (v === 'row' && !o.rep.v) o.rep.v = 0; if (v === 'ahead') { o.rep.v = Math.abs(o.rep.v) > 3 || !o.rep.v ? 1 : Math.abs(o.rep.v); } else if (Math.abs(o.rep.v) <= 3) o.rep.v = 0; } aniUI(); aniDirty(); });
+}
+aniWire($('#ani-layer'), aniLayer); aniWire($('#ani-scene'), aniScene);
+$('#ani-layer').addEventListener('click', async e => {
+  const l = aniLayer(), sc = aniScene(), b = e.target.closest('button'); if (!l || !b) return;
+  if (b.dataset.m) { aniPush(); const i = l.moves.findIndex(m => m.k === b.dataset.m); if (i >= 0) l.moves.splice(i, 1); else l.moves.push({ k: b.dataset.m, a: 1, every: 1, off: 0 }); aniUI(); aniDirty(); return; }
+  if (b.dataset.k) { aniPlay(false); aniSeek(aniStart(ANI.si) + l.keys[+b.dataset.k].b); aniUI(); return; }
+  const a = b.dataset.a; if (!a) return; const i = sc.layers.indexOf(l);
+  if (a === 'del') aniDel(); else if (a === 'copy') aniCopy(); else if (a === 'flip') { aniPush(); l.flip = !l.flip; aniUI(); aniDirty(); }
+  else if (a === 'up' || a === 'down') { const j = i + (a === 'up' ? 1 : -1); if (j < 0 || j >= sc.layers.length) return; aniPush(); sc.layers.splice(j, 0, sc.layers.splice(i, 1)[0]); aniUI(); aniDirty(); }
+  else if (a === 'stop') { aniPush(); if (!l.keys.length) { const b0 = Math.round((ANI.t - aniStart(ANI.si)) * 4) / 4; l.keys = [{ b: b0, x: l.x, y: l.y, s: l.s, rot: l.rot, op: l.op, e: 'soft' }]; } else aniKeyFor(l); aniUI(); aniDirty(); }
+  else if (a === 'unstop') { const k = aniKeyAt(l); if (k < 0) return; aniPush(); const q = l.keys.splice(k, 1)[0]; if (!l.keys.length) Object.assign(l, { x: q.x, y: q.y, s: q.s, rot: q.rot, op: q.op }); aniUI(); aniDirty(); }
+  else if (a === 'swap') { ANI.swapTo = l; $('#ani-file').click(); } else if (a === 'unswap') { aniPush(); l.imgs.pop(); aniUI(); aniDirty(); }
+  else if (a === 'fill') { aniPush(); aniAsBack(l); sc.layers.splice(i, 1); sc.layers.unshift(l); aniUI(); aniDirty(); } else if (a === 'puptake') aniAddPup(l); else if (a === 'pupopen') aniPupOpen(l); else if (a === 'bg') aniRemoveBg(l, b);
+});
+async function aniPupOpen(l) { const r = ANI.pups[l.pid]; if (!r) return; if (!PUP.loaded) { PUP.loaded = true; await pupLoad(); } pupPush(); const o = JSON.parse(JSON.stringify({ parts: r.parts, keys: r.keys, B: r.B, bpm: r.bpm, len: r.len, poses: r.poses, src: r.src, P: r.P, shape: r.shape })), map = {}; for (const [k, c] of Object.entries(r.img)) map[k] = pupAddImg(c); for (const p of o.parts) { p.img = map[p.img]; if (p.alt) p.alt = map[p.alt]; } PUP.seq += 1000; Object.assign(PUP, o, { sel: null, multi: [], mode: 'build', pi: 0 }); pupDirty(); setAppMode('puppet'); toast('This is a copy: when you are done, press Take the one in Puppet in the Animation tab.', 'ok'); }
+async function aniRemoveBg(l, btn) {
+  if (ANI.bgBusy) return; ANI.bgBusy = true; btn.disabled = true; $('#ani-st').textContent = T('Finding the subject…'); try { const fd = new FormData(); fd.append('file', await new Promise(r => ANI.img[l.imgs[0]].toBlob(r, 'image/png')), 'p.png'); fd.append('clean', '1'); PUP.cutUsed = true; const r = await fetch('/api/img/subject', { method: 'POST', body: fd }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
+    const bm = await createImageBitmap(await (await fetch(j.cutout)).blob()), c = imCanvas(bm.width, bm.height); c.getContext('2d').drawImage(bm, 0, 0); const t = pupTrim(c); if (!t) throw new Error(T('nothing was found')); aniPush(); l.imgs = [aniAddImg(t.c), ...l.imgs.slice(1)]; aniUI(); aniDirty(); } catch (e) { toast('The background could not be removed: ' + esc(e.message || e), 'bad'); } $('#ani-st').textContent = ''; ANI.bgBusy = false; btn.disabled = false; }
+function aniDel() { const sc = aniScene(), i = sc.layers.findIndex(l => l.id === ANI.sel); if (i < 0 || aniLocked(sc.layers[i])) return; aniPush(); sc.layers.splice(i, 1); ANI.sel = null; aniUI(); aniDirty(); }
+function aniCopy() { const sc = aniScene(), l = aniLayer(); if (!l) return; aniPush(); const c = JSON.parse(JSON.stringify(l)); c.id = 'l' + (++ANI.seq); for (const q of [c, ...c.keys]) q.x += 70; sc.layers.splice(sc.layers.indexOf(l) + 1, 0, c); ANI.sel = c.id; aniUI(); aniDirty(); }
+$('#ani-props').innerHTML = Object.entries(ANI_PROPS).map(([k, P]) => `<button data-p="${k}" title="${esc(P[0])}"><img src="${aniPropPic(k)}" alt=""></button>`).join('');
+$('#ani-props').onclick = e => { const b = e.target.closest('[data-p]'); if (b) aniAddProp(b.dataset.p); };
+$('#ani-addimg').onclick = () => { ANI.swapTo = null; $('#ani-file').click(); }; $('#ani-file').onchange = e => { aniAddFiles([...e.target.files], ANI.swapTo); ANI.swapTo = null; e.target.value = ''; };
+$('#ani-addpup').onclick = () => aniAddPup(); $('#ani-addtxt').onclick = () => { const [W, H] = aniWH(); aniPut(aniNewLayer('text', { text: T('Text'), name: T('Text'), size: 160, font: 'Arial Black', c: ['#ffffff', '#2b2f55'], wave: true, x: W / 2, y: H * 0.42 })); };
+/* ---------- the layers: one row each, the front one on top; the bar is when it is on screen, the diamonds are its points */
+const ANI_COL = { spr: '#ff9d5c', pup: '#6ef0d0', img: '#a78bfa', prop: '#6bb8ff', text: '#ffc46b' }, ANI_EYE = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', ANI_LOCK = '<rect x="5.5" y="11" width="13" height="9" rx="2.4"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>';
+const aniIc = p => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">${p}</svg>`;
+const aniPicOf = q => q.kind === 'prop' ? aniPropPic(q.p) : q.kind === 'img' ? ANI.thumbs[q.imgs[0]] || '' : q.kind === 'pup' ? aniPupPic(q.pid) : ANI_TXT;
+const aniBarCss = (l, n) => `left:${l.on / n * 100}%;width:${Math.max(0, (l.off || n) - l.on) / n * 100}%`;
+function aniRows(sc) {
+  const n = sc.len, L = $('#ani-list'), y = L.scrollTop;
+  L.innerHTML = sc.layers.slice().reverse().map(q => `<div class="al-row${q.id === ANI.sel ? ' on' : ''}${q.hide ? ' hid' : ''}${q.lock ? ' lock' : ''}" data-id="${q.id}" style="--c:${ANI_COL[q.spr ? 'spr' : q.kind]}"><div class="al-name" title="Drag up: in front. Drag down: behind. Double-click to rename."><img src="${aniPicOf(q)}" alt=""><b data-noi18n>${esc(q.name || q.text || '')}</b><button class="al-b ${q.lock ? 'set' : 'off'}" data-lock="${q.id}" title="Lock: it can't be picked or moved on the stage by accident">${aniIc(ANI_LOCK)}</button><button class="al-b" data-eye="${q.id}" title="Show or hide">${aniIc(ANI_EYE + (q.hide ? '<path d="M4 4l16 16"/>' : ''))}</button></div><div class="al-track"><div class="al-bar" style="${aniBarCss(q, n)}" title="When it is on screen. Drag the ends, or the whole bar"><i data-h="a"></i><i data-h="b"></i></div>${aniCueHtml(q, n)}${q.keys.map((k, i) => `<div class="al-key" data-k="${i}" style="left:${k.b / n * 100}%" title="A point it travels to. Click to go there, drag to change when"></div>`).join('')}</div></div>`).join('') || '<div class="sub" style="padding:14px">Nothing here yet. Add a picture, a puppet or a prop: each one is a layer.</div>';
+  L.scrollTop = y; const st = n <= 24 ? 1 : n <= 48 ? 2 : 4; let h = ''; for (let b = 0; b < n; b++) h += `<i class="${b % 4 ? '' : 'b'}" style="left:${b / n * 100}%"></i>` + (b % st === 0 && (n <= 16 || b % 4 === 0) ? `<span style="left:${b / n * 100}%">${b + 1}</span>` : ''); $('#ani-ruler').innerHTML = h;
+  $('#ani-layers').style.setProperty('--bar', 400 / n + '%'); $('#ani-layers').style.setProperty('--sb', L.offsetWidth - L.clientWidth + 'px'); ANI.rl = null; const i = sc.layers.findIndex(q => q.id === ANI.sel); $('#ani-layers').querySelectorAll('.al-hl .al-b').forEach(b => { b.disabled = i < 0 || (b.dataset.l === 'up' && i === sc.layers.length - 1) || (b.dataset.l === 'down' && !i); });
+  if (ANI.seen !== ANI.sel) { ANI.seen = ANI.sel; const r = L.querySelector('.al-row.on'); if (r) r.scrollIntoView({ block: 'nearest' }); }
+}
+function aniRulerAt() { const a = $('#ani-ruler').getBoundingClientRect(), b = $('#ani-layers').getBoundingClientRect(); return (ANI.rl = [a.left - b.left, a.width]); } addEventListener('resize', () => { ANI.rl = null; });
+const aniLocked = l => { if (l && l.lock) { toast('This layer is locked. Click its lock in Layers to open it.', 'bad'); return true; } return false; };
+function aniOrder(l, to) { const L = aniScene().layers, i = L.indexOf(l); to = clamp(to, 0, L.length - 1); if (i < 0 || i === to) return; aniPush(); L.splice(i, 1); L.splice(to, 0, l); aniUI(); aniDirty(); }
+$('#ani-layers').querySelector('.al-hl').onclick = e => { const b = e.target.closest('[data-l]'), l = aniLayer(); if (!b || !l) return; const i = aniScene().layers.indexOf(l), k = b.dataset.l; if (k === 'up') aniOrder(l, i + 1); else if (k === 'down') aniOrder(l, i - 1); else if (k === 'copy') aniCopy(); else aniDel(); };
+{ const R = $('#ani-ruler'), go = e => { const r = R.getBoundingClientRect(), n = aniScene().len; aniSeek(aniStart(ANI.si) + clamp(Math.round((e.clientX - r.left) / r.width * n * 4) / 4, 0, n - 0.01)); }; let on = false;
+  R.addEventListener('pointerdown', e => { aniPlay(false); on = true; R.setPointerCapture(e.pointerId); go(e); }); R.addEventListener('pointermove', e => { if (on) go(e); }); for (const n of ['pointerup', 'pointercancel']) R.addEventListener(n, () => { if (on && aniLayer()) aniPanel(aniLayer()); on = false; }); }
+{ const L = $('#ani-list'), drop = $('#ani-drop'), of = t => { const r = t.closest('.al-row'); return r && aniScene().layers.find(q => q.id === r.dataset.id); }; let d = null;
+  L.addEventListener('click', e => { const b = e.target.closest('[data-eye],[data-lock]'); if (!b) return; const l = of(b); aniPush(); if (b.dataset.eye) l.hide = !l.hide; else l.lock = !l.lock; aniUI(); aniDirty(); });
+  L.addEventListener('dblclick', e => { const n = e.target.closest('.al-name'); if (!n || e.target.closest('button')) return; const l = of(n), b = n.querySelector('b'), q = document.createElement('input'); if (!b) return; q.value = l.name; q.maxLength = 40; b.replaceWith(q); q.focus(); q.select(); let done = false; const end = ok => { if (done) return; done = true; if (ok && q.value.trim() && q.value !== l.name) { aniPush(); l.name = q.value.trim(); aniDirty(); } aniUI(); }; q.onblur = () => end(true); q.onkeydown = k => { k.stopPropagation(); if (k.key === 'Enter') end(true); else if (k.key === 'Escape') end(false); }; });
+  L.addEventListener('pointerdown', e => {
+    if (e.button || e.target.closest('button,input')) return; const l = of(e.target); if (!l) { if (ANI.sel) { ANI.sel = null; aniUI(); } return; } aniPlay(false);
+    const t = e.target.closest('.al-track'), cue = !e.target.closest('.al-key') && e.target.closest('.al-cue.mv'), key = e.target.closest('.al-key') || (cue && e.clientX - cue.getBoundingClientRect().left < 14 ? cue : null), KL = key && key === cue ? l.spr.cues : l.keys, h = e.target.closest('[data-h]'), bar = e.target.closest('.al-bar'); d = { id: l.id, l, y: e.clientY, x: e.clientX, what: key ? 'key' : h ? h.dataset.h : bar ? 'bar' : t ? 'seek' : 'row', k: key && KL[+(key.dataset.k || key.dataset.c)], KL, cb: l.spr && l.spr.cues.map(c => c.b), o: { on: l.on, off: l.off || aniScene().len, b: KL.map(k => k.b) }, w: t ? t.getBoundingClientRect().width : 1 };
+    if (ANI.sel !== l.id) { ANI.sel = l.id; L.querySelectorAll('.al-row').forEach(r => r.classList.toggle('on', r.dataset.id === l.id)); } });
+  L.addEventListener('pointermove', e => {
+    if (!d) return; const sc = aniScene(), n = sc.len; if (!d.go) { if (!e.buttons) { d = null; return; } if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; if (d.what === 'seek') return; if (d.what !== 'row' && d.l.lock) { aniLocked(d.l); d = null; return; } d.go = true; L.setPointerCapture(e.pointerId); if (d.what !== 'row') aniPush(); }
+    if (d.what === 'row') { const R = [...L.querySelectorAll('.al-row')], b = $('#ani-layers').getBoundingClientRect(); let at = R.findIndex(r => { const q = r.getBoundingClientRect(); return e.clientY < q.top + q.height / 2; }); if (at < 0) at = R.length; d.at = at; const q = (R[at] || R[R.length - 1]).getBoundingClientRect(), v = L.getBoundingClientRect(); drop.classList.remove('hidden'); drop.style.top = clamp(at < R.length ? q.top : q.bottom, v.top, v.bottom) - b.top + 'px'; R.forEach(r => r.classList.toggle('drag', r.dataset.id === d.id)); if (e.clientY < v.top + 12) L.scrollTop -= 8; else if (e.clientY > v.bottom - 12) L.scrollTop += 8; return; }
+    const m = Math.round((e.clientX - d.x) / d.w * n * 2) / 2, l = d.l; if (d.what === 'a') l.on = clamp(d.o.on + m, 0, d.o.off - 0.5); else if (d.what === 'b') { const v = clamp(d.o.off + m, l.on + 0.5, n); l.off = v >= n ? 0 : v; } else if (d.what === 'bar') { const q = clamp(m, -d.o.on, n - d.o.off); l.on = d.o.on + q; l.off = d.o.off + q >= n ? 0 : d.o.off + q; l.keys.forEach((k, i) => { k.b = clamp(d.o.b[i] + q, 0, n); }); if (d.cb) l.spr.cues.forEach((c, i) => { if (i) c.b = clamp(d.cb[i] + q, 0, n); }); } else if (d.what === 'key') { d.k.b = clamp(d.o.b[d.KL.indexOf(d.k)] + Math.round((e.clientX - d.x) / d.w * n * 4) / 4, 0, n); }
+    const r = [...L.querySelectorAll('.al-row')].find(q => q.dataset.id === d.id); r.querySelector('.al-bar').style.cssText = aniBarCss(l, n); r.querySelectorAll('.al-cue').forEach(q => q.remove()); r.querySelector('.al-bar').insertAdjacentHTML('afterend', aniCueHtml(l, n)); r.querySelectorAll('.al-key').forEach((q, i) => { q.style.left = l.keys[i].b / n * 100 + '%'; }); });
+  for (const n of ['pointerup', 'pointercancel']) L.addEventListener(n, e => { const q = d; d = null; drop.classList.add('hidden'); if (!q) return; const sc = aniScene(), len = sc.layers.length, i = sc.layers.indexOf(q.l);
+    if (q.go && q.what === 'row') { let to = len - q.at; if (to > i) to--; if (to === i) aniUI(); else aniOrder(q.l, to); return; }
+    if (q.go) { q.l.keys.sort((a, b) => a.b - b.b); if (q.l.spr) q.l.spr.cues.sort((a, b) => a.b - b.b); aniUI(); aniDirty(); return; }
+    if (q.what === 'key') aniSeek(aniStart(ANI.si) + Math.min(q.k.b, sc.len - 0.01)); else if (q.what === 'seek' || q.what === 'bar') { const r = $('#ani-ruler').getBoundingClientRect(); aniSeek(aniStart(ANI.si) + clamp(Math.round((e.clientX - r.left) / r.width * sc.len * 4) / 4, 0, sc.len - 0.01)); }
+    aniPanel(aniLayer()); aniRowsSoft(); }); }
+function aniRowsSoft() { const sc = aniScene(), i = sc.layers.findIndex(q => q.id === ANI.sel); $('#ani-layers').querySelectorAll('.al-hl .al-b').forEach(b => { b.disabled = i < 0 || (b.dataset.l === 'up' && i === sc.layers.length - 1) || (b.dataset.l === 'down' && !i); }); }      // (the rows stay as they are, so a double click still lands on the same one)
+{ const G = $('#ani-grip'), box = $('#ani-layers'); let g = null; try { const v = +localStorage.getItem('kiru-ani-lh'); if (v) box.style.setProperty('--lh', clamp(v, 96, 460) + 'px'); } catch (e) {}
+  G.addEventListener('pointerdown', e => { g = { y: e.clientY, h: box.offsetHeight }; G.setPointerCapture(e.pointerId); }); G.addEventListener('pointermove', e => { if (g) box.style.setProperty('--lh', clamp(g.h + g.y - e.clientY, 96, Math.min(460, innerHeight - 420)) + 'px'); }); G.addEventListener('pointerup', () => { g = null; try { localStorage.setItem('kiru-ani-lh', box.offsetHeight); } catch (e) {} }); }
+function aniGo(i) { aniPlay(false); ANI.si = Math.max(0, Math.min(ANI.scenes.length - 1, i)); ANI.sel = null; aniSeek(aniStart(ANI.si)); aniUI(); }
+$('#ani-cards').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { const i = +x.dataset.x; aniPush(); ANI.scenes.splice(i, 1); ANI.cp_ = null; aniGo(Math.min(ANI.si, ANI.scenes.length - 1)); aniDirty(); return; } const c = e.target.closest('.ani-card'); if (c) aniGo(+c.dataset.i); };
+$('#ani-cards').addEventListener('dragstart', e => { const c = e.target.closest('.ani-card'); if (c) e.dataTransfer.setData('text/anis', c.dataset.i); });
+$('#ani-cards').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/anis')) e.preventDefault(); });
+$('#ani-cards').addEventListener('drop', e => { const f = e.dataTransfer.getData('text/anis'), c = e.target.closest('.ani-card'); if (f === '' || !c) return; e.preventDefault(); const t = +c.dataset.i; if (t === +f) return; aniPush(); ANI.scenes.splice(t, 0, ANI.scenes.splice(+f, 1)[0]); ANI.cp_ = null; aniGo(t); aniDirty(); });
+$('#ani-addsc').onclick = () => { aniPush(); ANI.scenes.splice(ANI.si + 1, 0, aniNewScene({ bg: { ...aniScene().bg } })); ANI.cp_ = null; aniGo(ANI.si + 1); aniDirty(); };
+$('#ani-dupsc').onclick = () => { aniPush(); const c = JSON.parse(JSON.stringify(aniScene())); c.id = 's' + (++ANI.seq); for (const l of c.layers) l.id = 'l' + (++ANI.seq); ANI.scenes.splice(ANI.si + 1, 0, c); ANI.cp_ = null; aniGo(ANI.si + 1); aniDirty(); };
+$('#ani-play').onclick = () => aniPlay(); $('#ani-one').onclick = () => { ANI.one = !ANI.one; $('#ani-one').classList.toggle('on', ANI.one); };
+$('#ani-shape').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.s === ANI.shape) return; aniPush(); const [W, H] = aniWH(); ANI.shape = b.dataset.s; const [w, h] = aniWH(); for (const s of ANI.scenes) for (const l of s.layers) for (const q of [l, ...l.keys]) { q.x *= w / W; q.y *= h / H; } aniUI(); aniDirty(); };
+$('#ani-songadd').onclick = () => $('#ani-songfile').click(); $('#ani-songfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) aniSongFile(f); }; $('#ani-songbs').onclick = async () => { if (!S.song) return; await fetch('/api/tl/adopt_song/' + S.song.id, { method: 'POST' }); aniSetSong(S.song.id, S.song.name.replace(/\.[^.]+$/, ''), S.song.url); };
+$('#ani-bpm').onchange = e => { aniPush(); ANI.bpm = clamp(+e.target.value || 120, 30, 300); aniUI(); aniDirty(); }; $('#ani-first').oninput = e => { aniPushSoft(); ANI.first = +e.target.value; $('#ani-first-v').textContent = ANI.first; aniSeek(ANI.t); aniDirty(); };
+$('#ani-fps').onclick = e => { const b = e.target.closest('button'); if (b) { ANI.fps = +b.dataset.v; aniUI(); aniDirty(); } };
+/* ---------- sprites: one sheet cut into frames, the frames grouped into actions (idle, run, jump), and the action changes along the scene.
+   A sprite is a picture layer with l.spr = { acts: [{ n, f: [frame numbers], by: 'beat' | 'fps', v, once }], cues: [{ b, a, f }] }: from beat b on it does action a, f = facing the other way */
+const aniCue = (l, b) => { const C = l.spr.cues; let c = C[0]; for (const q of C) if (q.b <= b + 1e-6) c = q; return c || { b: 0, a: 0 }; };
+function aniSprFrame(l, gb, lb, wob) {
+  const S_ = l.spr, c = aniCue(l, lb), A = S_.acts[c.a] || S_.acts[0]; if (!A || !A.f.length) return l.imgs[0]; const s0 = gb - lb, b0 = c === S_.cues[0] ? Math.min(c.b, l.on) : c.b, n = A.f.length;
+  let k = A.by === 'fps' ? (aniB2T(gb + wob) - aniB2T(s0 + b0)) * A.v : A.once ? (lb + wob - b0) / A.v * n : (gb + wob) / A.v * n; k = Math.floor(k + 1e-4); k = A.once ? Math.max(0, Math.min(n - 1, k)) : ((k % n) + n) % n; return l.imgs[A.f[k]] || l.imgs[0];
+}
+const sprList = f => { const o = []; for (let i = 0; i < f.length;) { let j = i; const d = f[i + 1] - f[i]; if (Math.abs(d) === 1) while (j + 1 < f.length && f[j + 1] - f[j] === d) j++; o.push(j - i > 1 ? `${f[i] + 1}-${f[j] + 1}` : f.slice(i, j + 1).map(x => x + 1).join(', ')); i = j + 1; } return o.join(', '); };
+const sprParse = (t, n) => { const o = []; for (const p of String(t).split(/[,;\s]+/)) { const m = p.match(/^(\d+)(?:-(\d+))?$/); if (!m) continue; const a = +m[1], b = m[2] ? +m[2] : a, d = b < a ? -1 : 1; for (let i = a; d > 0 ? i <= b : i >= b; i += d) if (i >= 1 && i <= n && o.length < 400) o.push(i - 1); } return o; };
+const SPR = { on: false }, SPR_C = ['#6ef0d0', '#ffc46b', '#a78bfa', '#ff7d9c', '#6bb8ff', '#b7e36a', '#ff9d5c', '#e58cff'], SPR_N = ['Idle', 'Run', 'Jump', 'Hit'];
+function sprMask() {                    // what is a drawing and what is the colour behind it
+  const c = SPR.src, W = c.width, H = c.height, x = c.getContext('2d', { willReadFrequently: true }), im = x.getImageData(0, 0, W, H), d = im.data, n = W * H; let clear = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 40) clear++;
+  if (SPR.key == null) { SPR.key = false; if (clear < n * 0.04) { const m = new Map(), add = i => { const k = d[i * 4] << 16 | d[i * 4 + 1] << 8 | d[i * 4 + 2]; m.set(k, (m.get(k) || 0) + 1); }; for (let i = 0; i < W; i++) { add(i); add(n - 1 - i); } for (let i = 0; i < H; i++) { add(i * W); add(i * W + W - 1); } const [k] = [...m].sort((a, b) => b[1] - a[1])[0]; SPR.key = [k >> 16, k >> 8 & 255, k & 255]; } }
+  const M = new Uint8Array(n), k = SPR.key; for (let i = 0; i < n; i++) { const j = i * 4; M[i] = d[j + 3] > 40 && !(k && Math.abs(d[j] - k[0]) + Math.abs(d[j + 1] - k[1]) + Math.abs(d[j + 2] - k[2]) < 40) ? 1 : 0; }
+  if (k) { for (let i = 0; i < n; i++) if (!M[i]) d[i * 4 + 3] = 0; SPR.cut = imCanvas(W, H); SPR.cut.getContext('2d').putImageData(im, 0, 0); } else SPR.cut = c; SPR.M = M;
+}
+function sprFind(gap) {                 // every drawing by itself: pixels that touch, or nearly touch, belong together
+  const { M } = SPR, W = SPR.src.width, H = SPR.src.height, g = gap, D = M.slice();
+  if (g > 0) { for (let y = 0; y < H; y++) { let l = -1e9; for (let x = 0; x < W; x++) { const i = y * W + x; if (M[i]) { if (x - l <= g + 1) for (let q = Math.max(l + 1, 0); q < x; q++) D[y * W + q] = 1; l = x; } } } for (let x = 0; x < W; x++) { let l = -1e9; for (let y = 0; y < H; y++) if (M[y * W + x]) { if (y - l <= g + 1) for (let q = Math.max(l + 1, 0); q < y; q++) D[q * W + x] = 1; l = y; } } }
+  const seen = new Uint8Array(W * H), st = new Int32Array(W * H); let B = [];
+  for (let i = 0; i < W * H; i++) { if (!D[i] || seen[i]) continue; let n = 0, a = W, b = H, c = 0, d = 0, m = 0; st[n++] = i; seen[i] = 1; while (n) { const p = st[--n], x = p % W, y = (p - x) / W; if (M[p]) m++; if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d) d = y; for (let yy = Math.max(0, y - 1); yy <= Math.min(H - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) { const q = yy * W + xx; if (D[q] && !seen[q]) { seen[q] = 1; st[n++] = q; } } } B.push({ x: a, y: b, w: c - a + 1, h: d - b + 1, m }); if (B.length > 3000) break; }
+  let go = true, tries = 0; while (go && tries++ < 40) { go = false; for (let i = 0; i < B.length && !go; i++) for (let j = i + 1; j < B.length; j++) { const p = B[i], q = B[j]; if (p.x <= q.x + q.w + g && q.x <= p.x + p.w + g && p.y <= q.y + q.h + g && q.y <= p.y + p.h + g) { const x = Math.min(p.x, q.x), y = Math.min(p.y, q.y); B[i] = { x, y, w: Math.max(p.x + p.w, q.x + q.w) - x, h: Math.max(p.y + p.h, q.y + q.h) - y, m: p.m + q.m }; B.splice(j, 1); go = true; tries = 0; break; } } }
+  const hs = B.map(b => b.h).sort((a, b) => a - b), mh = hs[Math.floor(hs.length * 0.6)] || 1; B = B.filter(b => b.m > 6 && b.h > mh * 0.16); const R = [];      // rows: what stands at the same height
+  for (const b of B.sort((p, q) => p.y + p.h - q.y - q.h)) { const r = R.find(r => { const o = Math.min(r.b, b.y + b.h) - Math.max(r.a, b.y); return o > Math.min(b.h, r.b - r.a) * 0.5; }); if (r) { r.L.push(b); r.a = Math.min(r.a, b.y); r.b = Math.max(r.b, b.y + b.h); } else R.push({ a: b.y, b: b.y + b.h, L: [b] }); }
+  R.sort((p, q) => p.a - q.a); const o = []; R.forEach((r, i) => r.L.sort((p, q) => p.x - q.x).forEach(b => o.push({ ...b, r: i }))); return o;
+}
+function sprGridGuess() {               // most sheets are even: the most cells whose lines cut through nothing
+  const { M } = SPR, W = SPR.src.width, H = SPR.src.height, colE = new Uint8Array(W + 1), rowE = new Uint8Array(H + 1); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (M[y * W + x]) { colE[x] = 1; rowE[y] = 1; }
+  const hit = (E, n, i) => { const a = Math.round(i * n); return E[a] && E[a - 1]; }, own = SPR.auto || []; let best = null;
+  for (let r = 1; r <= 24; r++) { if (H % r || H / r < 8) continue; let ok = true; for (let i = 1; i < r && ok; i++) if (hit(rowE, H / r, i)) ok = false; if (!ok) continue;
+    for (let c = 1; c <= 40; c++) { if (W % c || W / c < 8) continue; const w = W / c, h = H / r; if (w / h > 3.2 || h / w > 3.2) continue; let bad = 0; for (let i = 1; i < c && !bad; i++) { const x = i * w; for (let y = 0; y < H; y++) if (M[y * W + x] && M[y * W + x - 1]) { bad = 1; break; } } if (bad) continue;
+      const cells = sprGrid(c, r), full = cells.length, big = own.filter(b => b.w > w * 1.02 || b.h > h * 1.02).length; if (big || full < 2) continue; const miss = Math.abs(full - own.length), sc = -miss * 3 - (c * r - full) - Math.abs(Math.log(w / h)) * 1.5; if (!best || sc > best.sc) best = { c, r, sc, full, miss }; } }
+  return best && best.full >= (best.c * best.r) * 0.5 && best.miss <= Math.max(1, own.length * 0.45) ? best : null;
+}
+function sprGrid(c, r) { const { M } = SPR, W = SPR.src.width, H = SPR.src.height, w = W / c, h = H / r, o = []; for (let j = 0; j < r; j++) for (let i = 0; i < c; i++) { const x = Math.round(i * w), y = Math.round(j * h), x1 = Math.round((i + 1) * w), y1 = Math.round((j + 1) * h); let n = 0; for (let yy = y; yy < y1 && n < 7; yy++) for (let xx = x; xx < x1; xx++) if (M[yy * W + xx]) n++; if (n >= 7) o.push({ x, y, w: x1 - x, h: y1 - y, r: j }); } return o; }
+function sprCut(keep) {
+  SPR.F = SPR.files ? SPR.files : SPR.mode === 'grid' ? sprGrid(SPR.c, SPR.r) : sprFind(SPR.gap); if (keep && SPR.acts.every(a => a.f.every(i => i < SPR.F.length))) return sprUI();
+  const rows = [...new Set(SPR.F.map(b => b.r))]; SPR.acts = rows.slice(0, 24).map((r, i) => ({ n: T(SPR_N[i] || 'Action') + (SPR_N[i] ? '' : ' ' + (i + 1)), f: SPR.F.map((b, j) => b.r === r ? j : -1).filter(j => j >= 0), by: 'fps', v: 10, once: false })); if (!SPR.acts.length) SPR.acts = [{ n: T('Idle'), f: [], by: 'fps', v: 10, once: false }]; SPR.a = 0; SPR.t0 = performance.now(); sprUI();
+}
+function sprFrames() {                  // the frames as pictures of one size, so the feet stay where they are
+  const F = SPR.F, src = SPR.cut, W = SPR.src.width, free = !SPR.files && SPR.mode !== 'grid'; if (!F.length) return []; let out;
+  if (free) { const w = Math.max(...F.map(b => b.w)) + 2, h = Math.max(...F.map(b => b.h)) + 1; out = F.map(b => { const c = imCanvas(w, h), foot = sprFoot(b); c.getContext('2d').drawImage(src, b.x, b.y, b.w, b.h, Math.round(Math.max(0, Math.min(w - b.w, w / 2 - foot))), h - b.h, b.w, b.h); return c; }); }
+  else { const w = Math.max(...F.map(b => b.w)), h = Math.max(...F.map(b => b.h)); out = F.map(b => { const c = imCanvas(w, h); c.getContext('2d').drawImage(b.cv || src, b.x, b.y, b.w, b.h, b.cv ? Math.round((w - b.w) / 2) : 0, h - b.h, b.w, b.h); return c; });
+    let y0 = h, y1 = 0, x0 = w, x1 = 0; for (const c of out) { const d = c.getContext('2d').getImageData(0, 0, w, h).data; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { if (y < y0) y0 = y; if (y > y1) y1 = y; if (x < x0) x0 = x; if (x > x1) x1 = x; } }
+    if (y1 >= y0) { const nw = x1 - x0 + 1, nh = y1 - y0 + 1; out = out.map(c => { const o = imCanvas(nw, nh); o.getContext('2d').drawImage(c, -x0, -y0); return o; }); } }
+  return out;
+}
+function sprFoot(b) { const { M } = SPR, W = SPR.src.width; let s = 0, n = 0; for (let y = b.y; y < b.y + b.h * 0.55; y++) for (let x = b.x; x < b.x + b.w; x++) if (M[Math.floor(y) * W + x]) { s += x - b.x; n++; } return n ? s / n + 0.5 : b.w / 2; }      // the middle of the upper body: legs and swords swing, that does not
+async function aniSprOpen(files) {
+  files = [...files].filter(f => /^image\//.test(f.type)); if (!files.length) return toast('Animation takes pictures: PNG, JPG, WebP or GIF.', 'bad'); const bm = async f => { const b = await createImageBitmap(f), c = imCanvas(b.width, b.height); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0); return c; };
+  try { let L = null; Object.assign(SPR, { name: files[0].name.replace(/\.[^.]+$/, '').slice(0, 40), files: null, key: null, mode: 'auto', gap: 2, c: 1, r: 1, fps: 10 });
+    if (files.length > 1) { L = []; for (const f of files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 400)) L.push(await bm(f)); } else if (files[0].type === 'image/gif') L = await sprGif(files[0]);
+    if (L && L.length > 1) { const cw = Math.max(...L.map(c => c.width)), ch = Math.max(...L.map(c => c.height)), n = Math.ceil(Math.sqrt(L.length * ch / cw * 1.6)) || 1, cs = Math.max(1, Math.min(L.length, n)); SPR.src = imCanvas(cw * cs, ch * Math.ceil(L.length / cs)); const x = SPR.src.getContext('2d', { willReadFrequently: true }); SPR.files = L.map((c, i) => { const X = (i % cs) * cw, Y = Math.floor(i / cs) * ch; x.drawImage(c, X, Y); return { x: X, y: Y, w: cw, h: ch, r: 0 }; }); }
+    else SPR.src = L ? L[0] : await bm(files[0]);
+    if (SPR.src.width * SPR.src.height > 36e6) throw new Error('big'); sprMask(); if (!SPR.files) { SPR.auto = sprFind(2); const g = sprGridGuess(); if (g) Object.assign(SPR, { mode: 'grid', c: g.c, r: g.r }); else { let best = 2; for (const q of [2, 4, 7]) { const n = sprFind(q); const hs = n.map(b => b.h).sort((a, b) => a - b), med = hs[hs.length >> 1] || 1; if (n.length && n.filter(b => b.h < med * 0.45).length <= n.length * 0.12) { best = q; break; } } SPR.gap = best; } }
+    sprCut(); if (SPR.files && SPR.fps) SPR.acts[0].v = SPR.fps; $('#sprm').classList.remove('hidden'); SPR.on = true; SPR.t0 = performance.now(); sprUI(); requestAnimationFrame(sprLoop);
+  } catch (e) { toast('That picture could not be read.', 'bad'); }
+}
+async function sprGif(f) { if (typeof ImageDecoder === 'undefined') return null; try { const d = new ImageDecoder({ data: await f.arrayBuffer(), type: 'image/gif' }); await d.tracks.ready; await d.completed; const n = Math.min(400, d.tracks.selectedTrack.frameCount), L = []; let t = 0; for (let i = 0; i < n; i++) { const { image } = await d.decode({ frameIndex: i }); const c = imCanvas(image.displayWidth, image.displayHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0); t += image.duration || 1e5; image.close(); L.push(c); } SPR.fps = Math.max(1, Math.min(30, Math.round(n / (t / 1e6)))); d.close(); return L; } catch (e) { return null; } }
+function sprUI() {
+  const A = SPR.acts, a = A[SPR.a]; $('#sprm-how').hidden = !!SPR.files; $('#sprm-mode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === SPR.mode)); $('#sprm-g').hidden = SPR.mode !== 'grid'; $('#sprm-a').hidden = SPR.mode === 'grid'; $('#sprm-c').value = SPR.c; $('#sprm-r').value = SPR.r; $('#sprm-gap').value = SPR.gap; $('#sprm-gapv').textContent = SPR.gap;
+  $('#sprm-n').textContent = SPR.F.length; $('#sprm-key').classList.toggle('on', !!SPR.pick); $('#sprm-keyc').style.background = SPR.key ? `rgb(${SPR.key})` : 'none'; $('#sprm-add').disabled = !A.some(q => q.f.length);
+  $('#sprm-acts').innerHTML = A.map((q, i) => `<div class="sprm-act${i === SPR.a ? ' on' : ''}" data-i="${i}" style="--c:${SPR_C[i % 8]}"><canvas width="84" height="84"></canvas><div><input type="text" class="pup-txt" data-q="n" value="${esc(q.n)}" aria-label="Name" maxlength="30" data-noi18n><input type="text" class="pup-txt" data-q="f" value="${sprList(q.f)}" aria-label="Frames" title="Which frames, in order: 1-6, or 1, 2, 5" data-noi18n></div>${A.length > 1 ? `<button class="al-b" data-x="${i}" title="Remove this action">${aniIc('<path d="M6 6l12 12M18 6L6 18"/>')}</button>` : ''}</div>`).join('');
+  SPR.pics = null; sprSheet();
+}
+function sprSheet() {
+  const c = $('#sprm-cv'), s = SPR.cut, F = SPR.F, m = 14; let a = 0, b = 0, z = s.width, w = s.height; if (F.length && !SPR.pick) { a = Math.max(0, Math.min(...F.map(q => q.x)) - 6); b = Math.max(0, Math.min(...F.map(q => q.y)) - m); z = Math.min(s.width, Math.max(...F.map(q => q.x + q.w)) + 6); w = Math.min(s.height, Math.max(...F.map(q => q.y + q.h)) + 6); }
+  const vw = z - a, vh = w - b, k = Math.max(1, Math.min(6, Math.floor(1700 / vw * 2) / 2)); SPR.view = [a, b, vw, vh]; c.width = Math.round(vw * k); c.height = Math.round(vh * k); const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.setTransform(k, 0, 0, k, -a * k, -b * k); x.drawImage(SPR.pick ? SPR.src : s, 0, 0); x.setTransform(1, 0, 0, 1, 0, 0); const r = c.getBoundingClientRect(), u = r.width ? c.width / r.width : 1;
+  F.forEach((q, i) => { const n = SPR.acts.findIndex(t => t.f.includes(i)), on = SPR.acts[SPR.a].f.includes(i), X = (q.x - a) * k, Y = (q.y - b) * k; x.strokeStyle = x.fillStyle = on ? SPR_C[SPR.a % 8] : n >= 0 ? SPR_C[n % 8] : '#ffffff'; x.globalAlpha = on ? 0.14 : 0; x.fillRect(X, Y, q.w * k, q.h * k); x.globalAlpha = on ? 1 : 0.4; x.lineWidth = (on ? 2 : 1) * u; x.strokeRect(X + 0.5, Y + 0.5, q.w * k - 1, q.h * k - 1);
+    const t = String(i + 1), H = 13 * u; x.font = `700 ${10 * u}px sans-serif`; const tw = x.measureText(t).width + 6 * u, ty = Y >= H ? Y - H : Y; x.globalAlpha = on ? 1 : 0.55; x.fillRect(X, ty, tw, H); x.globalAlpha = 1; x.fillStyle = '#10121a'; x.fillText(t, X + 3 * u, ty + 10 * u); });
+}
+function sprLoop(now) {
+  if (!SPR.on || $('#sprm').classList.contains('hidden')) return; requestAnimationFrame(sprLoop); if (!SPR.pics) SPR.pics = sprFrames(); const P = SPR.pics; if (!P.length) return; const w = P[0].width, h = P[0].height;
+  document.querySelectorAll('#sprm-acts .sprm-act').forEach((el, i) => { const a = SPR.acts[i]; if (!a) return; const c = el.querySelector('canvas'), x = c.getContext('2d'), k = Math.min(80 / w, 80 / h); x.clearRect(0, 0, 84, 84); if (!a.f.length) return; x.imageSmoothingEnabled = k < 1; const f = P[a.f[Math.floor((now - SPR.t0) / 1000 * (a.by === 'fps' ? a.v : 8)) % a.f.length]]; if (f) x.drawImage(f, (84 - w * k) / 2, 82 - h * k, w * k, h * k); });
+}
+const sprClose = () => { $('#sprm').classList.add('hidden'); SPR.on = false; SPR.pick = false; };
+$('#ani-addspr').onclick = () => $('#ani-sprfile').click(); $('#ani-sprfile').onchange = e => { const F = [...e.target.files]; e.target.value = ''; if (F.length) aniSprOpen(F); };
+$('#sprm-close').onclick = sprClose; $('#sprm').addEventListener('pointerdown', e => { if (e.target.id === 'sprm') sprClose(); }); addEventListener('keydown', e => { if (SPR.on && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); sprClose(); } }, true);
+$('#sprm-mode').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === SPR.mode) return; SPR.mode = b.dataset.v; if (SPR.mode === 'grid' && SPR.c * SPR.r < 2) { const m = SPR.F.length ? Math.max(...SPR.F.map(q => q.w)) : 32, h = SPR.F.length ? Math.max(...SPR.F.map(q => q.h)) : 32; SPR.c = Math.max(1, Math.min(60, Math.floor(SPR.src.width / m))); SPR.r = Math.max(1, Math.min(60, Math.floor(SPR.src.height / h))); } sprCut(); };
+for (const k of ['c', 'r']) $('#sprm-' + k).onchange = e => { SPR[k] = clamp(Math.round(+e.target.value) || 1, 1, 100); sprCut(); }; $('#sprm-gap').oninput = e => { SPR.gap = +e.target.value; $('#sprm-gapv').textContent = SPR.gap; }; $('#sprm-gap').onchange = () => sprCut();
+$('#sprm-key').onclick = () => { SPR.pick = !SPR.pick; sprUI(); };
+$('#sprm-addact').onclick = () => { const used = new Set(SPR.acts.flatMap(a => a.f)), n = SPR.acts.length; SPR.acts.push({ n: T(SPR_N[n] || 'Action') + (SPR_N[n] ? '' : ' ' + (n + 1)), f: [], by: 'fps', v: 10, once: false }); SPR.a = n; sprUI(); $('#sprm-acts').scrollTop = 1e6; };
+$('#sprm-acts').addEventListener('click', e => { const x = e.target.closest('[data-x]'), r = e.target.closest('.sprm-act'); if (x) { SPR.acts.splice(+x.dataset.x, 1); SPR.a = Math.min(SPR.a, SPR.acts.length - 1); sprUI(); } else if (r && +r.dataset.i !== SPR.a) { SPR.a = +r.dataset.i; document.querySelectorAll('#sprm-acts .sprm-act').forEach((q, i) => q.classList.toggle('on', i === SPR.a)); sprSheet(); } });
+$('#sprm-acts').addEventListener('change', e => { const q = e.target.dataset.q, r = e.target.closest('.sprm-act'); if (!q) return; const a = SPR.acts[+r.dataset.i]; if (q === 'n') a.n = e.target.value.trim() || a.n; else { a.f = sprParse(e.target.value, SPR.F.length); e.target.value = sprList(a.f); sprSheet(); } });
+{ const c = $('#sprm-cv'); let d = null; const at = e => { const r = c.getBoundingClientRect(); const v = SPR.view; return [v[0] + (e.clientX - r.left) / r.width * v[2], v[1] + (e.clientY - r.top) / r.height * v[3]]; };
+  const over = e => { const [x, y] = at(e), i = SPR.F.findIndex(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h); if (i < 0 || d.seen.has(i)) return; d.seen.add(i); const a = SPR.acts[SPR.a]; if (d.on == null) d.on = !a.f.includes(i); if (d.on) { if (!a.f.includes(i)) a.f.push(i); } else a.f = a.f.filter(q => q !== i); sprSheet(); const q = document.querySelectorAll('#sprm-acts [data-q=f]')[SPR.a]; if (q) q.value = sprList(a.f); $('#sprm-add').disabled = !SPR.acts.some(z => z.f.length); };
+  c.addEventListener('pointerdown', e => { if (SPR.pick) { const [x, y] = at(e), p = SPR.src.getContext('2d').getImageData(clamp(Math.floor(x), 0, SPR.src.width - 1), clamp(Math.floor(y), 0, SPR.src.height - 1), 1, 1).data; SPR.pick = false; SPR.key = p[3] > 40 ? [p[0], p[1], p[2]] : false; sprMask(); sprCut(); return; } d = { seen: new Set(), on: null }; c.setPointerCapture(e.pointerId); over(e); }); c.addEventListener('pointermove', e => { if (d) over(e); }); for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => { d = null; }); }
+$('#sprm-add').onclick = () => {
+  const P = sprFrames(), acts = SPR.acts.filter(a => a.f.length), used = [...new Set(acts.flatMap(a => a.f))].sort((a, b) => a - b); if (!acts.length) return; const map = new Map(used.map((f, i) => [f, i])), ids = used.map(f => aniAddImg(P[f])), c = ANI.img[ids[0]], [, H] = aniWH();
+  let s = aniFit(c.width, c.height, 0.45); if (c.height < 240) s = Math.max(1, Math.round(s)); aniPut(aniNewLayer('img', { imgs: ids, name: SPR.name, s, y: Math.round(H * 0.86), px: c.height < 240, spr: { acts: acts.map(a => ({ ...a, f: a.f.map(f => map.get(f)) })), cues: [{ b: 0, a: 0 }] } })); sprClose();
+};
+/* the panel of a sprite */
+const aniLb = () => Math.max(0, ANI.t - aniStart(ANI.si));
+function aniSprPanel(l) {
+  const S_ = l.spr, lb = aniLb(), c = aniCue(l, lb), ci = S_.cues.indexOf(c), A = S_.acts[c.a] || S_.acts[0], ai = S_.acts.indexOf(A), here = Math.abs(c.b - Math.round(lb * 4) / 4) < 0.13;
+  return `<div class="lbl">Actions</div><div class="sub">Go to a beat and click what it should do from there.</div><div class="ani-acts">${S_.acts.map((a, i) => `<button class="btn sm${i === ai ? ' on' : ''}" data-act="${i}" style="--c:${SPR_C[i % 8]}" data-noi18n><i></i>${esc(a.n)}</button>`).join('')}<button class="btn sm" data-a="actadd" title="A new action">&#65291;</button></div><div class="row wrap"><button class="btn sm${c.f ? ' on' : ''}" data-a="cueflip" title="From this beat on it faces the other way">Turn around here</button>${ci > 0 && here ? '<button class="btn sm" data-a="cuedel" title="It goes on with what it did before">Remove this change</button>' : ''}</div>
+  <div class="ani-mv"><input type="text" class="pup-txt" data-f="spr.acts.${ai}.n" value="${esc(A.n)}" aria-label="Name" maxlength="30" data-noi18n><div class="srow"><span class="sl">Frames</span><input type="text" class="pup-txt" data-frames="${ai}" value="${sprList(A.f)}" title="Which frames, in order: 1-6, or 1, 2, 5" data-noi18n></div><div class="ani-swaps ani-frs">${l.imgs.map((i, j) => `<span class="${A.f.includes(j) ? 'on' : ''}" data-fr="${j}" title="Click to put it in or take it out"><img src="${ANI.thumbs[i]}" alt=""><b>${j + 1}</b></span>`).join('')}</div>
+  ${aniSeg(`spr.acts.${ai}.by`, A.by, { fps: 'Frames a second', beat: 'To the beat' })}${A.by === 'fps' ? aniRow('Speed', `spr.acts.${ai}.v`, A.v, 1, 30, 1) : aniSeg(`spr.acts.${ai}.v`, A.v, [[0.5, 'Half a beat'], [1, '1 beat'], [2, '2 beats'], [4, 'One bar']], 'ani-round')}<label class="ani-chk" title="A jump or a hit: it plays through and stays on the last frame"><input type="checkbox" data-f="spr.acts.${ai}.once"${A.once ? ' checked' : ''}> Plays once, then holds</label>${S_.acts.length > 1 ? '<button class="btn sm" data-a="actdel">Remove this action</button>' : ''}</div>`;
+}
+function aniCueSet(l, fn) { const b = clamp(Math.round(aniLb() * 4) / 4, 0, aniScene().len), C = l.spr.cues; let c = C.find(q => Math.abs(q.b - b) < 0.13); aniPush(); if (!c) { const p = aniCue(l, b); c = { b, a: p.a, f: p.f }; C.push(c); C.sort((p, q) => p.b - q.b); } fn(c); const i = C.indexOf(c); if (i > 0 && C[i - 1].a === c.a && !C[i - 1].f === !c.f) C.splice(i, 1); aniUI(); aniDirty(); }
+$('#ani-layer').addEventListener('click', e => {
+  const l = aniLayer(); if (!l || !l.spr) return; const b = e.target.closest('button'), fr = e.target.closest('[data-fr]'), S_ = l.spr;
+  if (fr) { aniPlay(false); const j = +fr.dataset.fr, a = S_.acts[aniCue(l, aniLb()).a]; aniPush(); if (a.f.includes(j)) { if (new Set(a.f).size > 1) a.f = a.f.filter(q => q !== j); } else a.f.push(j); aniUI(); aniDirty(); return; } if (!b) return;
+  if (b.dataset.act) { aniPlay(false); const i = +b.dataset.act; aniCueSet(l, c => { c.a = i; }); }
+  const a = b.dataset.a; if (a === 'cueflip') { aniPlay(false); aniCueSet(l, c => { c.f = !c.f; }); } else if (a === 'cuedel') { const i = S_.cues.indexOf(aniCue(l, aniLb())); if (i > 0) { aniPush(); S_.cues.splice(i, 1); aniUI(); aniDirty(); } }
+  else if (a === 'actadd') { aniPlay(false); const n = S_.acts.length, q = aniCue(l, aniLb()); S_.acts.length < 40 && aniCueSet(l, c => { S_.acts.push({ n: T('Action') + ' ' + (n + 1), f: S_.acts[q.a].f.slice(0, 1), by: 'fps', v: 10, once: false }); c.a = n; }); }
+  else if (a === 'actdel') { aniPlay(false); const i = aniCue(l, aniLb()).a; aniPush(); S_.acts.splice(i, 1); for (const c of S_.cues) c.a = c.a === i ? 0 : c.a > i ? c.a - 1 : c.a; S_.cues = S_.cues.filter((c, j, C) => !j || C[j - 1].a !== c.a || !C[j - 1].f !== !c.f); aniUI(); aniDirty(); }
+});
+$('#ani-layer').addEventListener('change', e => { const i = e.target.dataset.frames, l = aniLayer(); if (i == null || !l || !l.spr) return; const f = sprParse(e.target.value, l.imgs.length); if (f.length) { aniPush(); l.spr.acts[+i].f = f; aniDirty(); } aniUI(); });
+const aniCueHtml = (q, n) => !q.spr ? '' : q.spr.cues.map((c, i) => { const a = q.spr.acts[c.a] || q.spr.acts[0], z = i + 1 < q.spr.cues.length ? q.spr.cues[i + 1].b : q.off || n, b = Math.max(q.on, c.b); return z <= b ? '' : `<div class="al-cue${i ? ' mv' : ''}" data-c="${i}" style="left:${b / n * 100}%;width:${(z - b) / n * 100}%;--c:${SPR_C[c.a % 8]}" title="${i ? 'What it does from here. Drag to change when' : ''}" data-noi18n>${c.f ? '&#8630; ' : ''}${esc(a.n)}</div>`; }).join('');
+/* the mouse on the stage */
+const aniPt = e => { const r = aniCv.getBoundingClientRect(), [W, H] = aniWH(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+const aniLoc = (l, p) => { const b = aniBox(l), dx = p.x - b.x, dy = p.y - b.y, c = Math.cos(-b.r), s = Math.sin(-b.r); return { x: dx * c - dy * s, y: dx * s + dy * c, b }; };
+function aniHitTest(p) { const L = aniScene().layers, lb = ANI.t - aniStart(ANI.si); for (let i = L.length - 1; i >= 0; i--) { const l = L[i]; if (l.hide || l.lock || l.back || lb < l.on || (l.off && lb >= l.off) || ['rays', 'confetti', 'fireflies', 'roadahead', 'ground', 'road', 'hill', 'dots'].includes(l.p)) continue; const q = aniLoc(l, p); if (Math.abs(q.x) <= q.b.w / 2 && q.y <= 0 && q.y >= -q.b.h) { if (l.kind === 'img') { const c = ANI.img[l.spr ? aniSprFrame(l, ANI.t, lb, 0) : l.imgs[0]], u = Math.floor(((l.spr && aniCue(l, lb).f ? -1 : 1) * q.x / q.b.w + 0.5) * c.width), v = Math.floor((q.y / q.b.h + 1) * c.height); try { if (c.getContext('2d').getImageData(u, v, 1, 1).data[3] < 20) continue; } catch (e) {} } return l; } if (l.rep.k === 'row' && q.y <= 0 && q.y >= -q.b.h) return l; } return null; }
+aniCv.addEventListener('pointerdown', e => { if (!aniScene()) return; if (ANI.playing) aniPlay(false); const p = aniPt(e); let l = aniLayer(), mode = 'move'; if (l && l.lock) l = null; if (l) { const q = aniLoc(l, p), r = 26 * aniWH()[0] / 1100; if ([[-1, -1], [1, -1], [1, 0], [-1, 0]].some(([a, c]) => Math.hypot(q.x - a * q.b.w / 2, q.y - c * q.b.h) < r)) mode = 'size'; else l = null; } if (!l) l = aniHitTest(p) || (aniLayer() && !aniLayer().lock && (() => { const q = aniLoc(aniLayer(), p); return Math.abs(q.x) <= q.b.w / 2 && q.y <= 0 && q.y >= -q.b.h ? aniLayer() : null; })()); if ((l && l.id) !== ANI.sel) { ANI.sel = l ? l.id : null; aniUI(); } if (!l) return; aniCv.setPointerCapture(e.pointerId); const b = aniBox(l); ANI.drag = { l, mode, p, z: b.z, d0: Math.hypot(p.x - b.x, p.y - b.y), k: null }; });
+aniCv.addEventListener('pointermove', e => { const d = ANI.drag; if (!d) return; const p = aniPt(e); if (!d.k) { if (Math.hypot(p.x - d.p.x, p.y - d.p.y) < 4) return; aniPush(); d.k = aniKeyFor(d.l); d.o = { x: d.k.x, y: d.k.y, s: d.k.s }; } if (d.mode === 'size') { const b = aniBox(d.l); d.k.s = clamp(d.o.s * Math.hypot(p.x - b.x, p.y - b.y) / Math.max(5, d.d0), 0.03, d.l.px ? 40 : 8); } else { d.k.x = d.o.x + (p.x - d.p.x) / d.z; d.k.y = d.o.y + (p.y - d.p.y) / d.z; if (e.shiftKey) { if (Math.abs(p.x - d.p.x) > Math.abs(p.y - d.p.y)) d.k.y = d.o.y; else d.k.x = d.o.x; } } });
+for (const n of ['pointerup', 'pointercancel']) aniCv.addEventListener(n, () => { if (ANI.drag && ANI.drag.k) { aniPanel(aniLayer()); aniDirty(); } ANI.drag = null; });
+aniCv.addEventListener('wheel', e => { const l = aniLayer(); if (!l || ANI.playing) return; e.preventDefault(); if (l.lock) return; aniPushSoft(); const k = aniKeyFor(l), d = (e.deltaY || e.deltaX) > 0 ? -1 : 1; if (e.shiftKey) k.rot = ((k.rot + d * 3 + 540) % 360) - 180; else k.s = clamp(k.s * (1 + d * 0.05), 0.03, l.px ? 40 : 8); aniPanel(l); aniDirty(); }, { passive: false });
+$('#aniapp').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+$('#aniapp').addEventListener('drop', e => { const F = [...e.dataTransfer.files]; if (!F.length) return; e.preventDefault(); e.stopPropagation(); const s = F.find(f => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|flac|ogg|aac)$/i.test(f.name)); if (s) aniSongFile(s); const P = F.filter(f => f !== s); if (P.length) aniAddFiles(P); });
+document.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('ani') || isTyping(e.target) || ANI.busy) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
+  if (c && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey) ? aniRedo() : aniUndo(); return; } if (c && k === 'd') { e.preventDefault(); aniCopy(); return; } if (c || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); aniPlay(); return; } const l = aniLayer();
+  if (l && (k === 'delete' || k === 'backspace')) { e.preventDefault(); aniDel(); } else if (k === 'escape') { ANI.sel = null; aniUI(); }
+  else if (l && (k === 'pageup' || k === 'pagedown')) { e.preventDefault(); aniOrder(l, aniScene().layers.indexOf(l) + (k === 'pageup' ? 1 : -1)); }
+  else if (l && k.startsWith('arrow')) { e.preventDefault(); if (aniLocked(l)) return; aniPushSoft(); const q = aniKeyFor(l), d = e.shiftKey ? 20 : 2; q.x += k === 'arrowleft' ? -d : k === 'arrowright' ? d : 0; q.y += k === 'arrowup' ? -d : k === 'arrowdown' ? d : 0; aniDirty(); }
+  else if (!l && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); aniGo(ANI.si + (k === 'arrowright' ? 1 : -1)); }
+});
+
+/* ---------- out: every picture of the film, then its song */
+async function aniBake(to) {
+  if (ANI.busy) { ANI.stop = true; return; } if (!ANI.scenes.some(s => s.layers.length)) { toast('There is nothing to save yet. Add something to the scene first.', 'bad'); return; }
+  if (PUP.cutUsed) { memRelease({ models: true }); PUP.cutUsed = false; } aniPlay(false); ANI.busy = true; ANI.stop = false; ANI.sel = null; aniUI(); const B = { file: '#ani-save', tl: '#ani-totl', bs: '#ani-tobs' }, all = Object.values(B).map(s => $(s)), old = $(B[to]).innerHTML; all.forEach(b => b.disabled = b !== $(B[to])); $(B[to]).textContent = T('Stop');
+  try {
+    const [W, H] = aniWH(), t0 = aniB2T(0), dur = aniB2T(aniTotal()) - t0, N = Math.max(2, Math.round(dur * ANI.fps)), cv = imCanvas(W, H), x = cv.getContext('2d'), sends = new Set(); let bad = null; await fontsReady().catch(() => {});
+    const { id } = await (await fetch('/api/bake/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: N, alpha: false, fps: ANI.fps }) })).json(), t1 = performance.now();
+    for (let i = 0; i < N; i++) {
+      if (ANI.stop) { fetch(`/api/bake/${id}/drop`, { method: 'POST' }).catch(() => {}); throw new Error('stop'); } if (bad) throw bad; ANI.t = aniT2B(t0 + i / ANI.fps); aniDraw(x, W, H, ANI.t); const blob = cvBlob(cv, 'image/jpeg', 0.95);
+      const p = fetch(`/api/bake/${id}/frame/${i}`, { method: 'POST', body: blob }).then(r => { if (!r.ok) bad = new Error(T('the disk is full or the folder cannot be written')); }).catch(e => { bad = e; }).finally(() => sends.delete(p)); sends.add(p); if (sends.size > 8) await Promise.race(sends);
+      if (i % 10 === 0) { const l = (performance.now() - t1) / (i + 1) * (N - i - 1) / 1000; $('#ani-st').textContent = `${T('Making the film')} ${Math.round(i * 100 / N)}%${i > 60 ? ` · ${Math.floor(l / 60)}:${String(Math.floor(l % 60)).padStart(2, '0')}` : ''}`; aniCv.getContext('2d').drawImage(cv, 0, 0, aniCv.width, aniCv.height); await new Promise(r => setTimeout(r, 0)); }
+    }
+    await Promise.all(sends); if (bad) throw bad; $('#ani-st').textContent = T('Adding the song…'); const j = await (await fetch(`/api/bake/${id}/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ANI.song && !ANI.song.gone && to !== 'bs' ? { audio: ANI.song.id, at: t0 } : {}) })).json(); if (!j.url) throw new Error(j.error || 'failed');
+    const name = `Animation ${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.mp4`; if (to === 'file') { const a = document.createElement('a'); a.href = j.url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('Saved: ' + name, 'ok'); }
+    else { const f = new File([await (await fetch(j.url)).blob()], name, { type: 'video/mp4' }); if (to === 'tl') { tlImport([f]); toast('The film is in the Timeline’s Project panel.', 'ok'); } else { addToBin(f); toast('The film is in Beat Sync’s bin.', 'ok'); } }
+  } catch (e) { if (e.message !== 'stop') toast('The film could not be made: ' + esc(e.message || e), 'bad'); }
+  $('#ani-st').textContent = ''; ANI.busy = false; all.forEach(b => b.disabled = false); $(B[to]).innerHTML = old; ANI.si = 0; ANI.t = 0; aniUI();
+}
+$('#ani-save').onclick = () => aniBake('file'); $('#ani-totl').onclick = () => aniBake('tl'); $('#ani-tobs').onclick = () => aniBake('bs');
+$('#ani-new').onclick = () => { aniPush(); aniPlay(false); ANI.scenes = [aniNewScene()]; ANI.cp_ = null; aniGo(0); aniDirty(); toast('A new, empty film. Undo brings the old one back.', 'ok'); };
+$('#ani-example').onclick = () => { aniPush(); ANI.scenes = aniExample(); ANI.cp_ = null; aniGo(0); aniDirty(); aniPlay(true); };
+function aniExample() {                 // a walk down a road, to take apart
+  const [W, H] = aniWH(), P = (k, o) => aniNewLayer('prop', { p: k, name: T(ANI_PROPS[k][0]), c: ANI_PROPS[k][3].slice(), ...o }), R = o => ({ k: 'row', gap: 1, v: 0, wave: 0, vary: 0, spread: 1, ...o }), M = (k, a, every) => ({ k, a: a || 1, every: every || 1, off: 0 });
+  return [aniNewScene({ len: 32, bg: { a: '#7fd3ff', b: '#e8fbff' }, cam: { z0: 1, z1: 1.08, x0: 0, x1: 0, y0: 0, y1: 0, hit: 0.3 }, layers: [P('sun', { x: W * 0.8, y: H * 0.4, front: 0.2, s: 0.8, moves: [M('float')] }), P('cloud', { y: H * 0.3, front: 0.3, s: 0.8, rep: R({ gap: 2.2, v: 40, vary: 0.8 }) }), P('hill', { y: H * 0.8, front: 0.5, rep: R({ gap: 0.72, v: 80 }) }), P('tree', { y: H * 0.78, front: 0.8, s: 0.9, rep: R({ gap: 2, v: 240, vary: 0.6, wave: 1 }), moves: [M('sway', 0.4)] }), P('fence', { y: H * 0.78, rep: R({ v: 300 }) }), P('ground', { y: H * 1.13, rep: R({ v: 300 }) }), P('road', { y: H * 1.12, s: 0.86, rep: R({ v: 300, gap: 1 }) }), P('flower', { y: H * 1.03, s: 0.95, rep: R({ gap: 2, v: 420, vary: 0.5, wave: 1 }), moves: [M('bop', 1.3)], front: 1.2 }), P('mushroom', { x: W * 0.45, y: H * 0.95, s: 1.7, moves: [M('hop', 0.8)] })] })];
+}
+
+/* ---------------------------------------------------------------- switching between the editors */
 function memRelease(o, beacon) {            // tell the engine what this page no longer needs (see /api/mem/release)
   const body = JSON.stringify(o); try { if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/mem/release', new Blob([body], { type: 'application/json' }));
     else fetch('/api/mem/release', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {}); } catch (e) {} }
@@ -31796,20 +34171,24 @@ window.addEventListener('pagehide', () => {         // the tab is being closed (
   if (KNEST) return; let rj = null; try { rj = typeof job === 'string' && job && !$('#overlay').classList.contains('hidden') ? job : null; } catch (e) {}
   memRelease({ render: rj, track: TRK.job || null, models: true, voice: true }, true); });
 function setAppMode(m) {
-  if (m !== 'timeline' && m !== 'image') m = 'video';
+  if (m !== 'timeline' && m !== 'image' && m !== 'puppet' && m !== 'animation') m = 'video';
   if (m !== 'timeline') $('#tl-export').classList.add('hidden');      // (the Timeline's export window belongs to the Timeline)            // (Beat Sync, Timeline and Image Editor are the three modes)
-  const tl = m === 'timeline', img = m === 'image', voice = m === 'voice', manga = m === 'manga';
-  if (document.body.classList.contains('img') && !img) memRelease({ models: true });          // leaving the Image Editor: its cut-out models can go (they come back on the next cut-out)
-  if (tl || img || voice || manga) { if (S.tap) stopTap(); if (S.tapcut) tapCutStop(); if (S.playing) pause(); }
+  const tl = m === 'timeline', img = m === 'image', voice = m === 'voice', manga = m === 'manga', pup = m === 'puppet', ani = m === 'animation';
+  if (!ani && ANI.playing) aniPlay(false);
+  if (!pup && PUP.playing) pupPlay(false);
+  if ((document.body.classList.contains('img') && !img) || (PUP.cutUsed && !pup && !ani)) { memRelease({ models: true }); PUP.cutUsed = false; }          // leaving the Image Editor: its cut-out models can go (they come back on the next cut-out)
+  if (tl || img || voice || manga || pup || ani) { if (S.tap) stopTap(); if (S.tapcut) tapCutStop(); if (S.playing) pause(); }
   if (!tl && TL.playing) tlPause();
   if (!tl && document.body.classList.contains('tl')) {            // leaving the Timeline: its video decoders and scratch pictures are let go (they come back on demand)
     for (const [, r] of tlEls) { try { r.el.pause(); r.el.removeAttribute('src'); r.el.load(); } catch (e) {} } tlEls.clear(); TR3L.clear(); tlCtabs.clear(); }
-  document.body.classList.toggle('tl', tl); document.body.classList.toggle('img', img); document.body.classList.toggle('voice', voice); document.body.classList.toggle('mstudio', manga); document.body.classList.toggle('alt', tl || img || voice || manga);
-  $('#tlapp').classList.toggle('hidden', !tl); $('#imgapp').classList.toggle('hidden', !img); $('#ttsapp').classList.toggle('hidden', !voice); $('#msapp').classList.toggle('hidden', !manga);
+  document.body.classList.toggle('tl', tl); document.body.classList.toggle('img', img); document.body.classList.toggle('voice', voice); document.body.classList.toggle('mstudio', manga); document.body.classList.toggle('pup', pup); document.body.classList.toggle('ani', ani); document.body.classList.toggle('alt', tl || img || voice || manga || pup || ani);
+  $('#tlapp').classList.toggle('hidden', !tl); $('#imgapp').classList.toggle('hidden', !img); $('#ttsapp').classList.toggle('hidden', !voice); $('#msapp').classList.toggle('hidden', !manga); $('#pupapp').classList.toggle('hidden', !pup); $('#aniapp').classList.toggle('hidden', !ani);
   $('#appmode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-  document.title = tl ? 'Kiru - Timeline' : img ? 'Kiru - Image Editor' : voice ? 'Kiru - Voice' : manga ? 'Kiru - Manga Layout Studio' : 'Kiru - AMV maker';
-  $('#mode-t').textContent = m === 'manga' ? 'Manga Layout Studio' : img ? 'Image Editor' : voice ? 'Voice' : 'Timeline'; $('#mode-s').textContent = m === 'manga' ? 'manga, webtoon and comic pages: panels, bubbles, export' : img ? 'layers, cut-outs, text, paint' : voice ? 'text to speech with captions' : 'manual multi-track editor';
+  document.title = ani ? 'Kiru - Animation' : pup ? 'Kiru - Puppet' : tl ? 'Kiru - Timeline' : img ? 'Kiru - Image Editor' : voice ? 'Kiru - Voice' : manga ? 'Kiru - Manga Layout Studio' : 'Kiru - AMV maker';
+  $('#mode-t').textContent = ani ? 'Animation' : pup ? 'Puppet' : m === 'manga' ? 'Manga Layout Studio' : img ? 'Image Editor' : voice ? 'Voice' : 'Timeline'; $('#mode-s').textContent = ani ? 'scenes and music videos that move to the beat' : pup ? 'cut-out characters that bounce to the beat' : m === 'manga' ? 'manga, webtoon and comic pages: panels, bubbles, export' : img ? 'layers, cut-outs, text, paint' : voice ? 'text to speech with captions' : 'manual multi-track editor';
   if (manga) msShow();
+  if (pup) pupShow();
+  if (ani) aniShow();
   vxSync();
   if (img) { imSetTool(IM.tool); imPanel(); requestAnimationFrame(() => { if (IM.doc && IM.view.fitted !== false) imFit(); if (!IM.looping) imLoop(); }); }
   else imEndText();
@@ -31879,11 +34258,11 @@ for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () 
 for (const ev of ['keyup', 'change', 'drop']) window.addEventListener(ev, () => histSoon(350), true);
 window.addEventListener('input', () => histSoon(700), true);          // typing / dragging a slider: one step once it settles
 setInterval(() => { if (!HIST.down && !document.hidden) histCheck(); }, 1500);
-const gMode = () => document.body.classList.contains('tl') ? 'tl' : document.body.classList.contains('img') ? 'img' : 'bs';
-function gUndo() { const m = gMode(); if (m === 'tl') tlUndo(); else if (m === 'img') imUndo(); else histUndo(); gPaint(); }
-function gRedo() { const m = gMode(); if (m === 'tl') tlRedo(); else if (m === 'img') imRedo(); else histRedo(); gPaint(); }
+const gMode = () => document.body.classList.contains('tl') ? 'tl' : document.body.classList.contains('img') ? 'img' : document.body.classList.contains('pup') ? 'pup' : document.body.classList.contains('ani') ? 'ani' : 'bs';
+function gUndo() { const m = gMode(); if (m === 'tl') tlUndo(); else if (m === 'img') imUndo(); else if (m === 'pup') pupUndo(); else if (m === 'ani') aniUndo(); else histUndo(); gPaint(); }
+function gRedo() { const m = gMode(); if (m === 'tl') tlRedo(); else if (m === 'img') imRedo(); else if (m === 'pup') pupRedo(); else if (m === 'ani') aniRedo(); else histRedo(); gPaint(); }
 function gPaint() {
-  const m = gMode(), u = m === 'tl' ? TL.undo.length : m === 'img' ? IM.undo.length : HIST.undo.length, r = m === 'tl' ? TL.redo.length : m === 'img' ? IM.redo.length : HIST.redo.length;
+  const m = gMode(), u = m === 'tl' ? TL.undo.length : m === 'img' ? IM.undo.length : m === 'pup' ? PUP.undo.length : m === 'ani' ? ANI.undo.length : HIST.undo.length, r = m === 'tl' ? TL.redo.length : m === 'img' ? IM.redo.length : m === 'pup' ? PUP.redo.length : m === 'ani' ? ANI.redo.length : HIST.redo.length;
   const bu = $('#g-undo'), br = $('#g-redo'); bu.disabled = !u; br.disabled = !r;
   bu.title = (u ? `Undo the last change (${u} step${u === 1 ? '' : 's'} back available)` : 'Nothing to undo yet') + ' · Ctrl+Z'; br.title = (r ? 'Redo what you just undid' : 'Nothing to redo') + ' · Ctrl+Shift+Z';
   const b1 = $('#btn-undo'); if (b1) b1.disabled = !HIST.undo.length; const b2 = $('#pu-undo'); if (b2) b2.disabled = !HIST.undo.length;
@@ -32353,12 +34732,14 @@ function tipFill() {
 { let tm = 0; const run = () => { tm = 0; try { tipFill(); } catch (e) {} };
   new MutationObserver(() => { if (!tm) tm = setTimeout(run, 140); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] }); setTimeout(run, 600); }
 
-/* ============================================================ Welcome tour: three steps, shown once on the very first start
+/* ============================================================ Welcome tour: one step per tool, shown once on the very first start
    (a dimmed window with a light on the Beat Sync / Timeline / Image buttons). Settings > Welcome tour shows it again. */
 const TOUR = { i: 0, on: false, steps: [
   { sel: '#appmode [data-m=video]', t: 'Beat Sync', b: 'Start here. Give Kiru a song and your clips: it finds every beat and lines your clips up with it, so your edit is on the music from the first try.' },
   { sel: '#appmode [data-m=timeline]', t: 'Timeline', b: 'The full multi-track editor: tracks, keyframes, effects, green screen and text. One click sends a Beat Sync edit here to refine it by hand.' },
-  { sel: '#appmode [data-m=image]', t: 'Image Editor', b: 'Layers, cut-outs, text and templates for thumbnails and posters. "From a picture" rebuilds any poster as layers you can edit.' }] };
+  { sel: '#appmode [data-m=image]', t: 'Image Editor', b: 'Layers, cut-outs, text and templates for thumbnails and posters. "From a picture" rebuilds any poster as layers you can edit.' },
+  { sel: '#appmode [data-m=puppet]', t: 'Puppet', b: 'Cut any character into pieces and make it dance: ready-made moves that follow the beat, or your own poses with smooth movement in between.' },
+  { sel: '#appmode [data-m=animation]', t: 'Animation', b: 'Whole scenes and music videos: your pictures, puppets and props bounce, roll by and travel, all on the beat of your song.' }] };
 function tourPaint() {
   const st = TOUR.steps[TOUR.i], el = document.querySelector(st.sel), r = el ? el.getBoundingClientRect() : { left: 20, top: 20, width: 80, height: 30 }, pad = 6;
   const hole = $('#tour-hole'), card = $('#tour-card');
@@ -32384,14 +34765,17 @@ $('#set-about').onclick = () => { setClose(); openHelp('about'); };
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#settings').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); setClose(); } }, true);
 
 /* ---------------------------------------------------------------- preview volume + output device */
+const songTrim = lufs => lufs == null || lufs < -60 ? 1 : Math.min(1, Math.pow(10, (-17 - lufs) / 20));      // most music is mastered at -14 to -6 LUFS: played raw it jumps out at you
+let monTrim = 1;
 const monVol = () => SET.mute ? 0 : clamp(SET.vol, 0, 100) / 100;
 function masterOut(ctx) {            // everything Kiru plays goes through one gain per audio context: the preview volume
-  if (!ctx._kOut) { ctx._kOut = ctx.createGain(); ctx._kOut.gain.value = monVol(); ctx._kOut.connect(ctx.destination); }
+  if (!ctx._kOut) { ctx._kOut = ctx.createGain(); ctx._kOut.gain.value = monVol() * (ctx === actx ? monTrim : 1); ctx._kOut.connect(ctx.destination); }
   return ctx._kOut;
 }
 function volApply() {
-  for (const c of [actx, TL.actx]) if (c && c._kOut) c._kOut.gain.value = monVol();
-  for (const el of document.querySelectorAll('#ivid, #lab-vid, audio.aux')) el.volume = monVol();
+  for (const c of [actx, TL.actx]) if (c && c._kOut) c._kOut.gain.value = monVol() * (c === actx ? monTrim : 1);
+  if (!actx) audio.volume = monVol() * monTrim; $('#ani-audio').volume = monVol() * ((ANI.song && ANI.song.trim) || 1);
+  for (const el of document.querySelectorAll('#ivid, #lab-vid, audio.aux:not(#ani-audio)')) el.volume = monVol();
   $('#g-vol').value = SET.mute ? 0 : SET.vol; $('#gvol').classList.toggle('muted', SET.mute || SET.vol <= 0);
   $('#g-vol').style.setProperty('--p', (SET.mute ? 0 : SET.vol) + '%');
   $('#set-vol').value = SET.vol; $('#set-vol-v').textContent = SET.vol + '%';
@@ -32488,6 +34872,7 @@ const KP_BASE = ['#ffffff', '#000000', '#ff3b30', '#ff9500', '#ffd60a', '#34c759
    does not have stays in English. Add a file there and it shows up in Settings > Language. */
 const I18N = { lang: 'en', dict: null, pats: [], seen: new WeakMap(), attrs: new WeakMap(), obs: null, list: [{ code: 'en', name: 'English' }], ATTR: ['title', 'placeholder', 'aria-label'] };
 const I18N_SKIP = 'script,style,textarea,[contenteditable],[data-noi18n],.nm,code,kbd';
+const I18N_SKIPA = I18N_SKIP.replace('textarea,', '');
 const i18nSplit = k => /^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u.exec(k);
 function i18nLook(key, depth = 0) {             // -> the translation, or null (= leave the English)
   const D = I18N.dict; if (!D || !key) return null;
@@ -32499,7 +34884,7 @@ function i18nLook(key, depth = 0) {             // -> the translation, or null (
     if (ta != null || tb != null) return (ta ?? key.slice(0, cc)) + (typeof D.__sep__ === 'string' ? D.__sep__ : ': ') + (tb ?? key.slice(cc + 2)); }      // (a name half, like a font, stays as it is)
   const core = m && m[2] ? m[2] : key;
   for (const [re, out, names] of I18N.pats) { for (const [txt, pre, post] of [[key, '', ''], [core, m ? m[1] : '', m ? m[3] : '']]) { const r = re.exec(txt);      // "Set the speed to 50%": the % belongs to the pattern
-    if (r) { const v = {}; names.forEach((nm, i) => { v[nm] = r[i + 1]; }); return pre + out.replace(/\{(\d|t)\}/g, (_, nm) => v[nm] != null ? v[nm] : '') + post; } } }
+    if (r) { const v = {}; names.forEach((nm, i) => { v[nm] = r[i + 1]; }); return pre + out.replace(/\{(\d|t|n)\}/g, (_, nm) => v[nm] != null ? v[nm] : '') + post; } } }
   const cd = key.indexOf(' · ');                               // "61 cuts · 0:30 long", "Save project · Ctrl+S": every part on its own
   if (cd > 0 && depth < 4) { const ps = key.split(' · '), tr = ps.map(p => i18nLook(p, depth + 1));
     if (tr.some(x => x != null)) return ps.map((p, i) => tr[i] ?? p).join(' · '); }
@@ -32513,7 +34898,8 @@ function i18nStr(src) {              // one string -> what to show
 function i18nText(n) {
   const cur = n.nodeValue; let o = I18N.seen.get(n);
   if (!o || o.shown !== cur) { o = { src: cur, shown: cur }; I18N.seen.set(n, o); }      // the app wrote something new here: that is the English now
-  const out = i18nStr(o.src); o.shown = out; if (out !== cur) n.nodeValue = out;
+  const out = i18nStr(o.src), q = n.parentElement; if (q && q.tagName === 'OPTION' && !q.hasAttribute('value')) q.setAttribute('value', o.src.replace(/\s+/g, ' ').trim());      // (without this a translated option is another value, and the list goes blank)
+  o.shown = out; if (out !== cur) n.nodeValue = out;
 }
 function i18nAttr(el) {
   let rec = I18N.attrs.get(el);
@@ -32524,7 +34910,7 @@ function i18nAttr(el) {
 function i18nWalk(root) {
   if (root.nodeType === 3) { if (root.parentElement && !root.parentElement.closest(I18N_SKIP)) i18nText(root); return; }
   if (root.nodeType !== 1 || root.closest(I18N_SKIP)) return;
-  i18nAttr(root); for (const el of root.querySelectorAll('[title],[placeholder],[aria-label]')) if (!el.closest(I18N_SKIP)) i18nAttr(el);
+  i18nAttr(root); for (const el of root.querySelectorAll('[title],[placeholder],[aria-label]')) if (!(el.parentElement || el).closest(I18N_SKIPA)) i18nAttr(el);
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && n.parentElement.closest(I18N_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   const all = []; while (w.nextNode()) all.push(w.currentNode); for (const n of all) i18nText(n);
 }
@@ -32532,7 +34918,7 @@ function i18nWatch(on) {
   if (I18N.obs) { I18N.obs.disconnect(); I18N.obs = null; } if (!on) return;
   I18N.obs = new MutationObserver(recs => { for (const r of recs) {
     if (r.type === 'characterData') { if (r.target.parentElement && !r.target.parentElement.closest(I18N_SKIP)) i18nText(r.target); }
-    else if (r.type === 'attributes') { if (!r.target.closest(I18N_SKIP)) i18nAttr(r.target); }
+    else if (r.type === 'attributes') { if (!(r.target.parentElement || r.target).closest(I18N_SKIPA)) i18nAttr(r.target); }
     else for (const n of r.addedNodes) i18nWalk(n); } });
   I18N.obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: I18N.ATTR });
 }
@@ -32541,8 +34927,8 @@ async function i18nSet(code, save) {
   let dict = null, pats = [];
   if (code && code !== 'en') {
     try { const j = await fetch('/api/i18n/' + encodeURIComponent(code)).then(r => r.ok ? r.json() : null);
-      if (j && j.strings) { dict = j.strings; for (const [k, v] of Object.entries(j.patterns || {})) { try { const names = [];          // {0} {1} = a number, {t} = a track name
-        const src = k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\d|t)\}/g, (_, nm) => { names.push(nm); return nm === 't' ? '([AV]\\d)' : '(\\d[\\d.,:]*)'; });
+      if (j && j.strings) { dict = j.strings; for (const [k, v] of Object.entries(j.patterns || {})) { try { const names = [];          // {0} {1} = a number, {t} = a track name, {n} = a file or layer name
+        const src = k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\d|t|n)\}/g, (_, nm) => { names.push(nm); return nm === 'n' ? '(.{1,160}?)' : nm === 't' ? '([AV]\\d)' : '(\\d[\\d.,:]*)'; });
         pats.push([new RegExp('^' + src + '$'), v, names]); } catch (e) {} } } } catch (e) {}
     if (!dict) { toast('That language file could not be loaded, so Kiru stays in English.', 'bad'); code = 'en'; }
   } else code = 'en';
@@ -32564,17 +34950,17 @@ async function i18nSet(code, save) {
 volApply(); setMirror();
 setInterval(gPaint, 400);
 imPanel(); imPaintOpts();
-$('#tl-bg').onclick = () => {
+$('#tl-bg').onclick = async () => {
   if (!TL.clips.length) { tlMsg('The timeline is empty.'); return; }
   if (TL.playing) tlPause();
-  tlExportClose();
+  tlExportClose(); await fontsReady();
   let plan; try { plan = tlPlan(tlExportClips()); } catch (e) { tlMsg('Can\u2019t export it yet: ' + e.message); return; }
   bgExport('tl', plan, `timeline_${qStamp()}`, tlMsg);
 };
-$('#tl-queue').onclick = () => {
+$('#tl-queue').onclick = async () => {
   if (!TL.clips.length) { tlMsg('The timeline is empty.'); return; }
   if (TL.playing) tlPause();
-  tlExportClose();
+  tlExportClose(); await fontsReady();
   let plan; try { plan = tlPlan(tlExportClips()); } catch (e) { tlMsg('Can’t add it yet: ' + e.message); return; }
   qAsk('tl', plan, `timeline_${qStamp()}`, `This Timeline sequence is saved into the queue <b>exactly as it is now</b> (${tlW()}×${tlH()}). Changes you make afterwards don’t touch it.`);
 };
@@ -33547,7 +35933,7 @@ function msDrawPage(x, pg, ui) {
       x.fillStyle = pg.bg; x.fillRect(b.x, b.y, b.w, b.h); x.drawImage(im, b.x + b.w / 2 - w / 2 + img.ox, b.y + b.h / 2 - h / 2 + img.oy, w, h); }
     else if (ui) { x.fillStyle = '#eef0f4'; x.fillRect(l.box.x, l.box.y, l.box.w, l.box.h); x.fillStyle = '#9aa0ad'; x.textAlign = 'center'; x.textBaseline = 'middle';
       const fs = Math.max(14, Math.min(l.box.w, l.box.h) * 0.07); x.font = `600 ${fs}px "Segoe UI", system-ui, sans-serif`;
-      x.fillText('Click or drop a picture', l.box.x + l.box.w / 2, l.box.y + l.box.h / 2); }
+      x.fillText(T('Click or drop a picture'), l.box.x + l.box.w / 2, l.box.y + l.box.h / 2); }
     x.restore();
     if (pg.bw > 0) { x.strokeStyle = pg.bc; x.lineWidth = pg.bw; x.lineJoin = 'miter'; x.beginPath(); l.P.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0], p[1])); x.closePath(); x.stroke(); }
   }
