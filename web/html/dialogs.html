@@ -1,0 +1,201 @@
+<!-- range picker (before analysis) -->
+<div id="picker" class="overlay hidden">
+  <div class="modal wide">
+    <h2>Which part of the song should I analyze?</h2>
+    <p class="note">Play the song and press <b>Mark Start</b> / <b>Mark End</b> where you want them, drag the mint handles, or type the times. Only this part gets beats &mdash; the rest of the song is ignored.</p>
+    <canvas id="pk-wave"></canvas>
+    <div class="pk-row">
+      <label>Start <input id="pk-a" class="time" spellcheck="false"></label>
+      <label>End <input id="pk-b" class="time" spellcheck="false"></label>
+      <span class="pk-len" id="pk-len"></span>
+      <div class="spacer"></div>
+      <button id="pk-whole" class="btn">Use whole song</button>
+      <button id="pk-restore" class="btn hidden" title="Undo 'Use whole song'">&#8634; Back to my range</button>
+    </div>
+    <div class="pk-row pk-transport">
+      <button id="pk-play" class="btn primary" title="Play / pause from the red playhead (Space). Pausing keeps the playhead where it is.">&#9654; Play</button>
+      <button id="pk-tostart" class="btn" title="Put the playhead back on the Start marker (Home)">&#9198; To Start</button>
+      <span class="tc" id="pk-tc" title="Where the playhead is. Click the waveform to move it."><b>0:00.00</b></span>
+      <button id="pk-mka" class="btn" title="Set the Start of the range exactly where the playhead is (I)">&#8676; Mark Start</button>
+      <button id="pk-mkb" class="btn" title="Set the End of the range exactly where the playhead is (O)">Mark End &#8677;</button>
+      <span class="sub">Click the waveform to move the playhead &middot; drag the mint handles to trim</span>
+    </div>
+    <div class="ov-actions">
+      <div id="pk-busy" class="busy-row hidden"><div class="spin"></div><span>Finding the beats&hellip;</span></div>
+      <div class="spacer"></div>
+      <button id="pk-cancel" class="btn">Cancel</button>
+      <button id="pk-go" class="btn primary" style="padding:10px 18px;font-size:16px">Analyze this range &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- help: step-by-step guide -->
+<div id="help" class="overlay hidden">
+  <div class="modal help-modal" role="dialog" aria-labelledby="help-title">
+    <nav class="help-nav" id="help-nav"></nav>
+    <div class="help-body">
+      <div class="help-top"><div><div class="here" id="help-here"></div><h2 id="help-title"></h2></div>
+        <div class="row" style="gap:8px"><button id="help-tut" class="btn primary" title="A small guide in the corner that walks you through your first edit, one step at a time. It never blocks anything.">&#9654; Guide me through an edit</button>
+        <button id="help-close" class="btn">Close &#10005;</button></div></div>
+      <p class="help-intro" id="help-intro"></p>
+      <ol class="help-steps" id="help-steps"></ol>
+      <div class="help-tip" id="help-tip"></div>
+      <div class="help-keys"><b>Handy keys:</b> <kbd>Space</kbd> play / pause &nbsp; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> previous / next section (cut, in Clips) &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo (Step 1) &nbsp; scroll on the bottom strip = move along, <kbd>Ctrl</kbd>+scroll = zoom &nbsp; <kbd>F1</kbd> this guide</div>
+    </div>
+  </div>
+</div>
+
+<!-- Export Queue -->
+<div id="q-modal" class="overlay hidden">
+  <div class="modal q-modal" role="dialog" aria-labelledby="q-title">
+    <div class="help-top"><div><h2 id="q-title" style="margin:0">Export Queue</h2>
+      <div class="sub" id="q-sub">Add edits with <b>&#65291; Add to Queue</b> in the Export step. Start the queue and walk away &mdash; each video is saved into the <b>Exports</b> folder next to Start_Tool.bat (never auto-deleted).</div></div>
+      <button id="q-close" class="btn">Close &#10005;</button></div>
+    <div class="q-list" id="q-list"></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <button id="q-start" class="btn primary">&#9654; Start Queue</button>
+      <button id="q-stop" class="btn hidden">&#9632; Stop</button>
+      <button id="q-clear" class="btn">Clear finished</button>
+      <span class="spacer" style="flex:1"></span>
+      <button id="q-open" class="btn" title="Open the Exports folder">&#128193; Open Exports folder</button></div>
+    <div class="sub" id="q-msg"></div>
+  </div>
+</div>
+<!-- Add to Queue: name it -->
+<div id="qa-modal" class="overlay hidden">
+  <div class="modal" style="width:min(460px,92vw)" role="dialog" aria-labelledby="qa-title">
+    <h2 id="qa-title" style="margin-top:0">Add to Export Queue</h2>
+    <p class="note" id="qa-note"></p>
+    <div class="q-name-row"><input class="txt" id="qa-name" maxlength="80" spellcheck="false"><span class="muted">.mp4</span></div>
+    <div class="sub" id="qa-err" style="color:var(--bad)"></div>
+    <div class="ov-actions"><div class="spacer"></div><button id="qa-cancel" class="btn">Cancel</button><button id="qa-ok" class="btn primary">&#65291; Add</button></div>
+  </div>
+</div>
+<!-- first run: what kind of PC? -->
+<div id="perf-modal" class="overlay hidden">
+  <div class="modal perf-modal" role="dialog" aria-labelledby="perf-title">
+    <h2 id="perf-title">Set Kiru up for this PC</h2>
+    <p class="note">This tunes the editor so it runs smoothly on your machine. <b>Your exported videos are identical on every setting</b>, at full quality. Change it any time with <b>Speed</b> in the left bar.</p>
+    <div class="perf-opts three">
+      <button class="perf-opt" data-dev="auto"><span class="pi"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg></span><b>Automatic</b><em>Recommended</em>
+        <span>Kiru checks your processor, memory and graphics card and picks the best setting for you.</span></button>
+      <button class="perf-opt" data-dev="high"><span class="pi"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b>High-end PC</b>
+        <span>Gaming or editing PC with a dedicated graphics card. Everything on, more clips preloaded.</span></button>
+      <button class="perf-opt" data-dev="low"><span class="pi"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg></span><b>Low-end PC</b>
+        <span>Older laptop or office PC. Lighter preview and interface so playback stays smooth.</span></button>
+    </div>
+    <div class="dev-result hidden" id="dev-result"></div>
+    <div class="ov-actions"><div class="spacer"></div><button class="btn primary" id="dev-close">Close</button></div>
+  </div>
+</div>
+
+<aside id="assist" class="hidden" aria-live="polite">
+  <div class="as-top"><b id="assist-title">Guide</b><span class="as-mode" id="assist-mode"></span><span class="as-n" id="assist-n"></span><span class="spacer"></span>
+    <button id="assist-min" title="Fold / unfold">&#8211;</button><button id="assist-x" class="as-x" title="Close the guide. It stays closed; Settings or Help bring it back.">&#10005;<span>Close</span></button></div>
+  <div class="as-prog"><i id="assist-prog"></i></div>
+  <div class="as-cheer hidden" id="assist-cheer"></div>
+  <div class="as-list" id="assist-list"></div>
+  <div class="as-foot"><span>Take your time. <b>Ctrl+Z</b> undoes anything.</span><button class="link" id="assist-reset">start over</button></div>
+</aside>
+<div id="fe-start" class="overlay hidden"><div class="modal fe-modal" role="dialog" aria-labelledby="fe-h">
+  <div class="fe-badge">Your first edit</div>
+  <h2 id="fe-h">You can do this. Really.</h2>
+  <p class="fe-lead">You don't need any editing experience. Kiru finds the beat of your song and lines your clips up with it &mdash; you just make the choices. In about ten minutes you'll have a finished video you can post.</p>
+  <div class="fe-need"><div><b>&#9835; One song</b><span>any song you love</span></div><div><b>&#9634; A few clips</b><span>videos or photos, 5&ndash;10 is plenty</span></div><div><b>&#8634; No pressure</b><span>nothing can break, Ctrl+Z undoes any step</span></div></div>
+  <p class="fe-small">A small guide in the corner shows one step at a time and ticks it off the moment you've done it. It never blocks anything: click wherever you like, or close it.</p>
+  <div class="row" style="gap:10px;margin-top:18px"><button class="btn" id="fe-self">I'll look around myself</button><span class="spacer"></span><button class="btn primary" id="fe-go">Guide me through it &rarr;</button></div>
+</div></div>
+<div id="mystyle" class="overlay hidden"><div class="modal fe-modal" role="dialog" aria-labelledby="ms-h">
+  <div class="set-head"><h2 id="ms-h">My styles</h2><span class="spacer"></span><button class="btn" id="ms-x">Close &#10005;</button></div>
+  <p class="fe-small" style="margin-top:4px">A style is the <b>look and feel</b> of an edit: transitions, Pulse, Velocity, the grade and polish, export settings and the shape (16:9, 9:16&hellip;). Your song and clips are not part of it, so one style works on any song.</p>
+  <div class="ms-save"><input type="text" id="ms-name" maxlength="40" placeholder="Name it, e.g. My hype edit" spellcheck="false"><button class="btn primary" id="ms-add">Save this edit's style</button></div>
+  <div class="ms-list" id="ms-list"></div>
+</div></div>
+<div id="tour" class="tour hidden"><div class="tour-hole" id="tour-hole"></div>
+  <div class="tour-card" id="tour-card"><div class="tour-top"><span id="tour-n"></span><span class="spacer"></span><button class="link" id="tour-skip" title="Close the tour (Esc). Settings > Welcome tour shows it again.">Skip</button></div>
+    <b id="tour-t"></b><p id="tour-b"></p>
+    <div class="tour-foot"><span class="tour-dots" id="tour-dots"></span><span class="spacer"></span><button class="btn sm hidden" id="tour-back" title="The step before">Back</button><button class="btn sm primary" id="tour-next" title="The next step (Enter)">Next</button></div></div></div>
+<button id="assist-open" class="hidden" title="Show the guide">?&nbsp; Next step</button>
+<div id="settings" class="overlay hidden"><div class="modal set-modal" role="dialog" aria-labelledby="set-title">
+  <div class="set-head"><h2 id="set-title">Settings</h2><span class="spacer"></span><button class="btn" id="set-x">Close &#10005;</button></div>
+  <div class="set-body">
+    <section><h3>Appearance</h3>
+      <div class="set-row"><label>Theme</label><div class="seg" id="set-theme"><button data-th="dark">Kiru Dark</button><button data-th="oled">Kiru OLED</button><button data-th="midnight">Kiru Midnight</button><button data-th="light">Kiru Daylight</button></div></div>
+      <div class="set-note">Kiru OLED is pure black (on an OLED screen the black pixels are switched off). Kiru Midnight is deep blue and purple. Kiru Daylight is the soft light mode.</div>
+      <div class="set-row"><label>Accent colour</label><div class="set-accents" id="set-accent"></div></div>
+      <div class="set-note">The colour of buttons, sliders, the playhead and everything that is switched on.</div>
+    </section>
+    <section><h3>Workspace <span style="font-weight:500;opacity:.6">(Timeline)</span></h3>
+      <div class="set-row"><label>Layout</label><div class="seg" id="set-layout"><button data-lay="editing">Editing</button><button data-lay="timeline">Timeline</button><button data-lay="audio">Audio</button></div></div>
+      <div class="set-note">Editing: a big preview. Timeline: a big timeline. Audio: a big timeline with tall audio tracks, so the waveforms are easy to read. You can still drag the bar between preview and timeline.</div>
+    </section>
+    <section><h3>Memory</h3>
+      <div class="set-row"><label>Cache</label><button class="btn sm" id="set-purge">Purge Cache</button><span class="sub" id="set-purge-note"></span></div>
+      <div class="set-note">Deletes the small playback copies (the &frac12; and &frac14; proxies) and the waveform cache, and unloads the cut-out models from memory. Nothing of your project is touched; Kiru makes them again when they are needed.</div>
+      <div class="set-row"><label for="set-lang">Language</label><select id="set-lang" class="seqsel" data-noi18n></select></div>
+      <div class="set-note" id="set-lang-note">Kiru's own words change at once. Anything not translated yet stays in English.</div>
+    </section>
+    <section><h3>Performance</h3>
+      <div class="set-row"><label>This PC</label><div class="seg" id="set-perf"><button data-dev="auto">Automatic</button><button data-dev="high">High-end</button><button data-dev="mid">Balanced</button><button data-dev="low">Low-end</button></div></div>
+      <div class="set-note" id="set-perf-note"></div>
+    </section>
+    <section><h3>Editing</h3>
+      <div class="set-row"><label for="set-undo">Undo history</label><input type="range" id="set-undo" min="10" max="100" step="5" value="80"><span class="set-val" id="set-undo-v">80 steps</span></div>
+      <div class="set-note">How many steps Ctrl+Z can go back in each editor. More steps use more memory. (The Image Editor keeps at most 50, because every step holds whole pictures.)</div>
+      <div class="set-row"><label>Timeline frame rate</label><div class="seg" id="set-fps"><button data-fps="24">24 fps</button><button data-fps="30">30 fps</button><button data-fps="60">60 fps</button></div></div>
+      <div class="set-note">The frame rate of the video the Timeline exports. 24 is the film look, 30 the standard, 60 for screens that show it. Editing and the preview always count in 30ths of a second, so 60 fps does not add in-between frames to 30 fps footage.</div>
+    </section>
+    <section><h3>Keyboard shortcuts <span style="font-weight:500;opacity:.6">(Timeline)</span></h3>
+      <div class="set-row"><label>Layout</label><div class="seg" id="set-keylay"><button data-kl="kiru">Kiru Default</button><button data-kl="capcut">CapCut</button><button data-kl="premiere">Premiere Pro</button><button data-kl="davinci">DaVinci Resolve</button><button data-kl="fcp">Final Cut Pro</button></div><button class="btn sm" id="set-keyreset">Reset this layout</button></div>
+      <div class="set-note">Each layout puts the main editing keys where that program has them (Ctrl stands in for Cmd). Click a key to change it.</div>
+      <div class="set-keys" id="set-keys"></div>
+    </section>
+    <section><h3>Macros <span style="font-weight:500;opacity:.6">(Timeline)</span></h3>
+      <div class="set-row"><label>Record</label><button class="btn sm" id="set-macrorec"><span class="vo-dot"></span> Record a macro</button></div>
+      <div class="set-note">A macro is a row of steps on one key: for example "split, select the clip, ripple delete". Click Record, do the steps <b>with their keys</b> in the Timeline, click Stop, then give the macro a key here.</div>
+      <div class="set-macros" id="set-macros"></div>
+      <div class="set-note">Click a key, then press the new one. Space, Delete, the arrows, J K L, and Ctrl+Z / C / X / V / D / S / O stay the same in both layouts.</div>
+    </section>
+    <section><h3>Audio</h3>
+      <div class="set-row"><label for="set-out">Output device</label><select id="set-out" class="seqsel" data-noi18n></select></div>
+      <div class="set-row"><label for="set-mic">Input device (microphone)</label><select id="set-mic" class="seqsel" data-noi18n></select></div>
+      <div class="set-row"><label></label><button class="btn sm" id="set-mic-ask">Allow the microphone and list devices</button><span class="set-meter"><i id="set-mic-lvl"></i></span></div>
+      <div class="set-note" id="set-aud-note">Device names appear after the microphone is allowed once. The microphone is only used while you record a voiceover.</div>
+      <div class="set-row"><label for="set-embed">Project files</label><label class="chk" title="Off (recommended): a saved .kiru stays tiny, and its pictures (Image Editor layers, overlay pictures) are kept as files in the project_assets folder next to Kiru. On: the pictures are written into the .kiru itself: a bigger file, but the only one you need to carry to another PC."><input type="checkbox" id="set-embed"> Keep pictures inside the project file (bigger, portable)</label></div>
+      <div class="set-row"><label for="set-norm">Normalize on import</label><label class="chk"><input type="checkbox" id="set-norm"> Bring every sound I add to the Timeline to &minus;14 LUFS</label></div>
+      <div class="set-note">Off: clips keep their own loudness (you can still right-click a clip &gt; Normalize). On: each clip with sound is measured when you add it and gets a gain, so music, voice and clips sit at the same level.</div>
+      <div class="set-row"><label for="set-vol">Preview volume</label><input type="range" id="set-vol" min="0" max="100" step="1" value="100"><span class="set-val" id="set-vol-v">100%</span></div>
+    </section>
+    <section><h3>Help</h3>
+      <div class="set-row"><label>Guide</label><button class="btn sm" id="set-tut" title="The step-by-step guide: a small panel that walks you through an edit and then shows small next things to learn">Show the guide</button><button class="btn sm" id="set-tour" title="The short welcome tour: Beat Sync, Timeline and Image Editor in three steps">Welcome tour</button><button class="btn sm" id="set-guide">Guide for this screen (F1)</button><button class="btn sm" id="set-about">About Kiru</button></div>
+      <div class="set-note">The guide is a small floating panel. Close it with its X and it stays closed.</div>
+    </section>
+  </div>
+</div></div>
+<div class="overlay hidden" id="trk-modal"><div class="modal trk-modal" role="dialog">
+  <div class="row" style="margin-bottom:8px"><b style="font-size:16px">&#127919; Track object</b><span class="sub" id="trk-sub">Drag a box around the face or object to follow</span><span class="spacer"></span><button class="btn sm" id="trk-close">&#10005;</button></div>
+  <div class="trk-wrap" id="trk-wrap"><canvas id="trk-cv" width="960" height="540"></canvas></div>
+  <div class="row" style="margin-top:10px;gap:10px"><div class="trk-bar" style="flex:1"><i id="trk-fill"></i></div><span class="sub" id="trk-msg">Frame from the preview (where the playhead is). OpenCV follows it through the whole cut, on this PC.</span></div>
+  <div class="row" style="margin-top:10px;justify-content:flex-end;gap:8px"><button class="btn" id="trk-cancel">Cancel</button><button class="btn primary" id="trk-go" disabled>Start tracking</button></div>
+</div></div>
+<svg id="tl-svgf" width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true"></svg>
+<div id="overlay" class="overlay hidden">
+  <div class="modal">
+    <h2 id="ov-title" style="margin-bottom:16px">Exporting</h2>
+    <div class="bar"><div id="ov-fill"></div></div>
+    <div class="ov-row"><b id="ov-pct">0%</b><span id="ov-eta" class="ov-eta"></span><span id="ov-meta"></span></div>
+    <pre id="ov-err" class="hidden"></pre>
+    <p id="ov-note" class="note"></p>
+    <div class="fe-cheer hidden" id="fe-cheer"></div>
+    <div class="ov-share hidden" id="ov-share"><span>Post it (opens the site's upload page in your browser; needs the internet):</span>
+      <a class="btn sm" target="_blank" rel="noopener" href="https://studio.youtube.com/">YouTube</a><a class="btn sm" target="_blank" rel="noopener" href="https://www.tiktok.com/upload">TikTok</a><a class="btn sm" target="_blank" rel="noopener" href="https://www.instagram.com/">Instagram</a><a class="btn sm" target="_blank" rel="noopener" href="https://x.com/compose/post">X</a>
+      <span class="ov-cap"><input id="ov-caption" placeholder="Caption (optional)" maxlength="500" spellcheck="true"><button class="btn sm primary" id="ov-copy" title="Puts the exported video FILE on the clipboard (with your caption as text beside it). Then press Ctrl+V in Discord, an upload field, a chat, a folder...">&#128203; Copy Video &amp; Caption</button></span></div>
+    <div class="ov-actions">
+      <button id="ov-cancel" class="btn">Cancel</button>
+      <button id="ov-discard" class="btn hidden">Discard</button>
+      <button id="ov-close" class="btn hidden">Close</button>
+      <button id="ov-save" class="btn primary hidden">Save video</button>
+    </div>
+  </div>
+</div>
+

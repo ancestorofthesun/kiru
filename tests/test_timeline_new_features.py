@@ -7,9 +7,10 @@ import subprocess
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app
 import kiru
@@ -24,6 +25,21 @@ def setUpModule():
 ROOT = Path(__file__).resolve().parents[1]
 FFMPEG = ROOT / "vendor" / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
 FFPROBE = ROOT / "vendor" / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+
+
+@contextmanager
+def patch_engine(name, *value, **how):
+    """Replace a function (or a setting) in every part of the engine that uses it. Gives back the stand-in."""
+    stand_in = value[0] if value else Mock(**how)
+    with ExitStack() as undo:
+        for part in app.PARTS:
+            if name in vars(part):
+                undo.enter_context(patch.object(part, name, stand_in))
+        yield stand_in
+
+
+def engine_source():
+    return "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "engine").glob("*.py")))
 
 
 def run(args):
@@ -197,7 +213,7 @@ class TransparentFrameExportTests(unittest.TestCase):
                     self.assertEqual(im.mode, "RGBA")
                     self.assertEqual(im.getchannel("A").getextrema(), (255, 255))
                 bgr = {"on": True, "bg": "transparent", "expand": 0, "clean": 0, "thresh": 0, "feather": 0}
-                with patch.object(app, "matte_state", return_value={"status": "ready"}), patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                with patch_engine("matte_state", return_value={"status": "ready"}), patch_engine("bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
                     removed = client.post("/api/clip/frame-export-test/frame.png", json={"t": 0.3, "bgr": bgr})
                 self.assertEqual(removed.status_code, 200, removed.get_data(as_text=True) if removed.status_code != 200 else "")
                 with Image.open(io.BytesIO(removed.data)) as im:
@@ -215,7 +231,7 @@ class TransparentFrameExportTests(unittest.TestCase):
                     self.assertLess(alpha.getpixel((8, 24)), 10)
                     self.assertGreater(alpha.getpixel((56, 24)), 120)
                     self.assertLess(alpha.getpixel((56, 24)), 140)
-                with patch.object(app, "matte_state", return_value={"status": "ready"}), patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                with patch_engine("matte_state", return_value={"status": "ready"}), patch_engine("bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
                     combined = client.post("/api/clip/alpha-frame-test/frame.png", json={"t": 0.3, "bgr": bgr})
                 self.assertEqual(combined.status_code, 200)
                 with Image.open(io.BytesIO(combined.data)) as im:
@@ -277,7 +293,7 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
                  "testsrc2=size=1920x1080:rate=10:duration=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(source)])
             cid = "actual-rvm-snapshot-test"
             app.CLIPS[cid] = {"status": "ready", "kind": "video", "path": str(source), "name": source.name,
-                              "duration": 1, "v0": 0, "width": 1920, "height": 1080, "matte": {}, "mref": {}}
+                              "duration": 1, "v0": 0, "width": 1920, "height": 1080, "matte": {"status": "processing"}, "mref": {}}
             try:
                 client = app.app.test_client()
                 settings = {"on": True, "bg": "transparent", "expand": 0, "clean": 0,
@@ -344,8 +360,8 @@ class FreezeFrameBackgroundRemovalTests(unittest.TestCase):
                               "v0": 0, "width": 64, "height": 48, "audio": True}
             bgr = {"on": True, "bg": "transparent", "expand": 0, "clean": 0, "thresh": 0, "feather": 0}
             try:
-                with patch.object(app, "matte_state", return_value={"status": "ready"}), \
-                     patch.object(app, "bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
+                with patch_engine("matte_state", return_value={"status": "ready"}), \
+                     patch_engine("bgr_matte_clip", return_value={"path": str(matte), "v0": 0}):
                     response = app.app.test_client().post(f"/api/clip/{cid}/freeze", json={"t": 0.3, "bgr": bgr})
                 self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
                 record = response.get_json()
@@ -382,14 +398,14 @@ class FreezeFrameBackgroundRemovalTests(unittest.TestCase):
             cid = "freeze-still-matte-test"
             record = {"status": "ready", "kind": "photo", "path": str(source), "image": str(source),
                       "name": source.name, "duration": 0.1, "width": 64, "height": 48,
-                      "matte": {}, "mref": {}}
+                      "matte": {"status": "processing"}, "mref": {}}
             app.CLIPS[cid] = record
             preview = str(Path(tmp) / "preview.mp4")
             try:
-                with patch.object(app, "_video_info", return_value=(64, 48, 30.0, 0.0, "30")), \
-                     patch.object(app, "_still_mask", return_value=np.full((48, 64), 180, np.uint8)) as still_mask, \
-                     patch.object(app, "matte_browser_copy", return_value=preview), \
-                     patch.object(app, "rvm_session", side_effect=AssertionError("video RVM must not initialize for a still")):
+                with patch_engine("_video_info", return_value=(64, 48, 30.0, 0.0, "30")), \
+                     patch_engine("_still_mask", return_value=np.full((48, 64), 180, np.uint8)) as still_mask, \
+                     patch_engine("matte_browser_copy", return_value=preview), \
+                     patch_engine("rvm_session", side_effect=AssertionError("video RVM must not initialize for a still")):
                     app.make_matte(cid)
                 self.assertEqual(record["matte"]["status"], "ready", record["matte"].get("error"))
                 self.assertEqual(record["matte"]["pct"], 100)
@@ -498,7 +514,7 @@ class MatteAlphaCompositionTests(unittest.TestCase):
             with Image.open(output) as image:
                 self.assertEqual(image.mode, "RGBA")
                 self.assertAlmostEqual(image.getpixel((32, 24))[3], 64, delta=2)
-        source_text = Path(app.__file__).read_text(encoding="utf-8")
+        source_text = engine_source()
         self.assertIn("blend=all_mode=multiply[tla{li}alpha]", source_text)
         self.assertIn("[tla{li}src][tla{li}alpha]alphamerge,format=rgba", source_text)
 
@@ -506,11 +522,11 @@ class MatteAlphaCompositionTests(unittest.TestCase):
 class ReleaseVersionTests(unittest.TestCase):
     def test_api_and_all_packaging_metadata_report_the_release(self):
         response = app.app.test_client().get("/api/status")
-        self.assertEqual(response.get_json()["version"], "1.3.0")
+        self.assertEqual(response.get_json()["version"], "1.3.1")
         root = Path(app.__file__).parent
         for path in (root / "kiru.spec", root / "scripts" / "build_installer.py", root / "scripts" / "installer.iss",
                      root / "scripts" / "version_info.txt"):
-            self.assertIn("1.3.0", path.read_text(encoding="utf-8"), str(path))
+            self.assertIn("1.3.1", path.read_text(encoding="utf-8"), str(path))
 
 
 class GpuCheckConsoleTests(unittest.TestCase):
@@ -519,8 +535,8 @@ class GpuCheckConsoleTests(unittest.TestCase):
             args=["Kiru.exe", "--gpu-check", "--stages"], returncode=0,
             stdout='[1/8] CUDA available\n[8/8] RVM model nodes executed on CUDA: 295\nGPU OK\n', stderr="")
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(app, "AI_DIR", tmp), \
-                    patch.object(app, "GPU_OPTS_FILE", os.path.join(tmp, "gpu_options.json")), \
+            with patch_engine("AI_DIR", tmp), \
+                    patch_engine("GPU_OPTS_FILE", os.path.join(tmp, "gpu_options.json")), \
                     patch.object(app.subprocess, "run", return_value=successful_child), \
                     patch.object(app.sys, "argv", ["Kiru.exe", "--gpu-check"]), \
                     patch("builtins.print", side_effect=OSError(22, "Invalid argument")):
@@ -711,7 +727,7 @@ class TimelineSubjectOutlineTests(unittest.TestCase):
         page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
         self.assertIn("st.oo", page)
         self.assertIn("tlAlphaOutline(q", page)
-        self.assertIn("cutout_outline", Path(app.__file__).read_text(encoding="utf-8"))
+        self.assertIn("cutout_outline", engine_source())
 
 
 class TimelineColorAdjustmentTests(unittest.TestCase):
@@ -751,7 +767,7 @@ class TimelineColorAdjustmentTests(unittest.TestCase):
         self.assertEqual(parsed["adj"]["temp"], 42)
         persisted = app.parse_grade({"auto": {"gain": [1.1, 0.9, 1.0], "lift": [0, .04, 0]}})
         self.assertEqual(persisted["auto"]["gain"], [1.1, 0.9, 1.0])
-        self.assertIn("grade_lut_file", Path(app.__file__).read_text(encoding="utf-8"))
+        self.assertIn("grade_lut_file", engine_source())
 
     def test_reference_match_ignores_transparent_source_pixels_and_strength(self):
         from PIL import Image

@@ -1,0 +1,57 @@
+<section id="aniapp" class="hidden">
+  <aside class="pup-side pup-left">
+    <div class="tl-ph"><b>Add to the scene</b></div>
+    <div class="pup-addrow ani-add">
+      <button class="btn sm primary" id="ani-addimg" title="Your own artwork: PNG, JPG or WebP. Drop it anywhere on this tab">&#65291; Picture</button>
+      <button class="btn sm" id="ani-addspr" title="A sprite sheet, a moving GIF or a set of frames, like in an old game: it is cut into frames for you">&#65291; Sprite</button><input type="file" id="ani-sprfile" accept="image/*" multiple hidden>
+      <button class="btn sm" id="ani-addpup" title="The character that stands in the Puppet tab">&#65291; Puppet</button>
+      <button class="btn sm" id="ani-addtxt" title="Letters that can hop to the beat">&#65291; Text</button>
+      <input type="file" id="ani-file" accept="image/*" multiple hidden><input type="file" id="ani-songfile" accept="audio/*,.m4a,.mp3,.wav,.flac,.ogg" hidden><audio id="ani-audio" class="aux" preload="auto"></audio>
+    </div>
+    <details class="adv ani-propbox" open><summary>Props</summary><div class="ani-props" id="ani-props"></div></details>
+  </aside>
+  <div class="pup-center">
+    <div class="im-bar pup-bar">
+      <div class="seg" id="ani-shape" title="The shape of the film"><button data-s="landscape" class="on">16:9</button><button data-s="square">1:1</button><button data-s="portrait">9:16</button></div>
+      <button class="btn sm" id="ani-new" title="Starts an empty film">New</button><button class="btn sm" id="ani-example" title="A walk down a road, to take apart and learn from">Example</button>
+      <span class="sub" id="ani-st"></span><span class="spacer"></span>
+      <span class="pup-send"><button class="btn sm" id="ani-save" title="Save the film as a video file, with its song">&#11015; Save</button><button class="btn sm" id="ani-totl" title="Puts the film in the Timeline's Project panel">&#10148; Timeline</button><button class="btn sm primary" id="ani-tobs" title="Puts the film in Beat Sync's clip bin">&#10148; Beat Sync</button></span>
+    </div>
+    <div class="pup-view" id="ani-view"><canvas id="ani-cv"></canvas></div>
+    <div class="ani-layers" id="ani-layers">
+      <div class="al-grip" id="ani-grip" title="Drag up or down: more or less room for the layers"></div>
+      <div class="al-head"><div class="al-hl"><b>Layers</b><span class="tl-sub" id="ani-n">0</span><span class="spacer"></span>
+        <button class="al-b" data-l="up" title="One step to the front (Page Up)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="al-b" data-l="down" title="One step to the back (Page Down)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button class="al-b" data-l="copy" title="Copy this layer (Ctrl+D)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg></button><button class="al-b" data-l="del" title="Remove this layer (Delete)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></svg></button></div>
+        <div class="al-ruler" id="ani-ruler" title="Where you are in this scene, in beats. Click or drag to go there"></div></div>
+      <div class="al-rows" id="ani-list"></div>
+      <div class="al-ph" id="ani-ph"></div><div class="al-drop hidden" id="ani-drop"></div>
+    </div>
+    <div class="pup-transport">
+      <button class="tl-playbtn" id="ani-play" title="Play or stop (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
+      <button class="btn sm" id="ani-one" title="Play only this scene, round and round">&#8635;</button>
+      <div class="pp-strip ani-strip"><div class="pp-cards" id="ani-cards"></div><div class="ani-scbtn"><button class="btn sm primary" id="ani-addsc" title="An empty scene after this one">&#65291; Scene</button><button class="btn sm" id="ani-dupsc" title="A copy of this scene after it">Copy scene</button></div></div>
+      <span class="pup-time"><span id="ani-time"></span><br><span class="sub" id="ani-len"></span></span>
+    </div>
+  </div>
+  <aside class="pup-side pup-right"><div class="pup-scroll">
+    <details class="adv" open><summary>Selected</summary><div class="advbody" id="ani-layer"></div></details>
+    <details class="adv" open><summary>This scene</summary><div class="advbody" id="ani-scene"></div></details>
+    <details class="adv" open><summary>Song</summary><div class="advbody">
+      <div class="ani-song" id="ani-song"></div><div class="row wrap"><button class="btn sm" id="ani-songadd">Choose a song</button><button class="btn sm" id="ani-songbs" hidden>Take Beat Sync&rsquo;s song</button></div>
+      <div class="srow" id="ani-bpmrow"><span class="sl">Tempo</span><input type="number" class="pup-num" id="ani-bpm" min="30" max="300" value="120"><span class="val">BPM</span></div>
+      <div class="srow" id="ani-firstrow" title="Which beat of the song the film starts on" hidden><span class="sl">Starts on beat</span><input type="range" id="ani-first" min="0" max="64" step="1" value="0"><span class="val" id="ani-first-v">0</span></div>
+      <div class="lbl">Pictures a second</div><div class="seg ani-seg" id="ani-fps"><button data-v="30">30</button><button data-v="60">60</button></div>
+    </div></details>
+  </div></aside>
+</section>
+<div id="sprm" class="overlay hidden"><div class="modal bgb-modal sprm" role="dialog" aria-labelledby="sprm-t">
+  <div class="row" style="gap:10px;align-items:center"><h2 id="sprm-t" style="margin:0">Sprite sheet</h2><span class="sub"><b id="sprm-n">0</b> frames found</span><span class="spacer"></span><button class="btn sm" id="sprm-close">Close</button></div>
+  <div class="row wrap" id="sprm-how" style="gap:12px;align-items:center"><div class="seg mini" id="sprm-mode"><button data-v="auto" title="Every drawing on the sheet by itself">Find by itself</button><button data-v="grid" title="Every frame is the same size">Grid</button></div>
+    <span class="row" id="sprm-g" style="gap:8px;align-items:center"><label class="sprm-num">Columns <input type="number" id="sprm-c" min="1" max="100"></label><label class="sprm-num">Rows <input type="number" id="sprm-r" min="1" max="100"></label></span>
+    <span class="row" id="sprm-a" style="gap:8px;align-items:center" title="Loose bits this close together belong to the same frame"><span class="sub">Join bits within</span><input type="range" id="sprm-gap" min="0" max="24" step="1" style="width:130px"><span class="val" id="sprm-gapv">2</span></span>
+    <button class="btn sm" id="sprm-key" title="Click this, then click the colour behind the sprites: it becomes see-through"><i id="sprm-keyc"></i> Colour behind</button></div>
+  <div class="sprm-body"><div class="sprm-sheet"><canvas id="sprm-cv"></canvas></div>
+    <div class="sprm-side"><div class="lbl">Actions</div><div class="sub">Pick an action, then click or drag over the frames that belong to it.</div><div class="sprm-acts" id="sprm-acts"></div><button class="btn sm" id="sprm-addact">&#65291; Action</button></div></div>
+  <div class="row"><span class="spacer"></span><button class="btn primary" id="sprm-add">Add to the scene</button></div>
+</div></div>
+

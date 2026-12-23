@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kiru</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0b0b14;--bar:rgba(16,16,28,.86);--line:rgba(255,255,255,.09);--text:#eceaf4;--dim:#9aa0b4;--acc:#6ef0d0;--acc2:#8f7bff;--glass:rgba(255,255,255,.06);--bad:#e5484d}
+:root[data-theme=light]{--bg:#eef0f5;--bar:rgba(246,247,251,.92);--line:rgba(10,14,30,.12);--text:#161826;--dim:#5d6478;--glass:rgba(10,14,30,.06);--acc:#0f9f84;--acc2:#6a55f0}
+:root[data-theme=oled]{--bg:#000;--bar:rgba(0,0,0,.9)}
+:root[data-theme=midnight]{--bg:#060818;--bar:rgba(10,13,40,.9);--line:rgba(150,160,255,.14);--acc2:#9d7bff}
+body.full #bar{display:none} body.full #frames{top:0}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}
+body{background:radial-gradient(90% 70% at 8% 0%,rgba(59,29,110,.45),transparent 62%),radial-gradient(90% 70% at 100% 100%,rgba(15,92,79,.42),transparent 62%),var(--bg);color:var(--text);font:14px/1.4 "Inter","Segoe UI",system-ui,sans-serif;user-select:none}
+#bar{position:fixed;left:0;right:0;top:0;height:38px;display:flex;align-items:center;gap:6px;padding:0 6px 0 10px;background:var(--bar);border-bottom:1px solid var(--line);backdrop-filter:blur(18px) saturate(1.3);z-index:10}
+#bar .logo{width:20px;height:20px;flex:none;margin-right:4px}
+#tabs{display:flex;align-items:center;gap:4px;min-width:0;flex:0 1 auto;overflow:hidden}
+.tab{all:unset;display:flex;align-items:center;gap:8px;height:28px;padding:0 6px 0 12px;min-width:74px;max-width:210px;flex:0 1 170px;border-radius:9px;border:1px solid transparent;color:var(--dim);cursor:pointer;font-size:13px;font-weight:560;transition:background .14s,color .14s,border-color .14s}
+.tab:hover{background:var(--glass);color:var(--text)}
+.tab.on{background:linear-gradient(135deg,rgba(110,240,208,.16),rgba(143,123,255,.16));border-color:rgba(110,240,208,.38);color:var(--text)}
+.tab .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none;display:none}.tab.dirty .dot{display:block}
+.tab .x{all:unset;width:20px;height:20px;display:grid;place-items:center;border-radius:6px;font-size:11px;opacity:.55;flex:none}.tab .x:hover{opacity:1;background:var(--glass)}
+#plus{all:unset;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;color:var(--dim);cursor:pointer;font-size:17px;flex:none}#plus:hover{background:var(--glass);color:var(--text)}
+#drag{flex:1;height:100%;min-width:40px}
+#win{display:none;gap:2px}body.desktop #win{display:flex}
+#win button{all:unset;width:38px;height:28px;display:grid;place-items:center;border-radius:9px;color:var(--dim);cursor:pointer;font-size:13px}#win button:hover{background:var(--glass);color:var(--text)}#win button.x:hover{background:var(--bad);color:#fff}
+#frames{position:fixed;left:0;right:0;top:38px;bottom:0}
+#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);visibility:hidden}#frames iframe.on{visibility:visible}
+.menu{position:fixed;z-index:50;min-width:190px;padding:6px;border-radius:12px;border:1px solid var(--line);background:var(--bar);backdrop-filter:blur(22px) saturate(1.3);box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.menu button{all:unset;display:flex;justify-content:space-between;gap:18px;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;font-size:13.5px;cursor:pointer;color:var(--text)}.menu button:hover{background:var(--glass)}.menu button[disabled]{opacity:.4;pointer-events:none}.menu kbd{font:12px ui-monospace,monospace;color:var(--dim)}
+.ov{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(3,4,6,.6);backdrop-filter:blur(12px) saturate(1.2);animation:fi .18s ease}
+@keyframes fi{from{opacity:0}to{opacity:1}}
+.card{width:min(520px,calc(100vw - 40px));padding:26px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(160deg,rgba(40,34,70,.72),rgba(14,26,34,.78));box-shadow:0 30px 90px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(26px) saturate(1.4)}
+:root[data-theme=light] .card{background:linear-gradient(160deg,rgba(255,255,255,.92),rgba(236,244,248,.94))}
+.card h2{margin:0 0 6px;font-size:21px;letter-spacing:-.01em}.card p{margin:0 0 20px;color:var(--dim);font-size:14.5px}
+.card .row{display:flex;gap:10px;flex-wrap:wrap}
+.btn{all:unset;flex:1;text-align:center;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--glass);cursor:pointer;font-weight:620;font-size:14px;color:var(--text);transition:transform .12s,border-color .12s}
+.btn:hover{border-color:rgba(110,240,208,.5);transform:translateY(-1px)}.btn.pri{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#06140f;border-color:transparent}
+.btn small{display:block;font-weight:500;font-size:12px;opacity:.75;margin-top:2px}
+.hidden{display:none !important}
+</style></head><body>
+<div id="bar">
+  <svg class="logo" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="kg0" gradientUnits="userSpaceOnUse" x1="40" y1="34" x2="216" y2="222"><stop offset="0" stop-color="#6ef0d0"/><stop offset=".55" stop-color="#7fb2ff"/><stop offset="1" stop-color="#a48bff"/></linearGradient></defs><path fill="url(#kg0)" fill-rule="evenodd" d="M28.92 34.02 L28.46 34.06 L28.01 34.14 L27.57 34.24 L27.13 34.38 L26.70 34.54 L26.28 34.73 L25.88 34.94 L25.49 35.18 L25.12 35.45 L24.76 35.74 L24.43 36.05 L24.12 36.39 L23.83 36.74 L23.56 37.11 L23.32 37.50 L23.10 37.91 L22.91 38.32 L22.75 38.75 L22.62 39.19 L22.52 39.64 L22.44 40.09 L22.40 40.54 L22.38 41.11 L22.38 63.99 L22.39 64.54 L22.44 64.99 L22.51 65.43 L22.61 65.86 L22.73 66.29 L22.88 66.70 L23.06 67.11 L23.27 67.51 L23.49 67.89 L23.75 68.25 L24.02 68.60 L24.32 68.93 L24.63 69.24 L24.97 69.53 L25.32 69.80 L25.79 70.11 L60.60 91.66 L61.09 91.94 L61.50 92.14 L61.92 92.32 L62.35 92.46 L62.79 92.58 L63.24 92.67 L63.69 92.73 L64.15 92.76 L64.61 92.76 L65.06 92.73 L65.51 92.67 L65.96 92.58 L66.40 92.46 L66.83 92.32 L67.25 92.14 L67.66 91.94 L68.16 91.66 L102.97 70.11 L103.43 69.80 L103.78 69.53 L104.12 69.24 L104.44 68.93 L104.73 68.60 L105.01 68.25 L105.26 67.89 L105.49 67.51 L105.69 67.11 L105.87 66.70 L106.02 66.29 L106.15 65.86 L106.25 65.43 L106.32 64.99 L106.36 64.54 L106.38 63.99 L106.38 41.11 L106.36 40.54 L106.31 40.09 L106.24 39.64 L106.14 39.19 L106.00 38.75 L105.84 38.32 L105.65 37.91 L105.44 37.50 L105.19 37.11 L104.93 36.74 L104.64 36.39 L104.32 36.05 L103.99 35.74 L103.64 35.45 L103.26 35.18 L102.88 34.94 L102.47 34.73 L102.05 34.54 L101.63 34.38 L101.19 34.24 L100.74 34.14 L100.29 34.06 L99.83 34.02 L99.26 34.00 L29.49 34.00 Z M67.67 113.95 L67.26 114.15 L66.83 114.32 L66.40 114.47 L65.96 114.59 L65.51 114.67 L65.06 114.73 L64.61 114.76 L64.15 114.76 L63.69 114.73 L63.24 114.67 L62.79 114.59 L62.35 114.47 L61.92 114.32 L61.50 114.15 L61.09 113.95 L60.69 113.72 L49.16 106.58 L48.66 106.29 L48.24 106.09 L47.81 105.91 L47.37 105.76 L46.92 105.65 L46.46 105.56 L46.00 105.50 L45.54 105.48 L45.07 105.48 L44.61 105.52 L44.15 105.58 L43.70 105.68 L43.25 105.81 L42.81 105.96 L42.39 106.15 L41.97 106.36 L41.57 106.60 L41.19 106.86 L40.83 107.15 L40.49 107.47 L40.17 107.80 L39.87 108.16 L39.59 108.53 L39.35 108.93 L39.12 109.33 L38.93 109.76 L38.76 110.19 L38.63 110.63 L38.52 111.09 L38.44 111.54 L38.40 112.01 L38.38 112.59 L38.38 214.89 L38.40 215.46 L38.44 215.91 L38.52 216.36 L38.62 216.81 L38.75 217.25 L38.91 217.68 L39.10 218.09 L39.32 218.50 L39.56 218.89 L39.83 219.26 L40.12 219.61 L40.43 219.95 L40.76 220.26 L41.12 220.55 L41.49 220.82 L41.88 221.06 L42.28 221.27 L42.70 221.46 L43.13 221.62 L43.57 221.76 L44.01 221.86 L44.46 221.94 L44.92 221.98 L45.49 222.00 L83.26 222.00 L83.83 221.98 L84.29 221.94 L84.74 221.86 L85.19 221.76 L85.63 221.62 L86.05 221.46 L86.47 221.27 L86.88 221.06 L87.26 220.82 L87.64 220.55 L87.99 220.26 L88.32 219.95 L88.64 219.61 L88.93 219.26 L89.19 218.89 L89.44 218.50 L89.65 218.09 L89.84 217.68 L90.00 217.25 L90.14 216.81 L90.24 216.36 L90.31 215.91 L90.36 215.46 L90.38 214.89 L90.38 149.91 L90.39 149.45 L90.44 148.99 L90.51 148.54 L90.62 148.09 L90.75 147.65 L90.91 147.23 L91.10 146.81 L91.32 146.41 L91.56 146.02 L91.82 145.64 L92.11 145.29 L92.43 144.96 L92.76 144.64 L93.12 144.35 L93.49 144.08 L93.88 143.84 L94.28 143.63 L94.70 143.44 L95.13 143.28 L95.57 143.14 L96.01 143.04 L96.46 142.96 L96.92 142.92 L97.38 142.91 L97.84 142.92 L98.29 142.96 L98.74 143.04 L99.19 143.14 L99.63 143.28 L100.06 143.44 L100.47 143.63 L100.88 143.84 L101.27 144.08 L101.64 144.35 L101.99 144.64 L102.33 144.96 L177.24 219.87 L177.66 220.26 L178.01 220.55 L178.38 220.82 L178.77 221.06 L179.18 221.27 L179.59 221.46 L180.02 221.62 L180.46 221.76 L180.91 221.86 L181.36 221.94 L181.81 221.98 L182.39 222.00 L217.13 222.00 L217.70 221.98 L218.15 221.94 L218.61 221.86 L219.05 221.76 L219.49 221.62 L219.92 221.46 L220.34 221.27 L220.74 221.06 L221.13 220.82 L221.50 220.55 L221.85 220.26 L222.27 219.87 L231.50 210.65 L231.89 210.23 L232.18 209.87 L232.44 209.50 L232.69 209.11 L232.90 208.71 L233.09 208.29 L233.25 207.86 L233.38 207.43 L233.49 206.98 L233.56 206.53 L233.61 206.07 L233.62 205.62 L233.61 205.16 L233.56 204.70 L233.49 204.25 L233.38 203.80 L233.25 203.37 L233.09 202.94 L232.90 202.52 L232.69 202.12 L232.44 201.73 L232.18 201.36 L231.89 201.00 L231.50 200.58 L173.86 142.95 L173.55 142.62 L173.26 142.26 L172.99 141.89 L172.75 141.50 L172.53 141.10 L172.34 140.68 L172.18 140.25 L172.05 139.81 L171.94 139.37 L171.87 138.91 L171.83 138.46 L171.81 138.00 L171.83 137.54 L171.87 137.09 L171.94 136.63 L172.05 136.19 L172.18 135.75 L172.34 135.32 L172.53 134.90 L172.75 134.50 L172.99 134.11 L173.26 133.74 L173.55 133.38 L173.86 133.05 L231.50 75.42 L231.89 75.00 L232.18 74.64 L232.44 74.27 L232.69 73.88 L232.90 73.48 L233.09 73.06 L233.25 72.63 L233.38 72.20 L233.49 71.75 L233.56 71.30 L233.61 70.84 L233.62 70.38 L233.61 69.93 L233.56 69.47 L233.49 69.02 L233.38 68.57 L233.25 68.14 L233.09 67.71 L232.90 67.29 L232.69 66.89 L232.44 66.50 L232.18 66.13 L231.89 65.77 L231.50 65.35 L204.79 38.65 L204.37 38.25 L204.02 37.96 L203.64 37.70 L203.25 37.46 L202.85 37.24 L202.43 37.05 L202.01 36.89 L201.57 36.76 L201.12 36.65 L200.67 36.58 L200.21 36.53 L199.76 36.52 L199.30 36.53 L198.84 36.58 L198.39 36.65 L197.95 36.76 L197.51 36.89 L197.08 37.05 L196.66 37.24 L196.26 37.46 L195.87 37.70 L195.50 37.96 L195.14 38.25 L194.73 38.65 L102.33 131.04 L101.99 131.36 L101.64 131.65 L101.27 131.92 L100.88 132.16 L100.47 132.37 L100.06 132.56 L99.63 132.72 L99.19 132.86 L98.74 132.96 L98.29 133.04 L97.84 133.08 L97.38 133.09 L96.92 133.08 L96.46 133.04 L96.01 132.96 L95.57 132.86 L95.13 132.72 L94.70 132.56 L94.28 132.37 L93.88 132.16 L93.49 131.92 L93.12 131.65 L92.76 131.36 L92.43 131.04 L92.11 130.71 L91.82 130.36 L91.56 129.98 L91.32 129.59 L91.10 129.19 L90.91 128.77 L90.75 128.35 L90.62 127.91 L90.51 127.46 L90.44 127.01 L90.39 126.55 L90.38 126.09 L90.38 112.59 L90.36 112.01 L90.31 111.54 L90.23 111.09 L90.13 110.63 L89.99 110.19 L89.83 109.76 L89.63 109.33 L89.41 108.93 L89.16 108.53 L88.89 108.16 L88.59 107.80 L88.27 107.47 L87.92 107.15 L87.56 106.86 L87.18 106.60 L86.78 106.36 L86.37 106.15 L85.94 105.96 L85.50 105.81 L85.06 105.68 L84.60 105.58 L84.14 105.52 L83.68 105.48 L83.22 105.48 L82.75 105.50 L82.29 105.56 L81.84 105.65 L81.39 105.76 L80.94 105.91 L80.51 106.09 L80.10 106.29 L79.59 106.58 L68.06 113.72 Z"/></svg>
+  <div id="tabs" role="tablist"></div>
+  <button id="plus" title="New tab (Ctrl+T): another project in this window">+</button>
+  <div id="drag" class="pywebview-drag-region"></div>
+  <div id="win"><button data-w="min" title="Minimize">&#8211;</button><button data-w="max" title="Maximize / restore">&#9633;</button><button data-w="close" class="x" title="Close">&#10005;</button></div>
+</div>
+<div id="frames"></div>
+<div id="menu" class="menu hidden"></div>
+<div id="ask" class="ov hidden"><div class="card" role="dialog" aria-labelledby="ask-t">
+  <h2 id="ask-t">Kiru is already open.</h2><p>Open a new window, a new tab, or switch to existing window?</p>
+  <div class="row"><button class="btn pri" data-a="window">New Window<small>a second Kiru window</small></button><button class="btn" data-a="tab">New Tab<small>here, in this window</small></button><button class="btn" data-a="switch">Switch to Existing<small>stay in this window</small></button></div>
+</div></div>
+<div id="sure" class="ov hidden"><div class="card" role="dialog"><h2 id="sure-t">Close this tab?</h2><p id="sure-p">It has unsaved changes.</p>
+  <div class="row"><button class="btn" data-s="no">Keep it open</button><button class="btn pri" data-s="yes">Close the tab</button></div></div></div>
+<script>
+"use strict";
+const $ = q => document.querySelector(q), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const K = window.KSHELL = { tabs: [], cur: null, seq: 0, pend: {} };
+try { const th = localStorage.getItem('kiru.theme'); if (th) document.documentElement.dataset.theme = th; const ac = localStorage.getItem('kiru.accentShell'); if (ac) document.documentElement.style.setProperty('--acc', ac); } catch (e) {}
+try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (/^kiru\.(autosave|timeline)\.(t[0-9a-z]+|nest)$/.test(k)) localStorage.removeItem(k); } } catch (e) {}      // (browser-side saves of tabs from an earlier run)
+const tabOf = id => K.tabs.find(t => t.id === id), winOf = t => t && t.frame.contentWindow;
+function paint() {
+  $('#tabs').innerHTML = K.tabs.map(t => `<button class="tab${t.id === K.cur ? ' on' : ''}${t.dirty ? ' dirty' : ''}" role="tab" data-id="${t.id}" title="${esc(t.title)}${t.dirty ? ' (unsaved changes)' : ''}. Right-click: Close Tab, Duplicate Tab"><span class="dot"></span><span class="nm">${esc(t.title)}</span><span class="x" data-x="${t.id}" title="Close tab (Ctrl+W)">&#10005;</span></button>`).join('');
+  document.title = (tabOf(K.cur) || {}).title ? tabOf(K.cur).title + ' - Kiru' : 'Kiru';
+}
+function newTab(opts) {
+  opts = opts || {}; const first = !K.tabs.length && !opts.dup, id = first ? '' : 't' + Date.now().toString(36).slice(-6) + (K.seq % 36).toString(36);
+  const n = ++K.seq, f = document.createElement('iframe'); f.allow = 'autoplay; microphone; clipboard-read; clipboard-write; fullscreen';
+  f.src = '/?frame=1' + (id ? '&tab=' + id : '');
+  const t = { id, key: 'k' + n, frame: f, title: opts.title || 'Project ' + n, dirty: false, named: false };
+  t.id = t.key;                               // (tabs are told apart by key here; "id" in the address is only the name of the tab's own saves)
+  if (opts.dup) K.pend[t.key] = opts.dup;
+  f.dataset.key = t.key; $('#frames').appendChild(f); K.tabs.push(t); show(t.key); return t;
+}
+function show(id) { const t = tabOf(id); if (!t) return; const was = tabOf(K.cur); if (was && was !== t) { try { const W = winOf(was); if (W && W.kiruTabHide) W.kiruTabHide(); } catch (e) {} } K.cur = id; for (const x of K.tabs) x.frame.classList.toggle('on', x.id === id); paint(); try { t.frame.contentWindow.focus(); } catch (e) {} }
+function ask2(title, text, yes) { return new Promise(res => { $('#sure-t').textContent = title; $('#sure-p').textContent = text; $('#sure [data-s=yes]').textContent = yes; $('#sure').classList.remove('hidden');
+  $('#sure').onclick = e => { const b = e.target.closest('[data-s]'); if (!b && e.target.id !== 'sure') return; $('#sure').classList.add('hidden'); res(!!b && b.dataset.s === 'yes'); }; }); }
+async function closeTab(id, sure) {
+  const t = tabOf(id); if (!t) return;
+  if (t.dirty && !sure && !(await ask2('Close this tab?', `"${t.title}" has unsaved changes. Closing the tab throws them away.`, 'Close the tab'))) return;
+  if (K.tabs.length === 1) { const n = newTab(); void n; }          // the last tab: a fresh one takes its place
+  const i = K.tabs.indexOf(t); K.tabs.splice(i, 1); try { const W = winOf(t); if (W && W.kiruTabClosing) W.kiruTabClosing(); } catch (e) {}
+  t.frame.remove(); if (K.cur === id) show((K.tabs[Math.min(i, K.tabs.length - 1)] || K.tabs[0]).id); else paint(); dirtyTell();
+}
+function dupTab(id) {
+  const t = tabOf(id), W = winOf(t); let data = null;
+  try { const F = W && W.projFile ? W.projFile() : null; if (F) data = JSON.stringify(F); } catch (e) {}
+  newTab({ title: t.title + ' copy', dup: data || 'null' });
+}
+function dirtyTell() { const any = K.tabs.some(t => t.dirty); try { if (window.pywebview && window.pywebview.api && window.pywebview.api.set_dirty) window.pywebview.api.set_dirty(any); } catch (e) {} }
+/* what a tab's page may ask of this window */
+K.bridge = frameWin => {
+  const t = K.tabs.find(x => { try { return x.frame.contentWindow === frameWin; } catch (e) { return false; } }); if (!t) return null;
+  const real = window.pywebview && window.pywebview.api;
+  return { desktop: !!real, key: t.key,
+    api: real ? Object.assign(Object.create(null), { win_min: () => real.win_min(), win_max: () => real.win_max(), win_close: () => real.win_close(), win_resize: (w, h) => real.win_resize(w, h),
+      set_dirty: d => { t.dirty = !!d; paint(); dirtyTell(); } }) : null,
+    dirty: d => { if (t.dirty !== !!d) { t.dirty = !!d; paint(); dirtyTell(); } },
+    title: s => { s = String(s || '').replace(/\.kiru$/i, '').slice(0, 60); if (s && s !== t.title) { t.title = s; t.named = true; paint(); } },
+    ready: () => { const d = K.pend[t.key]; delete K.pend[t.key]; if (d && d !== 'null') { try { frameWin.projectOpen(frameWin.JSON.parse(d), null, true); } catch (e) {} } },
+    key_: e => hot(e), newTab: () => newTab(), theme: th => { document.documentElement.dataset.theme = th || 'dark'; },
+    accent: c => { if (c) document.documentElement.style.setProperty('--acc', c); else document.documentElement.style.removeProperty('--acc'); try { localStorage.setItem('kiru.accentShell', c || ''); } catch (e) {} },
+    full: on => document.body.classList.toggle('full', !!on) };
+};
+function hot(e) {            // Ctrl+T new tab, Ctrl+W close tab, Ctrl+Tab / Ctrl+Shift+Tab next / previous. -> true when it was one of them
+  const k = (e.key || '').toLowerCase(), c = e.ctrlKey || e.metaKey; if (!c) return false;
+  if (k === 't' && !e.shiftKey && !e.altKey) { newTab(); return true; }
+  if (k === 'w' && !e.shiftKey && !e.altKey) { closeTab(K.cur); return true; }
+  if (k === 'tab') { const i = K.tabs.findIndex(t => t.id === K.cur), n = K.tabs.length; show(K.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id); return true; }
+  return false;
+}
+addEventListener('keydown', e => { if (hot(e)) e.preventDefault(); });
+$('#plus').onclick = () => newTab();
+$('#tabs').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); closeTab(tabOf(x.dataset.x) ? x.dataset.x : (K.tabs.find(t => t.key === x.dataset.x) || {}).id); return; } const b = e.target.closest('.tab'); if (b) show(b.dataset.id); };
+$('#tabs').addEventListener('auxclick', e => { const b = e.target.closest('.tab'); if (b && e.button === 1) { e.preventDefault(); closeTab(b.dataset.id); } });
+function menuAt(x, y, id) {
+  const m = $('#menu'); m.innerHTML = `<button data-m="close">Close Tab <kbd>Ctrl+W</kbd></button><button data-m="dup">Duplicate Tab</button><button data-m="new">New Tab <kbd>Ctrl+T</kbd></button><button data-m="others"${K.tabs.length < 2 ? ' disabled' : ''}>Close Other Tabs</button>`;
+  m.classList.remove('hidden'); m.style.left = Math.min(x, innerWidth - 210) + 'px'; m.style.top = Math.min(y, innerHeight - 170) + 'px';
+  m.onclick = async e => { const b = e.target.closest('[data-m]'); if (!b) return; m.classList.add('hidden'); const k = b.dataset.m;
+    if (k === 'close') closeTab(id); else if (k === 'dup') dupTab(id); else if (k === 'new') newTab(); else for (const t of K.tabs.slice()) if (t.id !== id) await closeTab(t.id); };
+}
+$('#tabs').addEventListener('contextmenu', e => { const b = e.target.closest('.tab'); if (!b) return; e.preventDefault(); menuAt(e.clientX, e.clientY, b.dataset.id); });
+addEventListener('mousedown', e => { if (!e.target.closest('#menu')) $('#menu').classList.add('hidden'); }, true);
+addEventListener('blur', () => $('#menu').classList.add('hidden'));
+addEventListener('contextmenu', e => { if (!e.target.closest('.tab')) e.preventDefault(); });
+addEventListener('beforeunload', e => { if ((window.pywebview && window.pywebview.api) || !K.tabs.some(t => t.dirty)) return; e.preventDefault(); e.returnValue = 'You have unsaved changes. Are you sure you want to close?'; return e.returnValue; });
+/* the desktop window */
+function desktopReady() { if (!(window.pywebview && window.pywebview.api)) return; document.body.classList.add('desktop'); dirtyTell();
+  $('#win').onclick = e => { const b = e.target.closest('button'); if (!b) return; const api = window.pywebview.api; if (b.dataset.w === 'min') api.win_min(); else if (b.dataset.w === 'max') api.win_max(); else api.win_close(); };
+  $('#drag').ondblclick = () => window.pywebview.api.win_max();
+  for (const t of K.tabs) { try { t.frame.contentWindow.dispatchEvent(new Event('pywebviewready')); } catch (e) {} } }
+addEventListener('pywebviewready', desktopReady); desktopReady();
+/* Kiru was started again while this window is open: the launcher asks through the engine, this window answers */
+let since = 0, asking = null;
+function front() { try { if (window.pywebview && window.pywebview.api && window.pywebview.api.win_front) window.pywebview.api.win_front(); else window.focus(); } catch (e) {} }
+function answer(id, a) { return fetch('/api/shell/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, answer: a }) }).catch(() => {}); }
+$('#ask').onclick = e => { const b = e.target.closest('[data-a]'); if (!b || asking == null) return; const id = asking; asking = null; $('#ask').classList.add('hidden'); if (b.dataset.a === 'tab') newTab(); answer(id, b.dataset.a); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && asking != null) { const id = asking; asking = null; $('#ask').classList.add('hidden'); answer(id, 'switch'); } });
+function modeNow() {          // the tool that is open in the tab on screen
+  try { const c = winOf(tabOf(K.cur)).document.body.classList; return c.contains('ani') ? 'animation' : c.contains('pup') ? 'puppet' : c.contains('img') ? 'image' : c.contains('tl') ? 'timeline' : 'video'; } catch (e) { return ''; } }
+async function poll() {
+  try { const j = await fetch('/api/shell/poll?since=' + since + '&mode=' + modeNow()).then(r => r.json());
+    for (const c of j.cmds || []) { since = Math.max(since, c.id);
+      if (c.cmd === 'ask') { front(); if (asking != null) answer(asking, 'switch'); asking = c.id; $('#ask').classList.remove('hidden'); }
+      else if (c.cmd === 'tab') { front(); newTab(); }
+      else if (c.cmd === 'focus') front(); }
+  } catch (e) {}
+  setTimeout(poll, 600);
+}
+fetch('/api/shell/poll?since=-1').then(r => r.json()).then(j => { since = j.last || 0; }).catch(() => {}).finally(poll);
+newTab();
+</script></body></html>

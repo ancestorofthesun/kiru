@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiru - AMV maker</title>
+<style>
+<!-- include css/base.css -->
+<!-- include css/controls.css -->
+<!-- include css/template-lab.css -->
+<!-- include css/timeline.css -->
+<!-- include css/templates.css -->
+<!-- include css/image-editor.css -->
+<!-- include css/puppet.css -->
+</style>
+</head>
+<body class="booting">
+<div id="boot" role="status" aria-live="polite">
+<style>
+/* the first thing the page draws: a full-screen loading screen. Everything else in the page stays hidden until it is done */
+body.booting > :not(#boot){visibility:hidden}
+#boot{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#eef0f6;
+  font:15px "Segoe UI",system-ui,sans-serif;user-select:none;cursor:default;opacity:1;transition:opacity .35s ease;visibility:visible;
+  background:radial-gradient(90% 70% at 8% 0%,rgba(59,29,110,.45),transparent 62%),radial-gradient(90% 70% at 100% 100%,rgba(15,92,79,.42),transparent 62%),#0b0b14}
+#boot.gone{opacity:0;pointer-events:none}
+#boot .bt-wrap{position:relative;width:148px;height:148px;display:grid;place-items:center}
+#boot .bt-ring{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(110,240,208,.14);border-top-color:#6ef0d0;border-right-color:rgba(110,240,208,.55);
+  box-shadow:0 0 22px rgba(110,240,208,.28);animation:btspin 1s linear infinite}
+@keyframes btspin{to{transform:rotate(360deg)}}
+/* every loading ring: one steady turn per second, timed by the clock (not by frames), so 60 / 144 / 240 Hz all look the same.
+   With "reduce motion" on (Windows: Animation effects off) other animations end at once, but a ring must not become a 0.01 ms blur. */
+.spin,.tut-spin{animation-duration:1s;animation-timing-function:linear;will-change:transform}
+@media (prefers-reduced-motion:reduce){.spin,.tut-spin,#boot .bt-ring{animation-duration:1s !important;animation-iteration-count:infinite !important;animation-timing-function:linear !important}}
+#boot .bt-mark{width:84px;height:84px;filter:drop-shadow(0 10px 26px rgba(110,240,208,.4))}
+#boot .bt-name{margin:0;font-size:30px;font-weight:650;letter-spacing:-.02em}
+#boot .bt-msg{margin:-10px 0 0;color:#aab0c2;font-size:14.5px;letter-spacing:.01em;min-height:20px}
+</style>
+<div class="bt-wrap"><div class="bt-ring"></div>
+<svg class="bt-mark" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="bt-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1733"/><stop offset="1" stop-color="#0a0a12"/></linearGradient><linearGradient id="bt-g" gradientUnits="userSpaceOnUse" x1="40" y1="34" x2="216" y2="222"><stop offset="0" stop-color="#6ef0d0"/><stop offset=".55" stop-color="#7fb2ff"/><stop offset="1" stop-color="#a48bff"/></linearGradient></defs>
+<rect width="256" height="256" rx="57.6" fill="url(#bt-bg)"/><rect x="1" y="1" width="254" height="254" rx="56.6" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2"/><g transform="translate(48.64 48.64) scale(.62)"><path fill="url(#bt-g)" fill-rule="evenodd" d="M35.88 34.01 L35.55 34.05 L35.23 34.10 L34.91 34.17 L34.60 34.27 L34.29 34.38 L33.99 34.52 L33.71 34.67 L33.43 34.84 L33.16 35.04 L32.91 35.24 L32.67 35.47 L32.45 35.71 L32.24 35.96 L32.05 36.22 L31.88 36.50 L31.72 36.79 L31.59 37.09 L31.47 37.39 L31.38 37.71 L31.30 38.03 L31.25 38.35 L31.22 38.67 L31.20 39.08 L31.20 61.47 L31.22 61.88 L31.25 62.20 L31.30 62.52 L31.38 62.84 L31.47 63.15 L31.58 63.45 L31.72 63.75 L31.87 64.04 L32.04 64.31 L32.23 64.58 L32.43 64.83 L32.65 65.07 L32.89 65.29 L33.20 65.55 L64.07 89.56 L64.40 89.80 L64.68 89.98 L64.97 90.14 L65.27 90.28 L65.58 90.39 L65.90 90.49 L66.22 90.57 L66.55 90.62 L66.87 90.65 L67.20 90.66 L67.53 90.65 L67.86 90.62 L68.19 90.57 L68.51 90.49 L68.83 90.39 L69.14 90.28 L69.44 90.14 L69.73 89.98 L70.01 89.80 L70.34 89.56 L101.21 65.55 L101.52 65.29 L101.76 65.07 L101.98 64.83 L102.18 64.58 L102.37 64.31 L102.54 64.04 L102.69 63.75 L102.83 63.45 L102.94 63.15 L103.03 62.84 L103.11 62.52 L103.16 62.20 L103.19 61.88 L103.20 61.47 L103.20 39.08 L103.19 38.67 L103.16 38.35 L103.11 38.03 L103.03 37.71 L102.94 37.39 L102.82 37.09 L102.69 36.79 L102.53 36.50 L102.36 36.22 L102.17 35.96 L101.96 35.71 L101.74 35.47 L101.50 35.24 L101.25 35.04 L100.98 34.84 L100.70 34.67 L100.41 34.52 L100.12 34.38 L99.81 34.27 L99.50 34.17 L99.18 34.10 L98.86 34.05 L98.53 34.01 L98.12 34.00 L36.29 34.00 Z M70.01 101.81 L69.73 101.98 L69.44 102.14 L69.14 102.28 L68.83 102.40 L68.51 102.49 L68.19 102.57 L67.86 102.62 L67.53 102.65 L67.20 102.67 L66.87 102.65 L66.55 102.62 L66.22 102.57 L65.90 102.49 L65.58 102.40 L65.27 102.28 L64.97 102.14 L64.68 101.98 L64.40 101.81 L64.13 101.61 L53.34 93.22 L53.01 92.97 L52.73 92.80 L52.44 92.64 L52.14 92.51 L51.84 92.39 L51.52 92.29 L51.21 92.22 L50.88 92.16 L50.56 92.13 L50.23 92.11 L49.90 92.12 L49.57 92.15 L49.25 92.21 L48.93 92.28 L48.62 92.37 L48.31 92.49 L48.01 92.62 L47.72 92.78 L47.44 92.95 L47.17 93.14 L46.92 93.35 L46.68 93.57 L46.45 93.81 L46.25 94.06 L46.05 94.33 L45.88 94.61 L45.73 94.90 L45.59 95.19 L45.47 95.50 L45.38 95.81 L45.30 96.13 L45.25 96.46 L45.22 96.78 L45.20 97.19 L45.20 216.92 L45.22 217.33 L45.25 217.65 L45.30 217.97 L45.38 218.29 L45.47 218.61 L45.59 218.91 L45.72 219.21 L45.88 219.50 L46.05 219.78 L46.24 220.04 L46.45 220.29 L46.67 220.53 L46.91 220.76 L47.16 220.96 L47.43 221.16 L47.71 221.33 L47.99 221.48 L48.29 221.62 L48.60 221.73 L48.91 221.83 L49.23 221.90 L49.55 221.95 L49.88 221.99 L50.29 222.00 L84.12 222.00 L84.53 221.99 L84.86 221.95 L85.18 221.90 L85.50 221.83 L85.81 221.73 L86.12 221.62 L86.41 221.48 L86.70 221.33 L86.98 221.16 L87.25 220.96 L87.50 220.76 L87.74 220.53 L87.96 220.29 L88.17 220.04 L88.36 219.78 L88.53 219.50 L88.69 219.21 L88.82 218.91 L88.94 218.61 L89.03 218.29 L89.11 217.97 L89.16 217.65 L89.19 217.33 L89.20 216.92 L89.20 145.08 L89.22 144.75 L89.25 144.42 L89.30 144.10 L89.38 143.78 L89.47 143.47 L89.59 143.16 L89.72 142.86 L89.87 142.58 L90.05 142.30 L90.24 142.03 L90.45 141.78 L90.67 141.54 L90.91 141.32 L91.16 141.11 L91.43 140.92 L91.70 140.75 L91.99 140.59 L92.29 140.46 L92.60 140.34 L92.91 140.25 L93.23 140.17 L93.55 140.12 L93.88 140.09 L94.20 140.08 L94.53 140.09 L94.86 140.12 L95.18 140.17 L95.50 140.25 L95.81 140.34 L96.12 140.46 L96.42 140.59 L96.70 140.75 L96.98 140.92 L97.25 141.11 L97.50 141.32 L97.74 141.54 L176.68 220.48 L176.98 220.76 L177.23 220.96 L177.49 221.16 L177.77 221.33 L178.06 221.48 L178.36 221.62 L178.66 221.73 L178.98 221.83 L179.30 221.90 L179.62 221.95 L179.94 221.99 L180.35 222.00 L211.16 222.00 L211.57 221.99 L211.89 221.95 L212.22 221.90 L212.54 221.83 L212.85 221.73 L213.15 221.62 L213.45 221.48 L213.74 221.33 L214.02 221.16 L214.28 220.96 L214.54 220.76 L214.84 220.48 L223.28 212.04 L223.56 211.74 L223.76 211.49 L223.95 211.22 L224.13 210.94 L224.28 210.65 L224.41 210.36 L224.53 210.05 L224.63 209.74 L224.70 209.42 L224.75 209.10 L224.78 208.77 L224.80 208.44 L224.78 208.12 L224.75 207.79 L224.70 207.47 L224.63 207.15 L224.53 206.84 L224.41 206.53 L224.28 206.23 L224.13 205.94 L223.95 205.67 L223.76 205.40 L223.56 205.15 L223.28 204.85 L159.96 141.54 L159.74 141.30 L159.53 141.04 L159.34 140.78 L159.17 140.50 L159.01 140.21 L158.88 139.91 L158.76 139.61 L158.67 139.29 L158.59 138.98 L158.54 138.65 L158.51 138.33 L158.50 138.00 L158.51 137.67 L158.54 137.35 L158.59 137.02 L158.67 136.71 L158.76 136.39 L158.88 136.09 L159.01 135.79 L159.17 135.50 L159.34 135.22 L159.53 134.96 L159.74 134.70 L159.96 134.46 L223.28 71.15 L223.56 70.85 L223.76 70.60 L223.95 70.33 L224.13 70.06 L224.28 69.77 L224.41 69.47 L224.53 69.16 L224.63 68.85 L224.70 68.53 L224.75 68.21 L224.78 67.88 L224.80 67.56 L224.78 67.23 L224.75 66.90 L224.70 66.58 L224.63 66.26 L224.53 65.95 L224.41 65.64 L224.28 65.35 L224.13 65.06 L223.95 64.78 L223.76 64.51 L223.56 64.26 L223.28 63.96 L199.35 40.04 L199.05 39.76 L198.80 39.55 L198.53 39.36 L198.26 39.19 L197.97 39.03 L197.67 38.90 L197.36 38.78 L197.05 38.69 L196.73 38.61 L196.41 38.56 L196.08 38.53 L195.76 38.52 L195.43 38.53 L195.10 38.56 L194.78 38.61 L194.46 38.69 L194.15 38.78 L193.84 38.90 L193.55 39.03 L193.26 39.19 L192.98 39.36 L192.71 39.55 L192.46 39.76 L192.16 40.04 L97.74 134.46 L97.50 134.68 L97.25 134.89 L96.98 135.08 L96.70 135.25 L96.42 135.41 L96.12 135.54 L95.81 135.66 L95.50 135.75 L95.18 135.83 L94.86 135.88 L94.53 135.91 L94.20 135.92 L93.88 135.91 L93.55 135.88 L93.23 135.83 L92.91 135.75 L92.60 135.66 L92.29 135.54 L91.99 135.41 L91.70 135.25 L91.43 135.08 L91.16 134.89 L90.91 134.68 L90.67 134.46 L90.45 134.22 L90.24 133.97 L90.05 133.70 L89.87 133.42 L89.72 133.14 L89.59 132.84 L89.47 132.53 L89.38 132.22 L89.30 131.90 L89.25 131.58 L89.22 131.25 L89.20 130.92 L89.20 97.19 L89.19 96.78 L89.16 96.46 L89.11 96.13 L89.03 95.81 L88.94 95.50 L88.82 95.19 L88.68 94.90 L88.53 94.61 L88.35 94.33 L88.16 94.06 L87.95 93.81 L87.73 93.57 L87.49 93.35 L87.24 93.14 L86.97 92.95 L86.69 92.78 L86.40 92.62 L86.10 92.49 L85.79 92.37 L85.48 92.28 L85.16 92.21 L84.84 92.15 L84.51 92.12 L84.18 92.11 L83.85 92.13 L83.53 92.16 L83.20 92.22 L82.89 92.29 L82.57 92.39 L82.27 92.51 L81.97 92.64 L81.68 92.80 L81.40 92.97 L81.07 93.22 L70.27 101.61 Z"/></g></svg></div>
+<p class="bt-name" data-noi18n>Kiru</p>
+<p class="bt-msg" id="boot-msg" data-noi18n>Loading&hellip;</p>
+</div>
+<script>
+/* Every 500 ms: is the engine there? (fetch /api/status). When it answers 200 OK and the editor below has been built,
+   the loading screen is hidden and the editor is shown. */
+(function () {
+  var box = document.getElementById('boot'), msg = document.getElementById('boot-msg'), alive = false, done = false, tries = 0;
+  function reveal() {
+    if (done || !alive || document.readyState !== 'complete') return;
+    done = true; clearInterval(timer);
+    document.body.classList.remove('booting');                     // show the editor
+    box.classList.add('gone');                                     // fade the loading screen out (clicks pass through at once)
+    setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 400);
+    try { fetch('/api/ready', { method: 'POST' }); } catch (e) {}  // now the engine may start its heavy background work
+  }
+  function ask() {
+    tries++;
+    fetch('/api/status', { cache: 'no-store' }).then(function (r) { if (r.status === 200) { alive = true; reveal(); } }).catch(function () {});
+    if (tries === 16) msg.textContent = 'Still loading\u2026';
+  }
+  var timer = setInterval(function () { if (alive) reveal(); else ask(); }, 500);
+  ask(); window.addEventListener('load', reveal);
+})();
+</script>
+<nav class="rail" id="rail" aria-label="Steps and tools">
+  <div class="logo" title="Kiru - the open-source AMV maker"><svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="kg1" gradientUnits="userSpaceOnUse" x1="40" y1="34" x2="216" y2="222"><stop offset="0" stop-color="var(--accent)"/><stop offset=".55" stop-color="var(--accent3)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs><path fill="url(#kg1)" fill-rule="evenodd" d="M28.92 34.02 L28.46 34.06 L28.01 34.14 L27.57 34.24 L27.13 34.38 L26.70 34.54 L26.28 34.73 L25.88 34.94 L25.49 35.18 L25.12 35.45 L24.76 35.74 L24.43 36.05 L24.12 36.39 L23.83 36.74 L23.56 37.11 L23.32 37.50 L23.10 37.91 L22.91 38.32 L22.75 38.75 L22.62 39.19 L22.52 39.64 L22.44 40.09 L22.40 40.54 L22.38 41.11 L22.38 63.99 L22.39 64.54 L22.44 64.99 L22.51 65.43 L22.61 65.86 L22.73 66.29 L22.88 66.70 L23.06 67.11 L23.27 67.51 L23.49 67.89 L23.75 68.25 L24.02 68.60 L24.32 68.93 L24.63 69.24 L24.97 69.53 L25.32 69.80 L25.79 70.11 L60.60 91.66 L61.09 91.94 L61.50 92.14 L61.92 92.32 L62.35 92.46 L62.79 92.58 L63.24 92.67 L63.69 92.73 L64.15 92.76 L64.61 92.76 L65.06 92.73 L65.51 92.67 L65.96 92.58 L66.40 92.46 L66.83 92.32 L67.25 92.14 L67.66 91.94 L68.16 91.66 L102.97 70.11 L103.43 69.80 L103.78 69.53 L104.12 69.24 L104.44 68.93 L104.73 68.60 L105.01 68.25 L105.26 67.89 L105.49 67.51 L105.69 67.11 L105.87 66.70 L106.02 66.29 L106.15 65.86 L106.25 65.43 L106.32 64.99 L106.36 64.54 L106.38 63.99 L106.38 41.11 L106.36 40.54 L106.31 40.09 L106.24 39.64 L106.14 39.19 L106.00 38.75 L105.84 38.32 L105.65 37.91 L105.44 37.50 L105.19 37.11 L104.93 36.74 L104.64 36.39 L104.32 36.05 L103.99 35.74 L103.64 35.45 L103.26 35.18 L102.88 34.94 L102.47 34.73 L102.05 34.54 L101.63 34.38 L101.19 34.24 L100.74 34.14 L100.29 34.06 L99.83 34.02 L99.26 34.00 L29.49 34.00 Z M67.67 113.95 L67.26 114.15 L66.83 114.32 L66.40 114.47 L65.96 114.59 L65.51 114.67 L65.06 114.73 L64.61 114.76 L64.15 114.76 L63.69 114.73 L63.24 114.67 L62.79 114.59 L62.35 114.47 L61.92 114.32 L61.50 114.15 L61.09 113.95 L60.69 113.72 L49.16 106.58 L48.66 106.29 L48.24 106.09 L47.81 105.91 L47.37 105.76 L46.92 105.65 L46.46 105.56 L46.00 105.50 L45.54 105.48 L45.07 105.48 L44.61 105.52 L44.15 105.58 L43.70 105.68 L43.25 105.81 L42.81 105.96 L42.39 106.15 L41.97 106.36 L41.57 106.60 L41.19 106.86 L40.83 107.15 L40.49 107.47 L40.17 107.80 L39.87 108.16 L39.59 108.53 L39.35 108.93 L39.12 109.33 L38.93 109.76 L38.76 110.19 L38.63 110.63 L38.52 111.09 L38.44 111.54 L38.40 112.01 L38.38 112.59 L38.38 214.89 L38.40 215.46 L38.44 215.91 L38.52 216.36 L38.62 216.81 L38.75 217.25 L38.91 217.68 L39.10 218.09 L39.32 218.50 L39.56 218.89 L39.83 219.26 L40.12 219.61 L40.43 219.95 L40.76 220.26 L41.12 220.55 L41.49 220.82 L41.88 221.06 L42.28 221.27 L42.70 221.46 L43.13 221.62 L43.57 221.76 L44.01 221.86 L44.46 221.94 L44.92 221.98 L45.49 222.00 L83.26 222.00 L83.83 221.98 L84.29 221.94 L84.74 221.86 L85.19 221.76 L85.63 221.62 L86.05 221.46 L86.47 221.27 L86.88 221.06 L87.26 220.82 L87.64 220.55 L87.99 220.26 L88.32 219.95 L88.64 219.61 L88.93 219.26 L89.19 218.89 L89.44 218.50 L89.65 218.09 L89.84 217.68 L90.00 217.25 L90.14 216.81 L90.24 216.36 L90.31 215.91 L90.36 215.46 L90.38 214.89 L90.38 149.91 L90.39 149.45 L90.44 148.99 L90.51 148.54 L90.62 148.09 L90.75 147.65 L90.91 147.23 L91.10 146.81 L91.32 146.41 L91.56 146.02 L91.82 145.64 L92.11 145.29 L92.43 144.96 L92.76 144.64 L93.12 144.35 L93.49 144.08 L93.88 143.84 L94.28 143.63 L94.70 143.44 L95.13 143.28 L95.57 143.14 L96.01 143.04 L96.46 142.96 L96.92 142.92 L97.38 142.91 L97.84 142.92 L98.29 142.96 L98.74 143.04 L99.19 143.14 L99.63 143.28 L100.06 143.44 L100.47 143.63 L100.88 143.84 L101.27 144.08 L101.64 144.35 L101.99 144.64 L102.33 144.96 L177.24 219.87 L177.66 220.26 L178.01 220.55 L178.38 220.82 L178.77 221.06 L179.18 221.27 L179.59 221.46 L180.02 221.62 L180.46 221.76 L180.91 221.86 L181.36 221.94 L181.81 221.98 L182.39 222.00 L217.13 222.00 L217.70 221.98 L218.15 221.94 L218.61 221.86 L219.05 221.76 L219.49 221.62 L219.92 221.46 L220.34 221.27 L220.74 221.06 L221.13 220.82 L221.50 220.55 L221.85 220.26 L222.27 219.87 L231.50 210.65 L231.89 210.23 L232.18 209.87 L232.44 209.50 L232.69 209.11 L232.90 208.71 L233.09 208.29 L233.25 207.86 L233.38 207.43 L233.49 206.98 L233.56 206.53 L233.61 206.07 L233.62 205.62 L233.61 205.16 L233.56 204.70 L233.49 204.25 L233.38 203.80 L233.25 203.37 L233.09 202.94 L232.90 202.52 L232.69 202.12 L232.44 201.73 L232.18 201.36 L231.89 201.00 L231.50 200.58 L173.86 142.95 L173.55 142.62 L173.26 142.26 L172.99 141.89 L172.75 141.50 L172.53 141.10 L172.34 140.68 L172.18 140.25 L172.05 139.81 L171.94 139.37 L171.87 138.91 L171.83 138.46 L171.81 138.00 L171.83 137.54 L171.87 137.09 L171.94 136.63 L172.05 136.19 L172.18 135.75 L172.34 135.32 L172.53 134.90 L172.75 134.50 L172.99 134.11 L173.26 133.74 L173.55 133.38 L173.86 133.05 L231.50 75.42 L231.89 75.00 L232.18 74.64 L232.44 74.27 L232.69 73.88 L232.90 73.48 L233.09 73.06 L233.25 72.63 L233.38 72.20 L233.49 71.75 L233.56 71.30 L233.61 70.84 L233.62 70.38 L233.61 69.93 L233.56 69.47 L233.49 69.02 L233.38 68.57 L233.25 68.14 L233.09 67.71 L232.90 67.29 L232.69 66.89 L232.44 66.50 L232.18 66.13 L231.89 65.77 L231.50 65.35 L204.79 38.65 L204.37 38.25 L204.02 37.96 L203.64 37.70 L203.25 37.46 L202.85 37.24 L202.43 37.05 L202.01 36.89 L201.57 36.76 L201.12 36.65 L200.67 36.58 L200.21 36.53 L199.76 36.52 L199.30 36.53 L198.84 36.58 L198.39 36.65 L197.95 36.76 L197.51 36.89 L197.08 37.05 L196.66 37.24 L196.26 37.46 L195.87 37.70 L195.50 37.96 L195.14 38.25 L194.73 38.65 L102.33 131.04 L101.99 131.36 L101.64 131.65 L101.27 131.92 L100.88 132.16 L100.47 132.37 L100.06 132.56 L99.63 132.72 L99.19 132.86 L98.74 132.96 L98.29 133.04 L97.84 133.08 L97.38 133.09 L96.92 133.08 L96.46 133.04 L96.01 132.96 L95.57 132.86 L95.13 132.72 L94.70 132.56 L94.28 132.37 L93.88 132.16 L93.49 131.92 L93.12 131.65 L92.76 131.36 L92.43 131.04 L92.11 130.71 L91.82 130.36 L91.56 129.98 L91.32 129.59 L91.10 129.19 L90.91 128.77 L90.75 128.35 L90.62 127.91 L90.51 127.46 L90.44 127.01 L90.39 126.55 L90.38 126.09 L90.38 112.59 L90.36 112.01 L90.31 111.54 L90.23 111.09 L90.13 110.63 L89.99 110.19 L89.83 109.76 L89.63 109.33 L89.41 108.93 L89.16 108.53 L88.89 108.16 L88.59 107.80 L88.27 107.47 L87.92 107.15 L87.56 106.86 L87.18 106.60 L86.78 106.36 L86.37 106.15 L85.94 105.96 L85.50 105.81 L85.06 105.68 L84.60 105.58 L84.14 105.52 L83.68 105.48 L83.22 105.48 L82.75 105.50 L82.29 105.56 L81.84 105.65 L81.39 105.76 L80.94 105.91 L80.51 106.09 L80.10 106.29 L79.59 106.58 L68.06 113.72 Z"/></svg><span>Kiru</span></div>
+  <div class="appmode" id="appmode" title="Five tools, one app. Your work in each stays put when you switch.">
+    <button data-m="video" class="on" title="Beat Sync: the guided, music-first editor">Beat Sync</button><button data-m="timeline" title="Timeline: the manual multi-track editor">Timeline</button><button data-m="image" title="Image Editor: layers, cut-outs, text, paint">Image</button><button data-m="puppet" title="Puppet: cut-out characters that bounce to the beat">Puppet</button><button data-m="animation" title="Animation: scenes and music videos that move to the beat">Animation</button></div>
+  <div class="steps" id="steps">
+    <button data-step="structure" class="on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><b>1</b><span>Structure</span></button>
+    <button data-step="clips" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3.5"/><path d="M8 4v16M16 4v16M3 9.3h5M3 14.7h5M16 9.3h5M16 14.7h5"/></svg><b>2</b><span>Clips</span></button>
+    <button data-step="velocity" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><b>3</b><span>Velocity</span></button>
+    <button data-step="pulse" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7H21"/></svg><b>4</b><span>Pulse</span></button>
+    <button data-step="trans" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="9" height="13" rx="2.5"/><path d="M15 5.5h3.5A2.5 2.5 0 0 1 21 8v8a2.5 2.5 0 0 1-2.5 2.5H15" stroke-dasharray="2.6 2.6"/><path d="M9 12h8M14.5 9.5 17 12l-2.5 2.5"/></svg><b>5</b><span>Transitions</span></button>
+    <button data-step="overlays" disabled class="substep"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><b>5</b><span>Polish</span></button>
+    <button data-step="polish" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><b>6</b><span>Polish</span></button>
+    <button data-step="render" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><b>7</b><span>Export</span></button>
+  </div>
+  <div class="rail-sp"></div>
+  <div class="rail-tools">
+  <div class="aspect" id="proj-box">
+    <button id="btn-proj" class="rb" title="Project: save, open, start new. Your edit is also autosaved in this browser."><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="l1">Project</span></button>
+    <div class="pop hidden menu" id="proj-pop">
+      <div class="pop-h">Project</div>
+      <button id="pj-save"><b>Save project</b><span>a small .kiru file &middot; Ctrl+S</span></button>
+      <button id="pj-open"><b>Open project&hellip;</b><span>continue a saved edit &middot; Ctrl+O</span></button>
+      <button id="pj-new"><b>New project</b><span>start with an empty editor</span></button>
+      <button id="pj-style"><b>My styles&hellip;</b><span>save the look of this edit, reuse it on the next</span></button>
+      <div class="pop-note" id="pj-note">Autosave is on: this browser remembers your edit.</div>
+    </div>
+  </div>
+  <button id="btn-queue" class="rb" title="Export Queue: edits rendered one after another (e.g. overnight)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="l1">Queue</span><span class="q-badge" id="q-badge"></span></button>
+  <button id="btn-device" class="rb" title="Performance: how Kiru is tuned for this PC (low-end, balanced, high-end, or automatic)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17.5a8 8 0 1 1 14 0"/><path d="M12 13.5 15.5 9"/><circle cx="12" cy="13.5" r="1.3"/></svg><span class="l1" id="device-lab">Speed</span></button>
+  <button id="btn-help" class="rb help-btn" title="Step-by-step guide for this screen (F1)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8M12 17.2v.1"/></svg><span class="l1">Help</span></button>
+  <button id="btn-settings" class="rb" title="Settings: theme, language, performance, audio devices, the guide"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.5z"/></svg><span class="l1">Settings</span></button>
+  <button id="btn-theme" class="rb" title="Light / dark mode"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-moon"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><span class="l1">Theme</span></button>
+  </div>
+</nav>
+<header class="pywebview-drag-region">
+  <div class="mode-title pywebview-drag-region"><b id="mode-t">Timeline</b><span id="mode-s">manual multi-track editor</span></div>
+  <button id="btn-song" class="btn ghost"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Load song</button>
+  <div id="song-chip" class="chip-song hidden"><span id="song-name"></span><span id="song-bpm"></span>
+    <button id="btn-range" class="link" title="Pick a different part of the song and analyze again">Change range</button></div>
+  <div class="gbar" id="gbar">
+    <button id="g-undo" class="btn ghost" disabled title="Undo the last change (Ctrl+Z)">&#8630;<span class="bl">Undo</span></button>
+    <button id="g-redo" class="btn ghost" disabled title="Redo (Ctrl+Shift+Z)">&#8631;<span class="bl">Redo</span></button>
+    <i></i>
+    <button id="g-save" class="btn ghost" title="Save Project: a .kiru file with this edit (Ctrl+S)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span class="bl">Save Project</span></button>
+    <button id="g-open" class="btn ghost" title="Open Project: continue a saved .kiru file (Ctrl+O)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="bl">Open Project</span></button>
+  </div>
+  <div class="gvol" id="gvol" title="Preview volume: how loud Kiru plays here. It does not change the exported video.">
+    <button id="g-mute" class="btn ghost" title="Mute / unmute the preview"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="wv" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11"/><path class="mx" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+    <input type="range" id="g-vol" min="0" max="100" step="1" value="100" aria-label="Preview volume">
+  </div>
+  <div class="spacer"></div>
+  <span class="sys" title="FFmpeg and librosa do the work on this PC"><span class="pill" id="p-ffmpeg">ffmpeg &hellip;</span><span class="pill" id="p-librosa">librosa &hellip;</span></span>
+  <div class="aspect" id="aspect-box">
+    <button id="aspect-btn" class="btn ghost" title="Output shape for the preview and the export"><span class="ar-ic"></span><span id="aspect-lab">16:9</span></button>
+    <div class="pop hidden" id="orient">
+      <div class="pop-h">Aspect ratio</div>
+      <button data-o="landscape" class="on"><i style="--w:16;--h:9"></i><b>16:9</b><span>YouTube &middot; 1920&times;1080</span></button>
+      <button data-o="portrait"><i style="--w:9;--h:16"></i><b>9:16</b><span>TikTok &middot; Reels &middot; Shorts &middot; 1080&times;1920</span></button>
+      <button data-o="square"><i style="--w:12;--h:12"></i><b>1:1</b><span>Square post &middot; 1080&times;1080</span></button>
+      <button data-o="tall"><i style="--w:12;--h:15"></i><b>4:5</b><span>Instagram feed &middot; 1080&times;1350</span></button>
+      <button data-o="wide"><i style="--w:21;--h:9"></i><b>21:9</b><span>Cinematic ultrawide &middot; 2560&times;1080</span></button>
+    </div>
+  </div>
+  <select id="perf-sel" class="perf-sel" title="Preview performance: Standard keeps every effect in the preview; High-Performance keeps playback smooth (all effects are still in the export)">
+    <option value="standard">Standard preview</option><option value="high">Fast preview</option></select>
+  <span id="as-ind" class="as-ind" title="Kiru is saving your work (auto-save)"><i></i><span id="as-txt">Saving&hellip;</span></span>
+  <button id="bg-chip" class="bg-chip hidden" title="An export is running in the background. Click to open the Export Queue."><i></i><span id="bg-chip-t"></span><span class="bgbar"><b id="bg-chip-b"></b></span></button>
+  <button id="g-totl" class="btn ghost hidden" title="Send this Beat Sync edit to the Timeline as it is right now, finished or not: every cut that has a clip, with its effects, plus the song. Beat Sync keeps its own copy.">&#10148; Send to Timeline</button>
+  <button id="top-proxy" class="btn ghost tl-tog" title="Proxy ON: the Timeline plays light copies of your clips (smooth on any PC). OFF: full resolution. The export always uses the originals.">Proxy: ON</button>
+  <button id="btn-render" class="btn primary" disabled>Export</button>
+  <div class="win-ctl" id="win-ctl"><button data-w="min" title="Minimize">&#8211;</button><button data-w="max" title="Maximize / restore">&#9633;</button><button data-w="close" class="x" title="Close">&#10005;</button></div>
+</header>
+
+<section id="songbar" class="darkzone">
+  <canvas id="wave"></canvas>
+  <div id="wave-empty" class="wave-empty">Drop a song here, or&nbsp;<u>click to choose one</u></div>
+  <div id="wave-info" class="wave-info hidden"></div>
+
+</section>
+
+<!-- include html/beat-sync.html -->
+<!-- include html/image-editor.html -->
+<!-- include html/puppet.html -->
+<!-- include html/animation.html -->
+<!-- include html/timeline.html -->
+<!-- include html/dialogs.html -->
+<script>/*KIRU_SETTINGS*/</script>
+<script>
+<!-- include js/core.js -->
+<!-- include js/transitions-3d.js -->
+<!-- include js/sections.js -->
+<!-- include js/cut-panel.js -->
+<!-- include js/velocity.js -->
+<!-- include js/motion-box.js -->
+<!-- include js/pulse-transitions.js -->
+<!-- include js/intro-polish.js -->
+<!-- include js/preview.js -->
+<!-- include js/cards.js -->
+<!-- include js/cutout-animator.js -->
+<!-- include js/beat-tools.js -->
+<!-- include js/visualizer.js -->
+<!-- include js/track-object.js -->
+<!-- include js/overlays.js -->
+<!-- include js/look.js -->
+<!-- include js/device.js -->
+<!-- include js/song-layers.js -->
+<!-- include js/render-queue.js -->
+<!-- include js/assistant.js -->
+<!-- include js/styles.js -->
+<!-- include js/projects.js -->
+<!-- include js/text-engine.js -->
+<!-- include js/timeline.js -->
+<!-- include js/background-builder.js -->
+<!-- include js/timeline-tracks.js -->
+<!-- include js/effect-controls.js -->
+<!-- include js/timeline-text.js -->
+<!-- include js/background-removal.js -->
+<!-- include js/timeline-color.js -->
+<!-- include js/timeline-tools.js -->
+<!-- include js/effects-library.js -->
+<!-- include js/window-transitions.js -->
+<!-- include js/timeline-tracking.js -->
+<!-- include js/send-between.js -->
+<!-- include js/image-editor.js -->
+<!-- include js/image-templates.js -->
+<!-- include js/image-labels.js -->
+<!-- include js/image-tools.js -->
+<!-- include js/voice.js -->
+<!-- include js/puppet.js -->
+<!-- include js/animation.js -->
+<!-- include js/undo.js -->
+<!-- include js/settings.js -->
+<!-- include js/help.js -->
+<!-- include js/languages.js -->
+<!-- include js/pickers.js -->
+<!-- include js/cut-extras.js -->
+<!-- include js/free-cards.js -->
+<!-- include js/fix-cutout.js -->
+<!-- include js/content-aware-fill.js -->
+<!-- include js/curves.js -->
+<!-- include js/manga.js -->
+<!-- include js/icons.js -->
+</script>
+</body>
+</html>

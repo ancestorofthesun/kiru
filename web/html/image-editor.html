@@ -1,0 +1,205 @@
+<section id="imgapp" class="hidden">
+  <div class="im-tools" id="im-tools">
+    <button data-t="move" class="on" title="Move &amp; Free Transform (V) &middot; Ctrl+T shows the handles"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></span><span class="lb">Move</span></button>
+    <button data-t="rect" title="Rectangle select (M) &middot; Shift = a square &middot; Shift = add, Alt = subtract"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="1.5" stroke-dasharray="3 3"/></svg></span><span class="lb">Marquee</span></button>
+    <button data-t="ell" title="Ellipse select (M again, or Shift+M) &middot; drag an oval, Shift = a circle &middot; Shift = add, Alt = subtract"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="3 2.6"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg></span><span class="lb">Ellipse</span></button>
+    <button data-t="lasso" title="Freeform (Lasso) select (L): draw any shape by hand &middot; Shift = add, Alt = subtract"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10c0-3.5 3.6-6 8-6s8 2.5 8 6-3.6 6-8 6c-1.2 0-2.3-.2-3.3-.5"/><path d="M8.7 15.5c.6 1.6-.2 3.6-2.7 4.5"/><circle cx="7.5" cy="14.5" r="1.6"/></svg></span><span class="lb">Lasso</span></button>
+    <button data-t="wand" title="Magic Wand (W): click a colour to select everything like it"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L16 8M14 6l4 4"/><path d="M19 3v3M17.5 4.5h3M8 3v2M7 4h2M20 12v2M19 13h2"/></svg></span><span class="lb">Wand</span></button>
+    <button data-t="qsel" title="Selection Brush (A): paint over a thing and the selection snaps to its edges &middot; Alt = take away"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-7 7-6-6z"/><path d="M7 11c-2.500 1-3.500 3-3.500 6 3 0 5-1 6-3.500"/><circle cx="18" cy="18" r="3.200" stroke-dasharray="2 2"/></svg></span><span class="lb">Sel. brush</span></button>
+    <button data-t="brush" title="Brush (B): paint on the layer"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-8.5 8.5-6-6z"/><path d="M5.5 12.5c-2 1-2.5 3-2.5 6 3 0 5-.5 6-2.5"/></svg></span><span class="lb">Brush</span></button>
+    <button data-t="eraser" title="Eraser (E): rub pixels away"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20l-4.5-4.5a2 2 0 010-2.8L13 3.2a2 2 0 012.8 0l5 5a2 2 0 010 2.8L11.5 20zM8 20h12M8.5 8.5l7 7"/></svg></span><span class="lb">Eraser</span></button>
+    <button data-t="text" title="Text (T) &middot; click the canvas and type"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></span><span class="lb">Text</span></button>
+    <button data-t="shape" title="Shape (U) &middot; drag to draw, Shift = square / circle"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="11" height="11" rx="2"/><circle cx="15" cy="15" r="5.5"/></svg></span><span class="lb">Shape</span></button>
+    <button data-t="pick" title="Eyedropper (I): click the picture to pick up its colour"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l4 4M12.5 7.5l4 4L8 20H4v-4z"/><path d="M15 3.5a2.5 2.5 0 013.5 0l2 2a2.5 2.5 0 010 3.5L18 11.500 12.5 6z"/></svg></span><span class="lb">Picker</span></button>
+    <span class="im-tsep"></span>
+    <button data-t="sep" title="Separate Layer (G): draw a rough line INSIDE a shape (a paper scrap, a tile, a sticker). Kiru snaps the whole shape onto its own layer, with a transparent background"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4-8 4z"/><path d="M4 13l8 4 8-4" stroke-dasharray="2.5 2.5"/><path d="M4 17l8 4 8-4"/></svg></span><span class="lb">Separate</span></button>
+    <button data-t="mark" title="Mark Object (O): draw a rough loop around a person / thing, the app snaps the exact outline"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8a7 7 0 0114 0v6a7 7 0 01-14 0z" stroke-dasharray="3 3"/><circle cx="12" cy="11" r="2.5"/></svg></span><span class="lb">Mark</span></button>
+    <button data-t="refine" title="Refine Edge (R): scribble green over what to keep, red over what to remove - the automatic cut-out snaps to the real edges"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c4-1 5-4 8-8s5-6 8-7"/><path d="M4 14c2-.5 3-2 4-3.500"/></svg></span><span class="lb">Refine</span></button>
+    <button data-t="poly" title="Manual cut-out (P): click point by point around the shape, double-click to close"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 6-3 10H7L4 9z"/></svg></span><span class="lb">Polygon</span></button>
+    <button data-t="pen" title="Pen (N): draw a path with smooth curves. Click = a corner point; click and drag = a curved point (the two handles bend the line). Drag a point or a handle to adjust it. Click the first point (or press Enter) to close the path: it becomes a selection you can cut out, mask or use with any area effect."><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.500-7.500L2 2l3.500 14.500L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></span><span class="lb">Pen</span></button>
+    <button data-t="hand" title="Hand (H) &middot; or hold Space and drag"><span class="ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12V6a1.500 1.500 0 013 0v5M11 11V4.500a1.500 1.500 0 013 0V11M14 11V6a1.500 1.500 0 013 0v8c0 4-2.500 7-6.500 7-3 0-4.500-1.500-6-4l-2-4a1.500 1.500 0 012.600-1.500L8 14"/></svg></span><span class="lb">Hand</span></button>
+  </div>
+  <div class="im-center">
+    <div class="im-bar">
+      <button class="btn sm" id="im-new" title="New blank canvas">&#9633;<span class="bl"> New</span></button>
+      <button class="btn sm" id="im-open" title="Open an image (or a video: one still of it)">&#128193; Open<span class="bl"> image</span></button>
+      <button class="btn sm" id="im-media" title="Project media: every picture and video you have in Beat Sync and in the Timeline. Drag one onto the canvas (or click it) and it becomes a layer; a video gives one still.">&#128450;<span class="bl"> Media</span></button>
+      <button class="btn sm" id="im-tpl" title="Create Template from Reference: give Kiru a finished poster / thumbnail and it rebuilds it as layers (background, shapes, subject spot, text with its font)">&#10024;<span class="bl"> From a picture</span></button>
+      <button class="btn sm" id="im-tlib-btn" title="Templates: ready-made layouts (YouTube thumbnails, Instagram posts, banners). Every text, shape and picture spot is a layer you can change.">&#9638;<span class="bl"> Templates</span></button>
+      <button class="btn sm hidden" id="im-tpl-rep" title="What Kiru found in the reference: layers and fonts">&#128288; Fonts</button>
+      <span class="sep"></span>
+      <button class="btn sm icon" id="im-undo" title="Undo (Ctrl+Z)">&#8630;</button>
+      <button class="btn sm icon" id="im-redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button>
+      <span class="sep"></span>
+      <button class="btn sm icon" id="im-zout" title="Zoom out (Ctrl+-)">&minus;</button>
+      <span class="im-zoom" id="im-zoom">100%</span>
+      <button class="btn sm icon" id="im-zin" title="Zoom in (Ctrl++)">+</button>
+      <button class="btn sm" id="im-fit" title="Fit to screen (Ctrl+0)">Fit</button>
+      <span class="spacer"></span>
+      <span class="im-doc" id="im-docsize"></span>
+      <button class="btn sm" id="im-export" title="Save the picture as a PNG (Ctrl+Shift+S)">&#11015; Export<span class="bl"> PNG</span></button>
+      <button class="btn sm primary" id="im-send" title="Adds the flattened picture to the Video Editor's clip bin">&#10148; Send<span class="bl"> to Video Bin</span></button>
+    </div>
+    <div class="im-opts" id="im-opts"></div>
+    <div class="im-view" id="im-view">
+      <canvas id="im-cv"></canvas>
+      <textarea id="im-ta" class="hidden" spellcheck="false"></textarea>
+      <div class="im-mbin hidden" id="im-mbin"><div class="im-mbin-h"><b>Project media</b><span class="sub">drag onto the canvas</span><span class="spacer"></span><button class="x" id="im-mbin-x" title="Close">&#10005;</button></div><div class="im-mbin-list" id="im-mbin-list"></div></div>
+      <div class="im-empty" id="im-empty"><b>Image Editor</b><span>Drop a picture here, paste one (Ctrl+V), or</span>
+        <div class="row"><button class="btn primary" id="im-empty-open">&#128193; Open image</button><button class="btn" id="im-empty-new">&#9633; New blank canvas</button></div>
+        <div class="row"><button class="btn" id="im-empty-tpl">&#10024; Edit the text of a picture / make a template from a poster</button></div>
+        <div class="row"><button class="btn" id="im-empty-tlib">&#9638; Start from a template: YouTube thumbnail, Instagram post, banner</button></div></div>
+      <div class="im-busy hidden" id="im-busy"><div class="spin"></div><span id="im-busy-t">Working&hellip;</span></div>
+    </div>
+    <div class="im-status" id="im-status">Tip: V move &middot; M rectangle &middot; L lasso &middot; T text &middot; U shape &middot; Space+drag pan &middot; Ctrl+wheel zoom &middot; Ctrl+T transform</div>
+  </div>
+  <aside class="im-side">
+    <div class="im-scroll" id="im-scroll">
+      <details class="adv" id="im-sec-sel" open><summary>Selection &amp; subject mask <span class="tagc hidden" id="im-sel-tag">active</span></summary><div class="advbody">
+        <div class="row wrap"><button class="btn sm" id="im-manga" title="Manga Cutout: splits a manga panel into two layers, the character in front and the panel behind it (the gap the character leaves is painted in). Works on the selected picture layer. OpenCV on this PC, no cut-out model needed.">&#9986; Manga Cutout</button><button class="btn sm" id="im-parallax" title="Parallax: sends the character and the background to the Timeline as two layers with a slow 3D pop-out already keyframed (the background drifts slowly, the character moves a little faster and comes towards you).">&#9707; Parallax</button></div>
+        <div class="row wrap"><button class="btn sm primary" id="im-subject">&#10024; Select Subject</button><button class="btn sm" id="im-cutout">&#9986; Cut out subject</button><button class="btn sm" id="im-refine-go" title="Missed an arm or hair? Scribble green over it (keep) or red (remove) and the cut snaps to the edge">&#9998; Refine edges</button></div>
+        <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="im-ol-on"><span></span></label><span><b>White outline on the cut-out</b></span></div>
+        <div class="srow"><span class="sl">Outline</span><input type="range" id="im-ol-px" min="1" max="3" step="1" value="2"><span class="val" id="im-ol-px-v">2px</span></div>
+        <div class="row wrap"><button class="btn sm" id="im-selall">Select all</button><button class="btn sm" id="im-invert">Invert</button><button class="btn sm" id="im-desel">Deselect</button><button class="btn sm primary" id="im-copysel" title="Ctrl+J (Layer via Copy): the selected part becomes its own layer; the picture under it stays whole">&#10697; Copy to new layer</button><button class="btn sm primary" id="im-cutsel" title="Ctrl+Shift+J (Layer via Cut): the selected part is lifted out onto its own layer and leaves a hole in the layer it came from">&#9986; Cut to new layer</button></div>
+        <div class="row wrap"><button class="btn sm" id="im-replsel" title="Swap a logo, badge or picture: the selected area is painted out of the picture, then your own picture goes in its place">&#8644; Replace selection with a picture</button><button class="btn sm" id="im-erasesel" title="Paint the selected thing out of the picture (the area is filled in from what is around it)">&#9003; Remove selection</button>
+          <button class="btn sm" id="im-seltext" title="Tell Kiru 'this is text': every line inside the selection becomes an editable text layer (font, size, colour, outline and shadow matched)">&#9998; Selected text &rarr; editable</button></div>
+        <div class="lbl">Refine the selection&rsquo;s edge</div>
+        <div class="row wrap" id="im-selref"><button class="btn sm" data-op="grow" title="Push the edge out by 2 px">Grow</button><button class="btn sm" data-op="shrink" title="Pull the edge in by 2 px (gets rid of a halo)">Shrink</button><button class="btn sm" data-op="smooth" title="Round off a jagged edge">Smooth</button><button class="btn sm" data-op="feather" title="Soft edge: copies and effects fade out over a few px">Feather</button></div>
+        <div class="sub" id="im-sel-info">No selection: effects apply to the whole layer.</div>
+      </div></details>
+      <details class="adv" id="im-sec-fx" open><summary>Area effects &amp; censor</summary><div class="advbody">
+        <div class="seg g2" id="im-fx-kind"><button data-k="blur" class="on">Blur</button><button data-k="mosaic">Mosaic</button><button data-k="hsb">Hue / Sat / Bright</button><button data-k="recolor" title="Change a colour naturally (skin to green, a shirt to red): light and shade stay">Recolour</button></div>
+        <div id="im-fx-rc" class="hidden" style="display:flex;flex-direction:column;gap:8px">
+          <div class="sub">Select the area first (Selection Brush, Wand, Select Subject&hellip;), then pick the new colour. Shadows, highlights and skin texture are kept.</div>
+          <div class="colrow">New colour <input type="color" id="im-fx-rcol" value="#3fbf4a"><span class="presets small" id="im-fx-rpre"><button data-c="#3fbf4a">Green</button><button data-c="#3b7bf0">Blue</button><button data-c="#a04ae0">Purple</button><button data-c="#e03a3a">Red</button><button data-c="#f0c020">Yellow</button><button data-c="#8a8f98">Grey</button></span></div>
+          <div class="srow"><span class="sl">Amount</span><input type="range" id="im-fx-ra" min="0" max="100" step="1" value="100"><span class="val" id="im-fx-ra-v">100%</span></div>
+          <div class="srow"><span class="sl">Colourfulness</span><input type="range" id="im-fx-rs" min="0" max="200" step="5" value="100"><span class="val" id="im-fx-rs-v">100%</span></div>
+          <div class="srow"><span class="sl">Lighter / darker</span><input type="range" id="im-fx-rl" min="-60" max="60" step="1" value="0"><span class="val" id="im-fx-rl-v">0</span></div>
+        </div>
+        <div class="srow" id="im-fx-amt-row"><span class="sl">Intensity</span><input type="range" id="im-fx-amt" min="1" max="100" step="1" value="20"><span class="val" id="im-fx-amt-v">20</span></div>
+        <div id="im-fx-hsb" class="hidden" style="display:flex;flex-direction:column;gap:8px">
+          <div class="srow"><span class="sl">Hue</span><input type="range" id="im-fx-h" min="-180" max="180" step="1" value="0"><span class="val" id="im-fx-h-v">0&deg;</span></div>
+          <div class="srow"><span class="sl">Saturation</span><input type="range" id="im-fx-s" min="-100" max="100" step="1" value="0"><span class="val" id="im-fx-s-v">0</span></div>
+          <div class="srow"><span class="sl">Brightness</span><input type="range" id="im-fx-v" min="-100" max="100" step="1" value="0"><span class="val" id="im-fx-v-v">0</span></div>
+          <div class="presets small"><button id="im-fx-green">Turn it green</button><button id="im-fx-bw">Black &amp; white</button></div>
+        </div>
+        <div class="row"><button class="btn sm primary" id="im-fx-apply">Apply</button><button class="btn sm" id="im-fx-cancel">Cancel</button><span class="sub" id="im-fx-note">live preview on the canvas</span></div>
+        <div class="lbl">Censor</div>
+        <div class="row wrap"><button class="btn sm" id="im-bar-black">&#9644; Black bar</button><button class="btn sm" id="im-bar-pix">&#9638; Pixelate</button></div>
+      </div></details>
+      <details class="adv" id="im-sec-text" open><summary>Text</summary><div class="advbody">
+        <textarea class="im-txt" id="im-t-text" rows="2" spellcheck="false"></textarea>
+        <div class="srow"><span class="sl">Font</span><select class="seqsel" id="im-t-font"></select></div>
+        <div class="srow"><span class="sl">Size</span><input type="range" id="im-t-size" min="8" max="600" step="1" value="120"><span class="val" id="im-t-size-v">120px</span></div>
+        <div class="colrow">Colour <input type="color" id="im-t-color" value="#ffffff">
+          <label class="chk"><input type="checkbox" id="im-t-bold" checked> Bold</label><label class="chk"><input type="checkbox" id="im-t-italic"> Italic</label></div>
+        <div class="seg" id="im-t-align"><button data-a="left">Left</button><button data-a="center">Centre</button><button data-a="right">Right</button></div>
+        <div class="srow"><span class="sl">Line spacing</span><input type="range" id="im-t-lh" min="0.7" max="2.5" step="0.05" value="1.15"><span class="val" id="im-t-lh-v">1.15</span></div>
+        <div class="srow"><span class="sl">Letter spacing</span><input type="range" id="im-t-ls" min="-10" max="80" step="0.5" value="0"><span class="val" id="im-t-ls-v">0px</span></div>
+        <div class="srow"><span class="sl">Weight</span><input type="range" id="im-t-wt" min="100" max="900" step="100" value="700"><span class="val" id="im-t-wt-v">700</span></div>
+        <div class="srow" title="Bend the text along an arc: right = a rainbow, left = a smile"><span class="sl">Curve / arc</span><input type="range" id="im-t-arc" min="-340" max="340" step="5" value="0"><span class="val" id="im-t-arc-v">0&deg;</span></div>
+        <details class="adv sub2x" id="im-t-olbox"><summary>Outline <span class="tagc hidden" id="im-t-ol-tag">on</span></summary><div class="advbody">
+          <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="im-t-ol-on"><span></span></label><span><b>Outline</b></span></div>
+          <div class="srow"><span class="sl">Thickness</span><input type="range" id="im-t-ol-w" min="1" max="40" step="1" value="6"><span class="val" id="im-t-ol-w-v">6px</span></div>
+          <div class="colrow">Colour <input type="color" id="im-t-ol-c" value="#000000"></div>
+          <div class="seg" id="im-t-ol-pos"><button data-p="outside">Outside</button><button data-p="inside">Inside</button></div>
+        </div></details>
+        <details class="adv sub2x" id="im-t-shbox"><summary>Drop shadow <span class="tagc hidden" id="im-t-sh-tag">on</span></summary><div class="advbody">
+          <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="im-t-sh-on"><span></span></label><span><b>Drop shadow</b></span></div>
+          <div class="srow"><span class="sl">Offset &harr;</span><input type="range" id="im-t-sh-x" min="-80" max="80" step="1" value="8"><span class="val" id="im-t-sh-x-v">8px</span></div>
+          <div class="srow"><span class="sl">Offset &#8597;</span><input type="range" id="im-t-sh-y" min="-80" max="80" step="1" value="8"><span class="val" id="im-t-sh-y-v">8px</span></div>
+          <div class="srow"><span class="sl">Blur</span><input type="range" id="im-t-sh-b" min="0" max="80" step="1" value="12"><span class="val" id="im-t-sh-b-v">12px</span></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="im-t-sh-op" min="0" max="100" step="5" value="70"><span class="val" id="im-t-sh-op-v">70%</span></div>
+          <div class="colrow">Colour <input type="color" id="im-t-sh-c" value="#000000"></div>
+        </div></details>
+        <details class="adv sub2x" id="im-t-glbox"><summary>Glow (neon) <span class="tagc hidden" id="im-t-gl-tag">on</span></summary><div class="advbody">
+          <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="im-t-gl-on"><span></span></label><span><b>Glow</b> &mdash; a neon halo around the letters</span></div>
+          <div class="srow"><span class="sl">Size</span><input type="range" id="im-t-gl-s" min="2" max="120" step="1" value="28"><span class="val" id="im-t-gl-s-v">28px</span></div>
+          <div class="srow"><span class="sl">Strength</span><input type="range" id="im-t-gl-k" min="1" max="6" step="1" value="3"><span class="val" id="im-t-gl-k-v">3</span></div>
+          <div class="colrow">Colour <input type="color" id="im-t-gl-c" value="#3cf0ff"></div>
+        </div></details>
+      </div></details>
+      <details class="adv" id="im-sec-shape" open><summary>Shape</summary><div class="advbody">
+        <div class="seg" id="im-s-kind"><button data-k="rect">Rectangle</button><button data-k="ellipse">Ellipse</button></div>
+        <div class="colrow">Fill <input type="color" id="im-s-fill" value="#ff4d6d"><label class="chk"><input type="checkbox" id="im-s-fillon" checked> filled</label></div>
+        <div class="srow"><span class="sl">Corner radius</span><input type="range" id="im-s-r" min="0" max="300" step="1" value="0"><span class="val" id="im-s-r-v">0px</span></div>
+        <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="im-s-st-on"><span></span></label><span><b>Outline</b></span></div>
+        <div class="srow"><span class="sl">Thickness</span><input type="range" id="im-s-st-w" min="1" max="60" step="1" value="8"><span class="val" id="im-s-st-w-v">8px</span></div>
+        <div class="colrow">Outline colour <input type="color" id="im-s-st-c" value="#ffffff"></div>
+      </div></details>
+      <details class="adv" id="im-sec-tf"><summary>Transform <span class="tagc hidden" id="im-tf-tag">changed</span></summary><div class="advbody">
+        <div class="im-grid">
+          <label>X<input type="number" id="im-f-x" step="1"></label><label>Y<input type="number" id="im-f-y" step="1"></label>
+          <label>Width %<input type="number" id="im-f-sx" step="1"></label><label>Height %<input type="number" id="im-f-sy" step="1"></label>
+          <label>Rotate &deg;<input type="number" id="im-f-rot" step="1"></label><label>&nbsp;<span class="chk"><input type="checkbox" id="im-f-lock" checked> lock ratio</span></label>
+          <label>Skew &harr; &deg;<input type="number" id="im-f-kx" step="1"></label><label>Skew &#8597; &deg;<input type="number" id="im-f-ky" step="1"></label>
+        </div>
+        <div class="row wrap"><button class="btn sm" id="im-f-fh">&#8644; Flip</button><button class="btn sm" id="im-f-fv">&#8645; Flip</button><button class="btn sm" id="im-f-r90">&#10227; 90&deg;</button><button class="link" id="im-f-reset">&#8634; reset</button></div>
+        <div class="sub">On the canvas: drag a corner to scale (Shift = free, Alt = from the centre), drag just outside a corner to rotate (Shift = 15&deg; steps), Ctrl+drag a side handle to skew.</div>
+      </div></details>
+    </div>
+    <div class="im-layers">
+      <div class="im-lhead"><b>Layers</b><select class="seqsel" id="im-blend" title="Blend mode"></select></div>
+      <div class="srow im-op"><span class="sl">Opacity</span><input type="range" id="im-opacity" min="0" max="100" step="1" value="100"><span class="val" id="im-opacity-v">100%</span></div>
+      <label class="chk im-clip" title="Clipping mask: this layer only shows where the layer below it has pixels"><input type="checkbox" id="im-clip"> Clip to the layer below (clipping mask)</label>
+      <div class="im-llist" id="im-llist"></div>
+      <div class="im-lbtns">
+        <button class="btn sm icon" id="im-l-img" title="Add an image layer">&#128444;</button>
+        <button class="btn sm icon" id="im-l-text" title="Add a text layer">T</button>
+        <button class="btn sm icon" id="im-l-dup" title="Duplicate layer">&#10697;</button>
+        <button class="btn sm icon" id="im-l-up" title="Move up">&#9650;</button>
+        <button class="btn sm icon" id="im-l-down" title="Move down">&#9660;</button>
+        <button class="btn sm icon" id="im-l-del" title="Delete layer">&#128465;</button>
+      </div>
+    </div>
+  </aside>
+</section>
+<input type="file" id="im-file" accept="image/*,video/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.avif,.heic,.heif,.jfif,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m" multiple hidden>
+<div id="im-newdlg" class="overlay hidden">
+  <div class="modal im-nd">
+    <h3>New canvas</h3>
+    <div class="presets" id="im-nd-pre"><button data-w="1920" data-h="1080">1920&times;1080<br><span class="sub2">16:9</span></button><button data-w="1080" data-h="1920">1080&times;1920<br><span class="sub2">9:16</span></button>
+      <button data-w="1080" data-h="1080">1080&times;1080<br><span class="sub2">square</span></button><button data-w="1280" data-h="720">1280&times;720<br><span class="sub2">thumbnail</span></button></div>
+    <div class="row"><label class="im-nl">Width <input type="number" id="im-nd-w" value="1920" min="16" max="8000"></label><label class="im-nl">Height <input type="number" id="im-nd-h" value="1080" min="16" max="8000"></label></div>
+    <div class="lbl">Background</div>
+    <div class="seg" id="im-nd-bg"><button data-b="transparent" class="on">Transparent</button><button data-b="#ffffff">White</button><button data-b="#000000">Black</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="im-nd-cancel">Cancel</button><button class="btn primary" id="im-nd-ok">Create</button></div>
+  </div>
+</div>
+
+
+<input type="file" id="im-tpl-file" accept="image/*,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff" class="hidden"><input type="file" id="im-ph-file" accept="image/*,video/*" class="hidden"><input type="file" id="im-repl-file" accept="image/*" class="hidden">
+<div class="im-style hidden" id="im-tlib">
+  <div class="im-st-card im-tl-cardbox">
+    <div class="im-st-top"><b>Templates</b><div class="seg mini" id="im-tl-cats"><button data-c="yt" class="on">YouTube Thumbnails</button><button data-c="ig">Instagram Posts</button><button data-c="bn">Banners</button></div><span class="spacer"></span><button class="link" id="im-tl-x">close</button></div>
+    <div class="im-tl-grid" id="im-tl-grid"></div>
+    <div class="im-st-foot"><span class="sub">Click one: it opens as a new picture where every text, shape and picture spot is a layer of its own. Double-click a text to retype it, drop a photo on a grey spot. Ctrl+Z brings the picture you had back.</span></div>
+  </div>
+</div>
+<div class="im-style hidden" id="im-tplpick">
+  <div class="im-st-card im-tp-card" style="width:min(720px,94vw)">
+    <div class="im-st-top"><b>Start from a finished picture</b><span class="spacer"></span><button class="link" id="im-tk-x">close</button></div>
+    <div class="im-tp-body">
+      <button class="im-tk-opt" data-mode="text"><b>&#9998; Edit text &amp; swap logos</b><span class="tagc">works best</span>
+        <span>For posters, thumbnails, screenshots, flyers. Kiru finds every line of text, paints it out of the picture and puts an editable text layer in its place (same spot, size, colour, closest font). Everything else stays exactly as it is. Logos are left alone. To change a logo or a badge, draw a box round it and use <i>Replace selection with a picture</i>. Missed some words, or a logo you do want as text? Circle them and press <i>Selected text &rarr; editable</i>.</span></button>
+      <button class="im-tk-opt" data-mode="full"><b>&#10024; Full template</b><span class="tagc warn">experimental</span>
+        <span>Also tries to lift the <b>subject</b> out as a &ldquo;Drop image here&rdquo; spot, find flat shapes, and copy the treatment (print colours, stipple, grain) onto your picture.</span>
+        <span class="im-tk-warn">&#9888; Heads-up: this is good at text and not yet good at subjects. On busy collages, illustrations or several people it will pick the wrong thing or leave smears where the subject was. Use it for clean posters with one clear subject; otherwise pick &ldquo;Edit text&rdquo;.</span></button>
+    </div>
+  </div>
+</div>
+<div class="im-style hidden" id="im-tplrep">
+  <div class="im-st-card im-tp-card">
+    <div class="im-st-top"><b id="im-tp-title">Template from reference</b><span class="sub" id="im-tp-sum"></span><span class="spacer"></span></div>
+    <div class="im-tp-body" id="im-tp-body"></div>
+    <div class="im-st-foot"><div class="seg" id="im-tp-words"><button data-w="ref" class="on">Reference's words</button><button data-w="ph">&ldquo;Edit this text&rdquo;</button></div><span class="spacer"></span><button class="btn primary" id="im-tp-ok">Done</button></div>
+  </div>
+</div>
+<div class="im-style hidden" id="im-style">
+  <div class="im-st-card">
+    <div class="im-st-top"><b>Layer Style</b><input id="im-st-name" class="im-st-name" spellcheck="false" title="Layer name"><span class="spacer"></span>
+      <select id="im-st-pre" class="seqsel" title="Style presets: yours and a few ready-made ones"></select><button class="link" id="im-st-save" title="Save the style as it is now as a preset of your own">save as preset</button><button class="link" id="im-st-del" title="Delete the chosen preset of yours">delete</button><button class="link" id="im-st-clear">switch all off</button></div>
+    <div class="im-st-main"><div class="im-st-tabs" id="im-st-tabs"></div><div class="im-st-body" id="im-st-body"></div></div>
+    <div class="im-st-foot"><span class="sub">The picture on the canvas updates as you go.</span><span class="spacer"></span><button class="btn" id="im-st-cancel">Cancel</button><button class="btn primary" id="im-st-ok">OK</button></div>
+  </div>
+</div>

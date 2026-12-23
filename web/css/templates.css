@@ -1,0 +1,37 @@
+  /* ================= template project (scaffold) ================= */
+  .sc-bar{margin:12px 12px 0;padding:12px 14px;border-radius:var(--r-l);border:1px solid color-mix(in srgb,var(--accent-line) 45%,transparent);background:var(--accent-soft);display:flex;flex-direction:column;gap:8px;flex:none}
+  .sc-top{display:flex;align-items:center;gap:10px;min-width:0} .sc-top b{font-size:16px;font-weight:600;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sc-tag{font:650 10.5px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent-text);flex:none}
+  .sc-meter{height:5px;border-radius:5px;background:var(--line2);overflow:hidden} .sc-meter > div{height:100%;width:0;background:var(--grad);border-radius:5px;transition:width .4s var(--ease)}
+  .sc-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .sc-row .sub{font-size:12.5px}
+  i.ph{color:var(--accent-text);font-style:normal;font-weight:600}
+  /* locked: the template's timing and effects cannot be changed (look, but don't touch) */
+  body.sc-locked #p-structure .pscroll > *:not(#mk-box):not(.empty),
+  body.sc-locked #speedbox,body.sc-locked #cg-box,body.sc-locked #layout{pointer-events:none;opacity:.5;filter:saturate(.6)}
+  body.sc-locked #p-structure .phead::after{content:"locked by the template";margin-left:auto;font:650 10.5px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent-text);background:var(--accent-soft);border-radius:99px;padding:4px 10px}
+  @media (max-height:1010px){.rail{padding:8px 6px;gap:2px} .logo .mark{width:30px;height:30px} .logo{padding:0 0 3px} .appmode{margin:0 0 2px} .appmode button{padding:4px 0}
+    .steps{gap:1px} .steps button{padding:5px 2px 4px} .rail-tools{padding-top:4px;gap:0} .rb{padding:3px 2px 3px}
+  }
+  @media (max-height:860px){.sc-bar{margin:10px 10px 0;padding:9px 12px;gap:6px}}
+/* template text layers locked in place */
+#go-card.tpl-locked .srow:has(#go-f0),#go-card.tpl-locked .srow:has(#go-f1),#go-card.tpl-locked .srow:has(#go-x),#go-card.tpl-locked .srow:has(#go-y),#go-card.tpl-locked .srow:has(#go-scale),
+#go-card.tpl-locked #go-in-ph,#go-card.tpl-locked #go-out-ph,#go-card.tpl-locked #go-del,#go-card.tpl-locked #go-upz,#go-card.tpl-locked #go-dnz,#go-card.tpl-locked #go-anim{pointer-events:none;opacity:.45;filter:saturate(.6)}
+#go-tplnote{padding:8px 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+/* right-click menu + library groups */
+.kmenu{position:fixed;z-index:9000;min-width:232px;padding:6px;border-radius:14px;background:color-mix(in srgb,var(--panel,#14151c) 88%,transparent);border:1px solid var(--line2);
+  box-shadow:0 18px 50px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.03) inset;backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3);display:flex;flex-direction:column;gap:1px}
+.kmenu button{all:unset;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;font:560 13.5px var(--sans);color:var(--text,#eceaf4);cursor:pointer}
+.kmenu button:hover{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.kmenu button:disabled{opacity:.36;cursor:default;background:none}
+.kmenu .km-ic{width:18px;height:18px;display:grid;place-items:center;color:var(--accent)}.kmenu .km-ic .ic{width:17px;height:17px}
+.kmenu .km-chk{margin-left:auto;color:var(--accent);font-weight:800}.kmenu .km-key{margin-left:auto;opacity:.5;font:600 11.5px var(--mono,monospace)}
+.kmenu .km-sep{height:1px;margin:5px 8px;background:var(--line2)}
+#tlapp .fxlib{display:flex;flex-direction:column;gap:14px}
+#tlapp .fxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+#tlapp .fxgrp-h{display:flex;align-items:baseline;gap:8px;margin:0 2px 7px}
+#tlapp .fxgrp-h b{font:700 12px var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+#tlapp .fxgrp-h span{font:500 11.5px var(--sans);opacity:.6}
+#tlapp .fxsearch{width:100%;box-sizing:border-box;padding:9px 12px;border-radius:11px;border:1px solid var(--line2);background:var(--panel2);color:inherit;font:500 13px var(--sans);outline:none}
+#tlapp .fxsearch:focus{border-color:var(--accent)}
+#tlapp .fxchip.hidden,#tlapp .fxgrp.hidden{display:none}
+

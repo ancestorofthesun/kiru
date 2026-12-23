@@ -41,3 +41,6 @@ voice_keys.json
 site_media/
 
 refs/
+
+# your own Discord Application ID (personal builds only)
+discord.txt

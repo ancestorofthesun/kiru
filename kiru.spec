@@ -16,7 +16,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(SPECPATH)
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 COPYRIGHT = "© 2026 Aden. All rights reserved."
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 
@@ -42,12 +42,23 @@ if missing and WIN:
 if missing:
     print("[Kiru build] note: " + ", ".join(missing) + " not found - the app will use the FFmpeg installed on the user's system.")
 
+if os.path.isfile(os.path.join(ROOT, "discord.txt")):          # optional: a Discord Application ID, for the status on your profile
+    datas.append((os.path.join(ROOT, "discord.txt"), "."))
+
+# the page (web/), and the models that cut a subject out and follow it through a clip (models/cutout/, 77 MB)
+datas.append((os.path.join(ROOT, "web"), "web"))
+cut_models = os.path.join(ROOT, "models", "cutout")
+if not os.path.isfile(os.path.join(cut_models, "pick_enc.onnx")):
+    raise SystemExit("\n\n  [Kiru build] The folder models/cutout is missing. It is part of the project: get it back from the repository.\n")
+datas.append((cut_models, os.path.join("models", "cutout")))
+
 # (templates, cut-out models, LICENSE and README are placed next to the program by scripts/build_installer.py, where Kiru looks for them)
 
 # ---------------------------------------------------------------- modules
 hiddenimports = [
-    # Kiru itself: the launcher imports the server by name
-    "app",
+    # Kiru itself: the launcher imports the server by name, and app.py imports every part of engine/
+    "app", "engine",
+    *("engine." + f[:-3] for f in sorted(os.listdir(os.path.join(ROOT, "engine"))) if f.endswith(".py") and f != "__init__.py"),
     # the window
     "webview", "webview.http", "webview.util", "webview.window", "webview.event", "webview.menu", "webview.screen", "webview.localization",
     "bottle", "proxy_tools", "typing_extensions",
@@ -90,7 +101,7 @@ for pkg in ("webview", "librosa", "rembg", "rapidocr_onnxruntime", "onnxruntime"
 
 # CUDA 12 and cuDNN 9 are installed by build_windows.bat for the Windows
 # package. ONNX Runtime 1.20 does not preload these pip DLLs itself, so carry
-# the runtime DLLs into the one-folder app and let app.py add their folders to
+# the runtime DLLs into the one-folder app and let Kiru add their folders to
 # Windows' DLL search path before importing ONNX Runtime.
 if WIN:
     import glob
@@ -103,7 +114,7 @@ def installed(mod):
     """Leave out names that are not installed on this machine (optional packages), so the build never stops on one."""
     import importlib.util
     try:
-        return importlib.util.find_spec(mod.split(".")[0]) is not None
+        return mod.split(".")[0] in ("app", "engine") or importlib.util.find_spec(mod.split(".")[0]) is not None
     except Exception:
         return False
 
@@ -123,7 +134,7 @@ a = Analysis(
     noarchive=False,
 )
 # PyInstaller also copies every CUDA DLL that onnxruntime's GPU provider links to into the top of _internal\ (found
-# wherever they sit on the build PC), next to the set under _internal\nvidia\ that app.py puts on the DLL path before the
+# wherever they sit on the build PC), next to the set under _internal\nvidia\ that Kiru puts on the DLL path before the
 # GPU is used. Two copies of the same libraries were over 1 GB of the installer: keep only the nvidia\ set.
 if WIN:
     _nv = {os.path.basename(d).lower() for d, *_ in a.binaries if os.path.normpath(d).lower().startswith("nvidia" + os.sep)}

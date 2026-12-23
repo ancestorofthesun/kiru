@@ -1,0 +1,65 @@
+  /* =====================================================================
+     KIRU design system. Tokens first; every component reads them, so the
+     light theme is just a second token set. The monitor + timelines sit in
+     a ".darkzone" that keeps the dark tokens in both themes (a grading
+     suite stays dark; only the chrome around it changes).
+     ===================================================================== */
+  :root, .darkzone{
+    --bg:#07070d; --bg-0:#0a0a13; --bg-1:#11111c; --bg-2:#171725; --bg-3:#222233;
+    --panel:#13131f; --panel2:rgba(255,255,255,.06); --glass:rgba(22,21,40,.44);
+    --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --dim3:#57556d;
+    --text:#f4f3fa; --dim:#b6b4c8; --dim2:#817f97; --hi:#ffffff;
+    --accent:#6ef0d0; --accent2:#8b7bff; --accent3:#7fb2ff; --accent-ink:#04140f; --accent-text:#7df3d6; --accent-line:#6ef0d0;
+    --accent-soft:rgba(110,240,208,.13); --canvas-accent:#6ef0d0;
+    --grad:linear-gradient(135deg,#6ef0d0 0%,#7fb2ff 55%,#a48bff 100%);
+    --ok:#5fe3a1; --bad:#ff6b81; --warn:#ffb057; --play:#ff5c93;
+    --shadow:0 24px 60px -18px rgba(0,0,0,.75); --glow:0 0 0 1px rgba(110,240,208,.45), 0 12px 36px -12px rgba(110,240,208,.5);
+    --edge:inset 0 1px 0 rgba(255,255,255,.07);
+    --r-s:10px; --r-m:14px; --r-l:20px; --r-xl:26px;
+    --ease:cubic-bezier(.2,.8,.2,1);
+    --mono:"Inter","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    --sans:"Inter","Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+    color-scheme:dark;
+  }
+  :root[data-theme=light]{
+    --bg:#ebe9f3; --bg-0:#e2e0ee; --bg-1:#f3f2f9; --bg-2:#ffffff; --bg-3:#e8e6f1;
+    --panel:#ffffff; --panel2:rgba(24,18,60,.05); --glass:rgba(255,255,255,.62);
+    --line:rgba(24,18,60,.09); --line2:rgba(24,18,60,.17); --dim3:#b2afc5;
+    --text:#15131f; --dim:#4c4962; --dim2:#797690; --hi:#15131f;
+    --accent:#2ad4ae; --accent2:#6b5cf0; --accent3:#4f8ff7; --accent-ink:#03231b; --accent-text:#087a62; --accent-line:#14b894;
+    --accent-soft:rgba(20,184,148,.15);
+    --grad:linear-gradient(135deg,#43e3bf 0%,#6ea8ff 55%,#9a84ff 100%);
+    --ok:#0f9a5a; --bad:#d6304d; --warn:#b76100; --play:#e02567;
+    --shadow:0 24px 60px -22px rgba(40,30,90,.35); --glow:0 0 0 1px rgba(20,184,148,.55), 0 12px 32px -14px rgba(20,184,148,.55);
+    --edge:inset 0 1px 0 rgba(255,255,255,.7);
+    color-scheme:light;
+  }
+  :root[data-theme=light] .darkzone{color-scheme:dark}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font:15px/1.45 var(--sans);font-feature-settings:"cv11","ss01","tnum";-webkit-font-smoothing:antialiased;
+       display:grid;grid-template-columns:86px minmax(0,1fr);grid-template-rows:58px 92px minmax(0,1fr);gap:12px;padding:12px;overflow:hidden;user-select:none;position:relative}
+  /* the ambient light the glass floats on */
+  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(52% 58% at 8% 0%,rgba(124,92,255,.50),transparent 70%),radial-gradient(46% 54% at 100% 8%,rgba(34,211,182,.34),transparent 70%),
+               radial-gradient(52% 52% at 84% 108%,rgba(255,92,147,.36),transparent 72%),radial-gradient(46% 46% at 14% 104%,rgba(79,143,247,.30),transparent 72%)}
+  :root[data-theme=light] body::before{background:radial-gradient(46% 52% at 10% 4%,rgba(140,120,255,.34),transparent 68%),radial-gradient(42% 50% at 96% 12%,rgba(60,224,190,.30),transparent 68%),
+               radial-gradient(48% 46% at 80% 104%,rgba(255,130,170,.28),transparent 70%),radial-gradient(40% 40% at 16% 100%,rgba(110,168,255,.26),transparent 70%)}
+  /* low-end devices: no live blur, solid sheets, no entrance animations */
+  :root[data-theme=light] #songbar,:root[data-theme=light] .monitor,:root[data-theme=light] .tray{background:#0e0d1a;backdrop-filter:none;border-color:rgba(255,255,255,.06)}
+  :root.lite .modal,:root.lite .pop,:root.lite .tpop,:root.lite .toast,:root.lite .restore{background:var(--panel)}
+  :root.lite{--glass:rgba(19,19,31,.96)} :root.lite #songbar,:root.lite .monitor,:root.lite .tray{background:#0c0c16} :root.lite[data-theme=light]{--glass:rgba(255,255,255,.96)}
+  :root.lite *,:root.lite *::before,:root.lite *::after{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+  :root.lite .panel.enter .pscroll > *,:root.lite .panel.enter .phead{animation:none}
+  .isle{background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow),var(--edge)}
+  .hidden{display:none !important}
+  button,select,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
+  ::selection{background:var(--accent);color:var(--accent-ink)}
+  .ic{width:17px;height:17px;flex:none}
+  .ki{width:1.15em;height:1.15em;flex:none;display:inline-block;vertical-align:-.21em;overflow:visible;pointer-events:none}      /* (clicks go to the button or label around it, as with the old text signs) */
+  .btn .ki,.link .ki,.chip .ki{margin-right:.1em} .btn.icon .ki,.btn.nav .ki{margin:0;width:16px;height:16px}
+  #btn-play .ki{width:15px;height:15px} .ki-dot{width:.8em;height:.8em;vertical-align:-.06em}
+  .muted{color:var(--dim)} .spacer{flex:1}
+

@@ -1,0 +1,57 @@
+  /* ================= Timeline mode: the same glass, a different desk ================= */
+  .appmode{display:flex;flex-direction:column;gap:2px;padding:3px;border-radius:15px;background:var(--panel2);border:1px solid var(--line);margin:0 0 4px;box-shadow:var(--edge)}
+  .appmode button{background:none;border:0;border-radius:12px;padding:7px 0;font-size:11px;letter-spacing:-.01em;font-weight:600;color:var(--dim);white-space:nowrap;transition:background .2s var(--ease),color .2s}
+  .appmode button:hover{color:var(--text)}
+  .appmode button.on{background:var(--grad);color:var(--accent-ink);box-shadow:0 8px 20px -12px var(--accent3),inset 0 1px 0 rgba(255,255,255,.35)}
+  .mode-title{display:none;align-items:baseline;gap:10px;padding:0 8px} .mode-title b{font-size:18px;font-weight:600;letter-spacing:-.02em} .mode-title span{font-size:13px;color:var(--dim2)}
+  body.alt .steps,body.alt #btn-song,body.alt #song-chip,body.alt .sys{display:none !important} body.alt .mode-title{display:flex}
+  body.alt #songbar,body.alt main{display:none !important}
+  #tlapp{grid-column:2;grid-row:2 / 4;display:grid;min-height:0;min-width:0;column-gap:12px;row-gap:6px;padding:0;background:none;
+         grid-template-columns:minmax(230px,18vw) minmax(0,1fr) clamp(340px,26vw,440px);grid-template-rows:minmax(0,1fr) 0 var(--tlh,330px);grid-template-areas:"bin mon fx" "split split split" "tl tl tl"}
+  #tlapp .tl-panel{background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow),var(--edge);min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text)}
+  #tlapp .tl-mon.tl-panel,#tlapp .tl-tlwrap.tl-panel{background:rgba(10,10,20,.5)}
+  :root[data-theme=light] #tlapp .tl-mon.tl-panel,:root[data-theme=light] #tlapp .tl-tlwrap.tl-panel{background:#0e0d1a;backdrop-filter:none;border-color:rgba(255,255,255,.06)}
+  :root.lite #tlapp .tl-mon.tl-panel,:root.lite #tlapp .tl-tlwrap.tl-panel{background:#0c0c16}
+  #tlapp .tl-ph{display:flex;align-items:center;gap:10px;padding:13px 16px 11px;border-bottom:1px solid var(--line);min-height:52px;flex:none}
+  #tlapp .tl-ph b{font-size:16px;font-weight:600;letter-spacing:-.02em} #tlapp .tl-sub{font-size:12.5px;color:var(--dim2)}
+  #tlapp .tl-ph{flex-wrap:wrap;row-gap:6px} #tlapp .tl-ph>b,#tlapp .tl-ph>.btn,#tlapp .tl-sub{white-space:nowrap}      /* longer words (other languages): the buttons go to a second row instead of being cut off */
+  #tlapp .tl-split{grid-area:split;height:8px;margin:-4px 30%;border-radius:8px;cursor:ns-resize;position:relative;z-index:3;transition:background .15s}
+  #tlapp .tl-split:hover,#tlapp .tl-split.drag{background:var(--accent)}
+  #tlapp .tl-stagewrap{background:none;padding:10px} #tlapp .tl-stagewrap canvas{border-radius:12px;box-shadow:0 30px 70px -28px #000,0 0 0 1px rgba(255,255,255,.07)}
+  #tlapp .tl-transport{border-top:0;justify-content:center;gap:8px;padding:6px 14px 12px}
+  #tlapp .tl-transport .btn{border-radius:99px;background:rgba(255,255,255,.06);border-color:transparent}
+  #tlapp .tl-transport .tl-playbtn{width:42px;height:42px;background:var(--text);color:#0a0a13;font-size:14px} #tlapp .tl-transport .tl-playbtn:hover{background:#fff;box-shadow:0 0 0 5px rgba(255,255,255,.12)}
+  #tlapp .tl-tc,#tlapp .tl-dur{font:600 15px var(--sans);font-variant-numeric:tabular-nums} #tlapp .tl-dur{color:var(--dim2);font-weight:500}
+  #tlapp .tl-toolbar{padding:9px 12px;gap:7px;border-bottom:1px solid var(--line)}
+  #tlapp .tl-toolbar .btn.sm{border-radius:10px;background:rgba(255,255,255,.05);border-color:transparent;white-space:nowrap} #tlapp .tl-toolbar .btn.sm:hover{background:rgba(255,255,255,.1)}
+  #tlapp .tl-toolbar .tl-tog.on{background:var(--accent-soft);color:var(--accent-text);border-color:color-mix(in srgb,var(--accent-line) 45%,transparent)}
+  #tlapp .tl-toolbar kbd{font-size:10.5px;padding:0 5px;margin-left:3px;opacity:.75}
+  #tlapp .seg.mini{padding:2px;border-radius:11px} #tlapp .seg.mini button{padding:5px 10px;font-size:13px;border-radius:9px}
+  #tlapp .tl-sep{width:1px;align-self:stretch;background:var(--line);margin:2px 3px}
+  #tlapp .tl-binlist{padding:10px;gap:7px}
+  #tlapp .tl-fxscroll{padding:12px;gap:9px} #tlapp .tl-fxscroll details.adv{background:color-mix(in srgb,var(--bg-1) 70%,transparent)}
+  /* right panel tabs + effects library */
+  .tl-tabs{display:flex;gap:2px;background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:3px}
+  .tl-tabs button{background:none;border:0;border-radius:99px;padding:6px 14px;font-size:13px;font-weight:600;color:var(--dim);white-space:nowrap;transition:background .2s,color .2s}
+  .tl-tabs button.on{background:var(--bg-3);color:var(--text);box-shadow:var(--edge),inset 0 0 0 1px var(--line2)}
+  .fxlib{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+  .fxchip{display:flex;flex-direction:column;align-items:flex-start;gap:7px;text-align:left;padding:13px;border-radius:var(--r-m);border:1px solid var(--line);background:var(--panel2);box-shadow:var(--edge);cursor:grab;color:var(--text);
+          transition:transform .18s var(--ease),border-color .18s,box-shadow .2s,background .18s}
+  .fxchip:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:var(--shadow),var(--edge)} .fxchip:active{cursor:grabbing}
+  .fxchip .fi{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;background:var(--bg-3);color:var(--accent-text)} .fxchip .fi .ic{width:20px;height:20px}
+  .fxchip b{font-size:14.5px;font-weight:600} .fxchip span{font-size:12px;color:var(--dim2);line-height:1.35}
+  .fxchip.has{border-color:var(--accent-line);background:var(--accent-soft)}
+  .fxact{border:1px solid var(--line);border-radius:var(--r-m);background:color-mix(in srgb,var(--bg-1) 70%,transparent);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .fxact-h{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px} .fxact-h .x{margin-left:auto;background:none;border:0;color:var(--dim2);font-size:15px;border-radius:8px;padding:2px 7px} .fxact-h .x:hover{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+  .fxact.off .srow{opacity:.4}
+  @media (max-height:860px){#tlapp{column-gap:10px;grid-template-rows:minmax(0,1fr) 0 var(--tlh,270px)} #tlapp .tl-ph{padding:9px 14px 8px;min-height:44px} #tlapp .tl-transport{padding:4px 12px 8px} #tlapp .tl-transport .tl-playbtn{width:36px;height:36px}
+    .appmode button{padding:5px 2px;font-size:11px}}
+  @media (max-width:1500px){.tl-toolbar kbd{display:none}}
+  #tlapp .tl-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} #tlapp .tl-toolbar::-webkit-scrollbar{display:none} #tlapp .tl-toolbar > *{flex:none}
+  #tl-tools{flex:none;width:auto} #tl-tools button{flex:none}
+  #tlapp .tl-stagewrap{padding:0;margin:10px 10px 4px}
+  #tlapp .tl-mi{padding:7px;border-radius:14px;border-color:var(--line);background:var(--panel2);box-shadow:var(--edge);transition:border-color .16s,transform .16s var(--ease)} #tlapp .tl-mi:hover{border-color:var(--line2);transform:translateY(-1px)}
+  #tlapp .tl-mi .th{width:66px;height:40px;border-radius:9px;background-color:rgba(0,0,0,.35);color:var(--accent-text)} #tlapp .tl-mi .nm{font-size:13.5px;font-weight:550}
+  #tlapp .tl-mi .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:11.5px var(--sans);margin-top:2px}
+  #tlapp .tl-mi .ty{flex:none;height:auto;align-self:center;line-height:1.5;border-radius:99px;padding:0 7px;font-size:9.5px;letter-spacing:.06em;margin:0;color:#0a0a13}
+  .tl-fxclip{padding:8px 16px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}

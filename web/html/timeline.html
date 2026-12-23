@@ -1,0 +1,83 @@
+<section id="tlapp" class="hidden">
+  <div class="tl-bin tl-panel">
+    <div class="tl-ph"><b>Project</b><span class="tl-sub" id="tl-bin-n">0 items</span><span class="spacer"></span><button class="btn sm" id="tl-bgb" title="Background builder: shapes, bands, halftone, rays, streaks... animated your way, made into a looping clip">&#9638; Background</button><button class="btn sm" id="tl-import">&#65291; Import</button></div>
+    <div class="tl-binlist" id="tl-binlist"></div>
+  </div>
+  <div class="tl-mon tl-panel darkzone">
+    <div class="tl-ph"><b>Program</b><span class="tl-sub" id="tl-seqinfo">Sequence &middot; 1920&times;1080 &middot; 30 fps</span><span class="spacer"></span>
+      <label class="tl-pres" title="Playback resolution: ½ and ¼ use a small preview copy where every frame is a keyframe, so skipping around is instant. The render always uses your original files.">Playback
+        <select id="tl-pres"><option value="1">Full</option><option value="2">&frac12;</option><option value="4">&frac14;</option></select></label>
+      <button class="btn sm tl-tog" id="tl-scrubq" title="Fast scrub. ON: while you drag the playhead the preview is drawn at a quarter of its resolution, so it keeps up; the moment you stop it is drawn in full again. OFF: always full.">&frac14; scrub</button>
+      <button class="btn sm tl-tog" id="tl-fullbtn" title="Full screen preview (F): hides every panel except the Program monitor. Esc or F brings them back.">&#x26F6; Full</button>
+      <button class="btn sm tl-tog" id="tl-zen" title="Zen mode: hides everything except the preview and the Play button. Esc brings everything back.">Zen</button></div>
+    <div class="tl-stagewrap" id="tl-stagewrap"><canvas id="tl-cv"></canvas><div class="tl-mon-empty" id="tl-mon-empty"><span>Drag media from <b>Project</b> onto the timeline below</span></div></div>
+    <div class="tl-transport">
+      <span class="tl-tc" id="tl-tc">00:00:00:00</span>
+      <span class="spacer"></span>
+      <button class="btn sm icon" id="tl-home" title="Go to start (Home)">&#9198;</button>
+      <button class="btn sm icon" id="tl-prev" title="Back one frame (&larr;)">&#9664;&#8203;|</button>
+      <button class="btn sm icon tl-playbtn" id="tl-play" title="Play / pause (Space)">&#9654;</button>
+      <button class="btn sm icon" id="tl-next" title="Forward one frame (&rarr;)">|&#8203;&#9654;</button>
+      <button class="btn sm icon" id="tl-snapshot" title="Save the frame at the playhead as a PNG" aria-label="Save frame as PNG">&#128247;</button>
+      <button class="btn sm icon" id="tl-end" title="Go to end (End)">&#9197;</button>
+      <span class="spacer"></span>
+      <span class="tl-dur" id="tl-dur">00:00:00:00</span>
+    </div>
+    <div class="tl-macrorec hidden" id="tl-macrorec"><span class="vo-dot on"></span><b>Recording macro</b><span id="tl-macrorec-n">0 steps</span><button class="btn sm primary" id="tl-macrostop">Stop</button><button class="btn sm" id="tl-macrocancel">Cancel</button></div>
+  </div>
+  <aside class="tl-fx tl-panel">
+    <div class="tl-ph"><div class="tl-tabs" id="tl-rtabs"><button data-t="ec" class="on">Effect Controls</button><button data-t="lib">Effects</button><button data-t="voice" title="Text to speech: a voice clip at the playhead with captions above it">Voice</button></div></div>
+    <div class="tl-fxclip tl-sub" id="tl-fx-clip">no clip selected</div>
+    <div class="tl-fxscroll" id="tl-fxbody"></div>
+    <div class="tl-fxscroll hidden" id="tl-libbody">
+      <div class="sub">Drag an effect onto a clip on the timeline, or double-click it to add it to the selected clip. Its sliders then show up in <b>Effect Controls</b>.</div>
+      <div class="fxlib" id="tl-fxlib"></div>
+    </div>
+    <div class="tl-fxscroll hidden" id="tl-voicebody"><div class="vo-host" id="vo-host-tl"></div></div>
+  </aside>
+  <div class="tl-split" id="tl-split" title="Drag to resize"></div>
+  <div class="tl-tlwrap tl-panel darkzone">
+    <div class="tl-toolbar">
+      <div class="seg mini" id="tl-tools"><button data-t="select" class="on" title="Selection tool (V): move clips, drag edges to trim">&#10148; Selection <kbd>V</kbd></button><button data-t="razor" title="Razor tool (C): click a clip to cut it">&#9986; Razor <kbd>C</kbd></button></div>
+      <button class="btn sm" id="tl-addadj" title="Add an Adjustment Layer at the playhead: its effects, colour and blur change everything on the tracks below it">&#9680; Adjustment Layer</button>
+      <button class="btn sm" id="tl-addtext" title="Add a text layer at the playhead (T)"><b style="font-family:Georgia,serif">T</b> Text <kbd>T</kbd></button>
+      <button class="btn sm" id="tl-tts" title="Generate TTS: type a script, pick a voice. The voice clip lands at the playhead with its captions on the track above.">&#128483; Generate TTS</button>
+      <button class="btn sm tl-tog on" id="tl-snap" title="Snap (S). ON: clips and trims snap to the playhead, to the edges and the middle of other clips, to your markers and beat markers; a picture you drag in the Program monitor snaps to the centre of the frame. OFF: everything moves freely.">&#129522; Snap</button>
+      <span class="tl-sep"></span>
+      <button class="btn sm" id="tl-mark" title="Add a marker at the playhead (M)">&#9670; Marker</button>
+      <button class="btn sm" id="tl-beats" title="Beat markers from the music on A1 (or the selected audio clip)">&#9835; Beat markers</button>
+      <button class="btn sm" id="tl-tap" title="Plays A1 from the playhead: press Space on every beat to drop a marker (Esc stops)">&#9673; Tap to Sync</button>
+      <button class="btn sm" id="tl-tapcut" title="Tap to Cut: the timeline plays from the playhead; every Space press cuts the video clips there (and their own sound) into two. Esc stops. One Ctrl+Z undoes all of it.">&#9986; Tap to Cut</button>
+      <button class="btn sm" id="tl-thumps" title="Beat thumps: every video clip punches in a little on each marker (tap them with Tap to Sync, or Beat markers). Shift+click = heavy thumps.">&#10022; Thumps on markers</button>
+      <button class="btn sm" id="tl-slam" title="Slam: the whole picture punches, tilts, jolts and splits its colours on every marker, with a flash on every fourth. It is one Adjustment Layer and one flash layer on top, so you can fade, trim or delete it. Shift+click = harder.">&#10038; Slam on markers</button>
+      <button class="btn sm" id="tl-clearmk" title="Remove all markers">Clear markers</button>
+      <button class="btn sm tl-tog" id="tl-proxy" title="Proxy ON: playback uses the small every-frame-a-keyframe copies (½ or ¼) for instant scrubbing. OFF: full resolution. The render always uses the originals.">Proxy: ON</button>
+      <span class="tl-sep"></span>
+      <button class="btn sm" id="tl-vo" title="Record Voiceover: records your microphone while the timeline plays, then drops the recording on an audio track where the playhead was"><span class="vo-dot"></span><span id="tl-vo-lab">Record Voiceover</span></button>
+      <button class="btn sm" id="tl-tobs" title="Send to Beat Sync: Kiru reads where YOUR cuts are, lines them up with the song on the audio track, and builds the Beat Sync grid from them (same clips, same starts and speeds). Then the wizard's transitions, thumps and effects work on your cuts.">&#10148; Send to Beat Sync</button>
+      <button class="btn sm" id="tl-clear" title="Clear Timeline: remove every clip and marker (Ctrl+Z brings them back; your files stay in the Project panel)">Clear Timeline</button>
+      <span class="tl-sep"></span>
+      <button class="btn sm icon" id="tl-undo" title="Undo (Ctrl+Z)">&#8630;</button>
+      <button class="btn sm icon" id="tl-redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button>
+      <span class="spacer"></span>
+      <span class="tl-zl">&#128269;</span><input type="range" id="tl-zoom" min="0" max="1000" step="1" value="300" title="Timeline zoom (Ctrl + wheel)">
+      <button class="btn sm" id="tl-fitseq" title="Fit the whole sequence (\)">Fit</button>
+    </div>
+    <div class="tl-area" id="tl-area"><canvas id="tl-tcv"></canvas></div>
+    <div class="tl-hscroll" id="tl-hscroll"><div class="tl-hthumb" id="tl-hthumb"></div></div>
+  </div>
+</section>
+<input type="file" id="tl-file" accept="video/*,audio/*,image/*,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m,.mp3,.wav,.m4a,.aac,.flac,.ogg,.oga,.opus,.wma,.aif,.aiff,.aifc,.mka,.ac3,.eac3,.dts,.amr,.caf,.ape,.wv,.mp2,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.avif,.heic,.heif,.jfif" multiple hidden>
+<div id="pv-pool"></div>
+<div id="thump-pop" class="tpop hidden" role="dialog">
+  <div class="tp-head"><b>Thump</b><span class="sub" id="tp-time"></span><span class="spacer"></span><button class="link" id="tp-close" title="Close (Esc)">&#10005;</button></div>
+  <div class="seg" id="tp-kind"><button data-k="zoom">Zoom punch</button><button data-k="flicker">Brightness flicker</button><button data-k="fade">Fade out</button><button data-k="slam">Slam</button></div>
+  <div class="srow"><span class="sl">Strength</span><input type="range" id="tp-str" min="0" max="100" step="5" value="100"><span class="val" id="tp-str-v">100%</span></div>
+  <div class="row"><button class="btn sm" id="tp-play">&#9654; Play around it</button><button class="link" id="tp-default">use the default style</button>
+    <span class="spacer"></span><button class="btn sm danger" id="tp-remove">Remove thump</button></div>
+</div>
+<input type="file" id="file-song" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.oga,.opus,.wma,.aif,.aiff,.aifc,.mka,.ac3,.eac3,.dts,.amr,.caf,.ape,.wv,.mp2,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m" hidden>
+<input type="file" id="file-clip" accept="video/*,image/*,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.avif,.heic,.heif,.jfif" multiple hidden>
+<input type="file" id="file-seq" accept="video/*,image/*,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.avif,.heic,.heif,.jfif" multiple hidden>
+<audio id="audio" preload="auto"></audio>
+

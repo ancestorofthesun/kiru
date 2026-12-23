@@ -1,0 +1,955 @@
+<main>
+  <section class="left">
+    <div class="monitor darkzone"><div class="stage-wrap"><canvas id="stage" width="960" height="540"></canvas></div>
+    <div class="transport">
+      <button id="btn-play" class="btn icon" title="Play / pause (Space)">&#9654;</button>
+      <button id="btn-recmo" class="btn sm" title="Record Motion (R): the selected cut plays and you drag (move), scroll (scale) and Shift+drag (turn) its picture in the preview; Kiru writes what you do as keyframes. R again pauses; R later resumes from the playhead."><span class="vo-dot"></span><span id="btn-recmo-lab">Record Motion</span></button>
+      <button id="btn-bsq" class="btn sm flowtog" title="Preview quality. ON: while you scrub (drag the playhead) or play, the Beat Sync preview is drawn with a quarter of the pixels, so heavy cuts (effects, overlays, 4K clips) keep up on any PC; the moment you pause or let go it snaps back to the full preview. OFF: always the full preview. The export is always full quality.">&frac14; preview</button>
+      <button id="btn-mclips" class="btn sm flowtog" title="Mute clips: silence the own sound of every video clip (and overlay) at once, so you only hear the song. In the preview and the export. Your Clips level is kept for when you switch it off.">&#128263; Mute clips</button>
+      <span id="tc" class="tc"><b>0:00.0</b> / 0:00.0</span>
+      <button id="btn-mka" class="btn sm" title="Start the edit exactly where the playhead is (I)">&#8676; Mark Start</button>
+      <button id="btn-mkb" class="btn sm" title="End the edit exactly where the playhead is (O)">Mark End &#8677;</button>
+      <button id="btn-tapcut" class="btn sm" title="Tap to Cut: the song plays from the playhead; press Space on every spot where you want a cut. Esc (or this button) stops, and the edit is sliced exactly at your taps.">&#9986; Tap to Cut</button>
+      <div class="spacer"></div>
+      <span id="pulse-ind" class="pill"></span>
+    </div></div>
+    <div class="tray darkzone">
+    <div id="trimbox" class="trimbox hidden">
+      <div class="grp"><b>Start</b><input id="tm-a" class="time" spellcheck="false" title="Type a time like 0:30.50 and press Enter. Up/Down = 1 frame">
+        <button class="btn sm" id="tm-a-ph" title="Put the Start marker where the red playhead is">&#8676; Set from playhead</button></div>
+      <div class="grp"><b>End</b><input id="tm-b" class="time" spellcheck="false" title="Type a time like 1:02.25 and press Enter. Up/Down = 1 frame">
+        <button class="btn sm" id="tm-b-ph" title="Put the End marker where the red playhead is">Set from playhead &#8677;</button></div>
+      <span class="sub" id="tm-hint" title="Click a mint marker on the top wave (it turns white), then use the arrow keys">click a mint marker (white = selected) &middot; &larr;/&rarr; = 1 frame, Shift = 10</span>
+    </div>
+    <canvas id="detail"></canvas>
+    <div class="tl-bar"><div class="hscroll" id="det-scroll" title="Drag the handle to scroll the timeline, or click to jump"><div id="det-scroll-in"></div></div>
+      <span class="sub">Zoom</span><input type="range" id="det-zoom" min="0" max="100" step="1" value="0" title="Zoom the timeline (or Ctrl + scroll)"></div>
+    <div class="hint"><span id="hint"></span><div class="spacer"></div><button id="btn-ripple" class="btn sm flowtog" title="Ripple. ON: dragging a cut pushes every later cut along, so the cut before it gets longer / shorter and the whole edit with it. OFF: the cut is trimmed against its neighbour and nothing else moves. Hold Alt while dragging for the other one.">&#8646; Ripple</button><button id="btn-fit" class="link">Zoom out to whole selection</button></div>
+    </div>
+  </section>
+
+  <aside class="right">
+    <div class="sc-bar hidden" id="sc-bar">
+      <div class="sc-top"><span class="sc-tag">Template project</span><b id="sc-name"></b><span class="spacer"></span><button class="link" id="sc-exit" title="Keep the edit exactly as it is and make it a normal, fully editable project">leave template mode</button></div>
+      <div class="sc-meter"><div id="sc-fill"></div></div>
+      <div class="sc-row"><span class="sub" id="sc-prog"></span><span class="spacer"></span><button class="btn sm" id="sc-lock"></button><button class="btn sm primary" id="sc-totl" title="Refine this edit by hand on the multi-track Timeline">&#10148; Send to Timeline Editor</button></div>
+    </div>
+    <!-- STEP 1: structure -->
+    <div id="p-structure" class="panel">
+      <div class="phead"><h3>Song structure</h3><span id="st-summary" class="muted"></span></div>
+      <div class="pscroll" id="st-scroll">
+        <p class="empty" id="st-empty">Load a song and pick a range. The whole range becomes one section with a cut on every beat; split it at the playhead whenever you want parts of your own.</p>
+        <div class="macro-list" id="macro-list"></div>
+        <details class="adv" id="mk-box"><summary>Audio markers <span class="tfwho" id="mk-n"></span></summary><div class="advbody">
+          <div class="sub">Your own notes on the song: a drop, a lyric, a hit the beat finder missed. Press <kbd>M</kbd> while it plays to drop one at the playhead (<kbd>Shift</kbd>+<kbd>M</kbd> removes the nearest). Cuts and thumps you drag snap to them.</div>
+          <div class="presets small" id="mk-list"></div>
+          <div class="row"><button class="btn sm" id="mk-add">&#65291; Marker at playhead</button><button class="btn sm" id="mk-cut">&#9986; Cut at every marker</button><button class="link" id="mk-clear">clear all</button></div>
+        </div></details>
+        <div class="card hidden" id="macro-card">
+          <div class="mc-head"><span class="sw" id="mc-sw"></span><select id="mc-label" title="Rename this section"></select>
+            <span class="spacer"></span><span id="mc-time" class="muted" style="font:14px var(--mono)"></span></div>
+          <div class="mc-stats" id="mc-stats"></div>
+          <div class="lbl">How often to cut in this section</div>
+          <div class="rate" id="rate"></div>
+          <div class="row"><button id="rate-all" class="btn sm">Use this cut rate for every section</button></div>
+          <div class="lbl">Section tools</div>
+          <div class="row">
+            <button id="mc-split" class="btn sm" title="Split this section at the playhead (snaps to the nearest beat)">&#9986; Split at playhead</button>
+            <button id="mc-mprev" class="btn sm">&#8676; Merge with previous</button>
+            <button id="mc-mnext" class="btn sm">Merge with next &#8677;</button>
+            <button id="mc-reset" class="btn sm" title="Undo your dragged, added and removed cuts in this section">&#8634; Reset my cut edits</button>
+            <button id="mc-clear" class="btn sm" title="Clear automatic cuts: remove every cut Kiru placed on the beat, in every section, so you can cut from scratch (Tap to Cut, or click the strip). Cuts you added yourself stay. Ctrl+Z brings them back.">&#10005; Clear automatic cuts</button>
+          </div>
+          <div class="lbl">Cuts in this section <span class="r" id="cut-count"></span></div>
+          <div class="cut-list" id="cut-list"></div>
+        </div>
+      </div>
+      <div class="foot"><button id="btn-undo" class="btn" title="Undo (Ctrl+Z)">&#8630; Undo</button>
+        <button id="btn-continue" class="btn primary" disabled>Continue to Clips &rarr;</button></div>
+    </div>
+
+    <!-- STEP 2: clips, one video per CUT -->
+    <div id="p-clips" class="panel hidden">
+      <div class="phead"><h3>Clips</h3><span id="cl-summary" class="muted"></span><div class="subnav" id="cl-subnav"><button data-cl="cuts" class="on">Cuts</button><button data-cl="voice" title="Text to speech: a voice-over on the selected cut, with captions">Voice</button></div></div>
+      <div class="pscroll hidden" id="cl-voice"><div class="vo-host" id="vo-host-bs"></div></div>
+      <div class="pscroll" id="cl-scroll">
+        <div class="macro-list" id="cl-macros"></div>
+
+        <!-- the selected cut: everything here affects ONLY this cut -->
+        <div class="card cutcard" id="cl-card">
+          <div class="mc-head"><span class="sw" id="cl-sw"></span>
+            <div><div class="here" id="cl-here">Selected cut</div><span class="cl-name" id="cl-name"></span></div>
+            <span class="spacer"></span>
+            <button id="cut-prev" class="btn nav" title="Previous cut (&larr;)">&lsaquo;</button>
+            <button id="cut-next" class="btn nav" title="Next cut (&rarr;)">&rsaquo;</button></div>
+          <div class="meta"><span id="cl-time"></span><span id="cl-extra"></span></div>
+          <div class="flowbox" id="cl-flow">
+            <div class="lbl">Motion <span class="tagc hidden" id="mo-tag">recorded</span></div>
+            <div class="row wrap" style="gap:6px">
+              <button class="btn sm" id="mo-rec" title="Record Motion (R)"><span class="vo-dot"></span><span id="mo-rec-lab">Record Motion</span> <kbd>R</kbd></button>
+              <button class="btn sm" id="mo-ease" title="Ease In / Out: the recorded move starts gently and settles gently, and small hand jitters are smoothed">Ease In / Out</button>
+              <button class="btn sm flowtog" id="mo-blur" title="Motion Blur on this cut's move (in the export: what moves is smeared, what stands still stays sharp)">Motion Blur</button>
+              <button class="btn sm" id="mo-clear" title="Remove the recorded motion of this cut">Clear</button>
+            </div>
+            <div class="row wrap" style="gap:6px">
+              <button class="btn sm" id="mo-copy" title="Copy this cut's motion: recorded keyframes, Animate in / out, easing and Motion Blur">Copy Motion</button>
+              <button class="btn sm" id="mo-paste" title="Paste the copied motion onto this cut (fitted to its length)">Paste Motion</button>
+              <button class="btn sm flowtog" id="mo-scratch" title="Scratch: while this is on, moving the mouse left / right over the preview scrubs this cut back and forth with its sound, like a record. With Scratch on, Record captures the scratch as this cut's speed graph.">&#9684; Scratch</button>
+            </div>
+            <div class="sub" id="mo-note"></div>
+          </div>
+          <div class="lbl">Layout</div>
+          <div class="seg layout-seg" id="layout"><button data-l="single" title="One video fills the frame">&#9645; Single</button><button data-l="duo" title="Two videos side by side">&#9707; Duo</button><button data-l="tri" title="Three videos side by side">&#9637; Triptych</button><button data-l="split" title="Two videos, top and bottom">&#11026; Split</button></div>
+          <div class="drop" id="drop">
+            <video id="ivid" muted playsinline preload="auto" class="hidden"></video>
+            <div class="drop-empty" id="drop-empty"><b id="drop-title">Drop a video for this cut</b>
+              <span>or click to choose &middot; or click a clip in the bin below &middot; only this cut changes</span></div>
+            <div class="drop-name hidden" id="drop-name"></div>
+            <div class="drop-busy hidden" id="drop-busy"><div class="spin"></div><span></span></div>
+            <div class="drop-err hidden" id="drop-err"></div>
+          </div>
+          <div class="seg hidden" id="tri-fit"><button data-tf="gaps">&#9637; Equal thirds<span class="sub2">thin gaps between</span></button>
+            <button data-tf="sides">&#8660; Stretch sides<span class="sub2">middle keeps its shape</span></button>
+            <button data-tf="all">&#9638; Edge to edge<span class="sub2">fills the screen, no gaps</span></button>
+            <button data-tf="custom">&#9998; Custom<span class="sub2">your own widths</span></button></div>
+          <div class="seg hidden" id="duo-fit"><button data-df="gaps">&#9707; With a thin gap<span class="sub2">6 px black line between</span></button>
+            <button data-df="all">&#8660; No gap &middot; stretch<span class="sub2">both panes stretch to fill, no black bars</span></button></div>
+          <div class="duo-w hidden" id="duo-w-box">
+            <div class="srow"><span class="sl">Width</span><input type="range" id="duo-w" min="20" max="80" step="1" value="50"><span class="val" id="duo-w-v">50 / 50</span></div>
+            <div class="presets small" id="duo-presets"><button data-w="30">30/70</button><button data-w="40">40/60</button><button data-w="50">50/50</button><button data-w="60">60/40</button><button data-w="70">70/30</button></div>
+          </div>
+          <div class="duo-w hidden" id="split-h-box">
+            <div class="srow"><span class="sl">Top height</span><input type="range" id="split-h" min="20" max="80" step="1" value="50"><span class="val" id="split-h-v">50 / 50</span></div>
+            <div class="presets small" id="split-presets"><button data-h="40">40/60</button><button data-h="50">50/50</button><button data-h="60">60/40</button><button data-h="70">70/30</button></div>
+          </div>
+          <div class="tri-w hidden" id="tri-w">
+            <div class="srow"><div class="t"><span>Left</span><b id="tw0-v">33%</b></div><input type="range" id="tw0" min="10" max="80" step="1" value="33"></div>
+            <div class="srow"><div class="t"><span>Centre</span><b id="tw1-v">34%</b></div><input type="range" id="tw1" min="10" max="80" step="1" value="34"></div>
+            <div class="srow"><div class="t"><span>Right</span><b id="tw2-v">33%</b></div><input type="range" id="tw2" min="10" max="80" step="1" value="33"></div>
+          </div>
+          <div class="tri hidden" id="tri"></div>
+          <div class="tri-ctl hidden" id="tri-ctl"></div>
+          <div class="sub hidden" id="tri-note">Drop a video on a pane, or click an empty pane to choose one. Clicking a clip in the bin fills the <b>highlighted</b> pane. Open <b>Transform</b> below to zoom / pan the mint pane on its own. Each pane can have its own start, sound and <b>speed</b> (the pane buttons above the Speed slider). Pulses, transitions and effects treat all panes as one picture.</div>
+          <div class="ctl off" id="ctl">
+            <div class="srow"><span class="sl">Start in clip</span><input type="range" id="cut-start" min="0" max="1" step="0.01" value="0">
+              <span class="val" id="cut-start-val">0:00.0</span></div>
+            <div class="row" style="justify-content:space-between"><span class="sub" id="cut-start-note"></span>
+              <button id="cut-start-auto" class="link hidden">&#8634; back to auto</button></div>
+
+            <div class="speedbox" id="speedbox">
+              <div class="lbl">Speed <span class="r"><span class="mult big" id="speed-val">1.00x</span></span></div>
+              <div class="seg mini hidden" id="spd-scope"></div>
+              <div class="row"><span class="sub" id="spd-who"></span><span class="spacer"></span><button class="link hidden" id="spd-follow" title="Drop this pane's own speed, Sync and graph: it follows Global again">&#8634; follow Global</button></div>
+              <div class="srow speed-log"><span class="sl s2">0.1x</span><input type="range" id="speed" min="-3.3219" max="2.3219" step="0.01" value="0"><span class="sl s2" style="text-align:right">5x</span></div>
+              <div class="presets" id="speed-presets">
+                <button data-v="0.25">0.25x</button><button data-v="0.5">0.5x slow-mo</button><button data-v="1">1x normal</button>
+                <button data-v="1.5">1.5x</button><button data-v="2">2x fast</button><button data-v="3">3x</button></div>
+              <div class="sub" id="speed-note"></div>
+              <div class="bigrow"><label class="chk"><input type="checkbox" id="speed-play" checked> Play the cut with the music when I let go of the slider</label></div>
+              <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="sync-cut"><span></span></label>
+                <span><b>Sync to cut</b> &mdash; ignore the slider and stretch or squeeze the rest of the clip so it fills this cut exactly</span></div>
+              <details class="adv" id="cg-box"><summary>Speed graph <span class="tagc hidden" id="cg-tag">on</span></summary><div class="advbody">
+              <div class="graphbox off darkzone" id="graphbox">
+                <div class="gb-head"><label class="switch"><input type="checkbox" id="cg-on"><span></span></label><b>Speed graph</b>
+                  <span class="spacer"></span><span class="r mult" id="cg-avg"></span></div>
+                <div class="sub">Drag a keyframe &middot; double-click the line = new keyframe &middot; double-click a dot = 1x &middot; right-click a dot = remove</div>
+                <canvas id="cg" class="cg"></canvas>
+                <div class="row"><label class="chk"><input type="checkbox" id="cg-ease" checked> Ease in/out</label><span class="spacer"></span>
+                  <div class="presets small" id="cg-presets"><button data-p="flat">Flat</button><button data-p="hero">Hero</button><button data-p="bullet">Bullet</button><button data-p="flashin">Flash in</button><button data-p="flashout">Flash out</button></div></div>
+                <div class="sub" id="cg-note"></div>
+              </div></div></details>
+            </div>
+
+            <details class="adv" id="aud-box" open><summary>&#128266; Audio <span class="tagc hidden" id="aud-tag"></span></summary><div class="advbody">
+            <div class="audiobox" id="audiobox">
+              <div class="lbl">Clip sound <span class="r sub" id="aud-note"></span></div>
+              <div class="mbrow" id="aud-row"><label class="chk"><input type="checkbox" id="aud-mute"> Mute</label>
+                <input type="range" id="aud-vol" min="0" max="200" step="5" value="100" title="Volume of this clip's own sound"><span class="val" id="aud-vol-v">100%</span></div>
+            </div></div></details>
+            <div class="lbl" id="fill-lbl">Fill mode</div>
+            <details class="adv" id="card-box"><summary>&#127924; Card &amp; frame <span class="tagc hidden" id="card-tag">on</span></summary>
+              <div class="advbody cardbox">
+                <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="card-on"><span></span></label>
+                  <span><b>Show this cut as a card</b> &mdash; its picture floats on a card over a background. 1, 2 or 3 cards in a group, or <b>Free</b>: up to 10 cards, each with its own clip, place, look and moment. Drag the cards in the preview to move them.</span></div>
+                <div class="cardbody">
+                <div class="srow" title="How many cards: each card holds its own clip"><span class="sl">Cards</span><div class="seg mini" id="card-n"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="free" title="As many cards as you like (up to 10), each with its own clip, place, look and moment">Free</button></div></div>
+                <div class="sub hidden" id="card-nnote">Each card holds its own clip: click a card in the strip at the top of this cut, then a clip in the bin (or drop a video on it).</div>
+                <div class="cg">
+                <div class="lbl">Looks</div>
+                <div class="presets card-pre" id="card-pre"></div>
+                <div class="lbl">Shape</div>
+                <div class="seg" id="card-shape"><button data-v="rect">&#9645; Card</button><button data-v="polaroid">&#9707; Polaroid</button><button data-v="circle">&#9711; Circle</button><button data-v="heart">&#9825; Heart</button></div>
+                <div class="srow"><span class="sl">Aspect</span><div class="seg mini" id="card-aspect"><button data-v="pic" title="The shape of the picture">Picture</button><button data-v="square">1:1</button><button data-v="portrait">4:5</button><button data-v="tall">9:16</button><button data-v="wide">16:9</button></div></div>
+                <div class="srow"><span class="sl">Size</span><input type="range" data-cd="size" min="10" max="100" step="1"><span class="val" data-cv="size"></span></div>
+                <div class="srow"><span class="sl">Tilt</span><input type="range" data-cd="tilt" min="-30" max="30" step="0.5"><span class="val" data-cv="tilt"></span></div>
+                <div class="srow" id="card-radrow"><span class="sl">Corners</span><input type="range" data-cd="rad" min="0" max="50" step="1"><span class="val" data-cv="rad"></span></div>
+                <div class="srow" id="card-gaprow"><span class="sl">Gap</span><input type="range" data-cd="gap" min="0" max="15" step="0.5"><span class="val" data-cv="gap"></span></div>
+                <div class="row"><button class="link" id="card-centre">&#8982; centre it</button></div>
+                <div class="lbl">3D <span class="tagc hidden" id="card-3dtag">on</span></div>
+                <div class="srow"><span class="sl">Arrange</span><div class="seg mini" id="card-arr"><button data-v="row" title="Side by side, flat">Row</button><button data-v="fan" title="Fanned out like a hand of cards">Fan</button><button data-v="stack" title="Piled on top of each other">Stack</button><button data-v="carousel" title="On a curved wall in 3D">Carousel</button></div></div>
+                <div class="srow"><span class="sl">Turn</span><input type="range" data-cd="ry" min="-60" max="60" step="1" title="Turns the cards round in 3D (left / right)"><span class="val" data-cv="ry"></span></div>
+                <div class="srow"><span class="sl">Tip</span><input type="range" data-cd="rx" min="-60" max="60" step="1" title="Tips the cards back or forward in 3D"><span class="val" data-cv="rx"></span></div>
+                <div class="srow"><span class="sl">Camera</span><select class="seqsel" id="card-cam" style="flex:1;min-width:0">
+                  <option value="still">Still</option><option value="drift">Drift (slow sway in)</option><option value="swing">Swing across</option><option value="push">Push in</option><option value="each">Card by card (2-3 cards)</option></select></div>
+                <div class="srow"><span class="sl">Cards arrive</span><select class="seqsel" id="card-arrive" style="flex:1;min-width:0">
+                  <option value="together">All at once</option><option value="beat">One per beat (drop in)</option><option value="flip">One per beat (flip in)</option></select></div>
+                <div class="lbl">Border</div>
+                <div class="srow"><span class="sl">Width</span><input type="range" data-cd="bw" min="0" max="20" step="0.5"><span class="val" data-cv="bw"></span><input type="color" data-cd="bcol" title="Border colour"></div>
+                <div class="lbl">Shadow / glow</div>
+                <div class="srow"><span class="sl">Amount</span><input type="range" data-cd="so" min="0" max="100" step="1"><span class="val" data-cv="so"></span><input type="color" data-cd="sc" title="Shadow colour (light colours make a glow)"></div>
+                <div class="srow"><span class="sl">Softness</span><input type="range" data-cd="sb" min="0" max="120" step="1"><span class="val" data-cv="sb"></span></div>
+                <div class="srow"><span class="sl">Distance</span><input type="range" data-cd="sd" min="0" max="120" step="1"><span class="val" data-cv="sd"></span></div>
+                <div class="srow"><span class="sl">Direction</span><input type="range" data-cd="sa" min="0" max="360" step="5"><span class="val" data-cv="sa"></span></div>
+                </div>
+                <div class="cfree" id="cf">
+                  <div class="sub">Every card is on its own. Drag one in the preview, drag its corner square to resize, and pick it below for its settings. <b>One per beat</b> brings them in one after the other.</div>
+                  <div class="row"><select class="seqsel" id="cf-pick" style="flex:1;min-width:0"></select><button class="btn sm primary" id="cf-add">&#65291; Add a card</button><button class="btn sm" id="cf-up" title="Add new files to the bin, one card for each">Upload&hellip;</button></div>
+                  <input type="file" id="cf-file" accept="video/*,image/*" multiple hidden>
+                  <div id="cf-list"></div>
+                  <div class="srow"><span class="sl">Place</span><div class="seg mini" id="cf-place"><button data-v="row" title="Side by side">Row</button><button data-v="grid" title="Rows and columns that fill the frame">Grid</button><button data-v="fan" title="Like a hand of cards">Fan</button><button data-v="pile" title="Thrown on top of each other">Pile</button><button data-v="scatter" title="Here and there; press again for another one">Scatter</button></div></div>
+                  <div class="srow"><span class="sl">Come in</span><select class="seqsel" id="cf-when" style="flex:1;min-width:0"><option value="own">Each at its own moment</option><option value="0">All at once</option><option value="1">One per beat</option><option value="0.5">One per half beat</option><option value="2">One every 2 beats</option><option value="even">Spread over the cut</option></select></div>
+                  <div class="srow"><span class="sl">Entrance</span><select class="seqsel" id="cf-in" style="flex:1;min-width:0"></select></div>
+                  <div class="row"><button class="btn sm" id="cf-same" title="Shape, border, corners and shadow of the picked card, for all the cards of this cut">Same look on every card</button></div>
+                </div>
+                <div class="lbl">Background</div>
+                <div class="seg" id="card-bg"><button data-v="clip" class="cfree" title="The cut's own clip, as it is">The clip</button><button data-v="blur">Blurred</button><button data-v="dim">Dimmed</button><button data-v="black">Black</button><button data-v="color">Colour</button></div>
+                <div class="srow hidden" id="card-bgcolrow"><span class="sl">Colour</span><input type="color" data-cd="bgcol"></div>
+                <div class="sub cg">The cut&rsquo;s <b>Animation</b> moves the card (in, out, loops like Float or Shake). Overlays still go on top.</div>
+                <div class="row wrap" style="gap:8px"><button class="btn sm cg" id="card-all">Copy this card to every cut</button><button class="link" id="card-off2">&#8634; no card</button></div>
+                </div>
+              </div>
+            </details>
+            <details class="adv" id="co-box"><summary>&#9986; Cut-out &amp; silhouette <span class="tagc hidden" id="co-tag">on</span></summary>
+              <div class="advbody cobox">
+                <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="co-on"><span></span></label>
+                  <span><b>Cut the subject out</b> &mdash; the character (found automatically) gets its own layer, which the cut&rsquo;s <b>Animation</b> moves (Tweenslop: Squash hits, Beat bounce, Pivot: Bottom). Show it as a silhouette and reveal the real shot on a beat.</span></div>
+                <div class="cobody">
+                <div class="lbl">Looks</div>
+                <div class="presets co-pre" id="co-pre"></div>
+                <div class="srow"><span class="sl">Find</span><div class="seg mini" id="co-find"><button data-v="auto">Auto</button><button data-v="people">People</button><button data-v="any">Any subject</button></div></div>
+<div class="row wrap" style="gap:8px"><button class="btn sm" data-cutfix="co" title="Click or brush on any frame to say what stays and what goes. Kiru follows it through the clip.">&#9986; Fix the cut-out&hellip;</button><span class="sub" data-cutn="co"></span></div>
+                <div class="srow"><span class="sl">Feather</span><input type="range" id="co-feather" min="0" max="30" step="1"><span class="val" id="co-feather-v"></span></div>
+                <div class="sub" id="co-st"></div>
+                <div class="srow"><span class="sl">Show as</span><div class="seg mini" id="co-look"><button data-v="cut">Cut-out</button><button data-v="sil">Silhouette</button></div><input type="color" data-co="col" id="co-col" title="Silhouette colour"></div>
+                <div class="srow"><span class="sl">Edge</span><div class="seg mini" id="co-edge"><button data-v="none">None</button><button data-v="outline" title="A clean sticker outline round the subject">Outline</button><button data-v="splatter" title="The edge breaks into ink-splatter fragments (the manga look)">Splatter</button></div><input type="color" data-co="ecol" id="co-ecol" title="Edge colour"><button class="link" id="co-eseed" title="Another splatter pattern">&#8635;</button></div>
+                <div class="srow" id="co-ewrow"><span class="sl">Edge size</span><input type="range" data-co="ew" min="4" max="80" step="1"><span class="val" data-cv="ew"></span></div>
+                <div class="srow"><span class="sl">Glow</span><input type="range" data-co="gs" min="0" max="60" step="1" title="A soft glow round the subject"><span class="val" data-cv="gs"></span><input type="color" data-co="gcol" title="Glow colour"></div>
+                <div class="srow"><span class="sl">Behind it</span><div class="seg mini" id="co-behind"><button data-v="shot" title="The shot itself (Depth: layers set behind the subject sit in between)">The shot</button><button data-v="blur">Blurred</button><button data-v="dim">Dimmed</button><button data-v="black">Black</button><button data-v="color">Colour</button></div><input type="color" data-co="bcol" id="co-bcol"></div>
+                <div class="srow" title="On this beat of the cut the real shot comes back, with a flash"><span class="sl">Reveal</span><select class="seqsel" id="co-reveal" style="flex:1;min-width:0"><option value="0">Never (stays cut out)</option><option value="1">On the 1st beat</option><option value="2">On the 2nd beat</option><option value="3">On the 3rd beat</option><option value="4">On the 4th beat</option></select></div>
+                <div class="row wrap" style="gap:8px"><button class="btn sm" id="co-anim">Open its Animation</button><button class="link" id="co-off2">&#8634; off</button></div>
+                </div>
+              </div>
+            </details>
+            <details class="adv" id="tf-box"><summary>Transform &middot; zoom &amp; pan <span class="tfwho" id="tf-who"></span> <span class="tagc hidden" id="tf-tag">on</span></summary>
+              <div class="advbody">
+                <label class="chk"><input type="checkbox" id="tf-lock" checked> <b>Lock aspect ratio</b> &mdash; zoom scales evenly and crops, never squishes</label>
+                <div class="srow" id="tf-zoom-row"><span class="sl">Zoom</span><input type="range" id="tf-zoom" min="20" max="300" step="1" value="100"><span class="val" id="tf-zoom-v">100%</span></div>
+                <div class="srow hidden" id="tf-zx-row"><span class="sl">Zoom width</span><input type="range" id="tf-zx" min="20" max="300" step="1" value="100"><span class="val" id="tf-zx-v">100%</span></div>
+                <div class="srow hidden" id="tf-zy-row"><span class="sl">Zoom height</span><input type="range" id="tf-zy" min="20" max="300" step="1" value="100"><span class="val" id="tf-zy-v">100%</span></div>
+                <div class="srow"><span class="sl">Left &harr; Right</span><input type="range" id="tf-x" min="-100" max="100" step="1" value="0"><span class="val" id="tf-x-v">0</span></div>
+                <div class="srow"><span class="sl">Up &#8597; Down</span><input type="range" id="tf-y" min="-100" max="100" step="1" value="0"><span class="val" id="tf-y-v">0</span></div>
+                <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="tf-kb"><span></span></label>
+                  <span><b>Ken Burns</b> &mdash; slowly zooms across the whole cut (great for photos and manga panels)</span></div>
+                <div class="seg" id="tf-dir"><button data-d="in">Zoom in</button><button data-d="out">Zoom out</button></div>
+                <div class="srow"><span class="sl">Ken Burns amount</span><input type="range" id="tf-amt" min="5" max="60" step="1" value="20"><span class="val" id="tf-amt-v">20%</span></div>
+                <div class="row"><button class="link" id="tf-reset">&#8634; reset transform</button><span class="sub">Drag the picture in the preview to move it (double-click it to centre it again). These sliders pan once the zoom is not 100%. Below 100% the picture gets smaller than the frame. <b>Ctrl + mouse wheel</b> on the preview zooms too.</span></div>
+              </div>
+            </details>
+            <details class="adv" id="fx-box"><summary>&#10024; Effects <span class="tagc hidden" id="fx-tag"></span></summary>
+              <div class="advbody fxl" id="fx-list">
+                <div class="fxi lfx" data-fx="looks"><div class="lbl" style="margin-top:0">Effects library <span class="r sub">click to switch on &middot; the same ones as the Timeline</span></div>
+                  <div class="lfx-chips" id="lfx-chips"></div><div id="lfx-rows"></div>
+                  <button class="btn sm hidden" id="lfx-all" title="Put this cut's effects (with their settings) on every cut of the edit. Glitches get their own pattern on each cut.">Copy these effects to every cut</button></div>
+                <div class="sub">On this cut only, applied before the thumps (so a thump hits the effect too).</div>
+                <div class="tapfx" id="tapfx"><div><b>Tap to Beat</b> &mdash; pick an effect: the song plays on from this cut, and every tap of <kbd>Space</kbd> puts it at that exact moment. <kbd>Esc</kbd> stops.</div>
+                  <div class="row wrap" style="gap:6px"><button class="btn sm flowtog" data-tap="spark">&#10024; Sparkle Burst</button><button class="btn sm flowtog" data-tap="zoom">&#9670; Zoom Punch</button><button class="btn sm flowtog" data-tap="shake">&#8767; Screen Shake</button><button class="btn sm flowtog" data-tap="slam">&#10038; Slam</button><span class="sub" id="tapfx-note"></span></div></div>
+                <div class="fxi" data-fx="bright"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="bright"><span></span></label><span><b>Pulsating brightness</b> &mdash; the picture breathes lighter / darker the whole cut</span></div>
+                  <div class="srow"><span class="sl">Speed</span><input type="range" data-fk="bright:hz" min="0.2" max="8" step="0.1"><span class="val" data-fv="bright:hz"></span></div>
+                  <div class="srow"><span class="sl">Intensity</span><input type="range" data-fk="bright:amt" min="1" max="40" step="1"><span class="val" data-fv="bright:amt"></span></div></div>
+                <div class="fxi" data-fx="shake"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="shake"><span></span></label><span><b>Shake</b> &mdash; a jittery handheld shake</span></div>
+                  <div class="srow"><span class="sl">Amount</span><input type="range" data-fk="shake:amt" min="2" max="40" step="1"><span class="val" data-fv="shake:amt"></span></div>
+                  <div class="srow"><span class="sl">Speed</span><input type="range" data-fk="shake:hz" min="1" max="20" step="0.5"><span class="val" data-fv="shake:hz"></span></div></div>
+                <div class="fxi" data-fx="glitch"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="glitch"><span></span></label><span><b>Glitch</b> &mdash; an RGB-split burst as the cut comes in</span></div>
+                  <div class="srow"><span class="sl">Length</span><input type="range" data-fk="glitch:dur" min="0.05" max="1.5" step="0.05"><span class="val" data-fv="glitch:dur"></span></div>
+                  <div class="srow"><span class="sl">Split</span><input type="range" data-fk="glitch:amt" min="2" max="40" step="1"><span class="val" data-fv="glitch:amt"></span></div></div>
+                <div class="fxi" data-fx="zblur"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="zblur"><span></span></label><span><b>Zoom blur</b> &mdash; a radial blur that pulses on every thump of this cut</span></div>
+                  <div class="srow"><span class="sl">Amount</span><input type="range" data-fk="zblur:amt" min="20" max="300" step="10"><span class="val" data-fv="zblur:amt"></span></div></div>
+                <div class="fxi" data-fx="leak"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="leak"><span></span></label><span><b>Light leak / flare</b> &mdash; a warm glow that fades in and out</span></div>
+                  <div class="srow"><span class="sl">Strength</span><input type="range" data-fk="leak:amt" min="10" max="100" step="5"><span class="val" data-fv="leak:amt"></span></div>
+                  <div class="srow"><span class="sl">Cycle</span><input type="range" data-fk="leak:period" min="0.5" max="10" step="0.5"><span class="val" data-fv="leak:period"></span></div></div>
+                <div class="fxi" data-fx="bgr"><div class="bgr-box" data-bgr="bs">
+                  <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="bs-bgr-on"><span></span></label><span><b>Remove background</b> &mdash; finds the person / subject on this PC (pictures and GIFs: any subject, drawn ones too)</span></div>
+                  <div class="sub" id="bs-bgr-st"></div>
+<div class="row wrap" style="gap:8px"><button class="btn sm" data-cutfix="bs" title="Click or brush on any frame to say what stays and what goes. Kiru follows it through the clip.">&#9986; Fix the cut-out&hellip;</button><span class="sub" data-cutn="bs"></span></div>
+                  <div class="bgr-bar hidden" id="bs-bgr-bar" title="How far Kiru is through this clip"><i></i></div>
+                  <div class="srow" title="What to look for. Kiru finds the subject once per shot and then follows it, so arms and legs stay on. If it picks the wrong thing or misses a part, press Fix the cut-out."><span class="sl">Find</span><select class="seqsel" id="bs-bgr-model" style="flex:1;min-width:0"><option value="auto">Auto (person or anything)</option><option value="people">People (fast)</option><option value="any">Any subject (anime, objects)</option></select></div>
+                  <div class="srow"><span class="sl">Background</span><select class="seqsel" id="bs-bgr-bg" style="flex:1;min-width:0"><option value="transparent">Transparent</option><option value="color">Solid colour</option><option value="black">Black</option><option value="white">White</option><option value="bin">Image / video from the bin</option></select></div>
+                  <div class="srow hidden" id="bs-bgr-colrow"><span class="sl">Colour</span><input type="color" id="bs-bgr-color" value="#00b140" title="The colour that replaces the removed background, in the preview and in the exported video"><span class="val" id="bs-bgr-color-v"></span></div>
+                  <div class="bgr-warn hidden" id="bs-bgr-warn"></div>
+                  <div class="srow hidden" id="bs-bgr-cliprow"><span class="sl">From the bin</span><select class="seqsel" id="bs-bgr-clip" style="flex:1;min-width:0"></select></div>
+                  <div class="srow"><span class="sl">Feather</span><input type="range" id="bs-bgr-feather" min="0" max="50" step="1"><span class="val" id="bs-bgr-feather-v"></span></div>
+                  <div class="srow"><span class="sl">Expand / Contract</span><input type="range" id="bs-bgr-expand" min="-20" max="20" step="1"><span class="val" id="bs-bgr-expand-v"></span></div>
+                  <div class="srow"><span class="sl">Threshold</span><input type="range" id="bs-bgr-thresh" min="0" max="100" step="1"><span class="val" id="bs-bgr-thresh-v"></span></div>
+                  <div class="srow"><span class="sl">Edge clean</span><input type="range" id="bs-bgr-clean" min="0" max="10" step="1"><span class="val" id="bs-bgr-clean-v"></span></div>
+                  <label class="chk"><input type="checkbox" id="bs-bgr-mask"> Preview mask (white = kept, black = removed)</label>
+                </div>
+                  <div class="sub">Single-video cuts. Nothing is under a cut in Beat Sync, so pick a <b>Solid colour</b> or a clip from the bin as the new background; on the Timeline, Transparent shows the track below.</div></div>
+                <div class="fxi" data-fx="censor"><div class="bigrow vrow"><label class="switch"><input type="checkbox" data-fxon="censor"><span></span></label><span><b>Censor</b> &mdash; blur or black out an area</span></div>
+                  <div class="seg" id="cz-mode"><button data-m="blur">Blur</button><button data-m="black">Black bar</button></div>
+                  <div class="srow"><span class="sl">X</span><input type="range" data-fk="censor:x" min="0" max="1920" step="1"><span class="val" data-fv="censor:x"></span></div>
+                  <div class="srow"><span class="sl">Y</span><input type="range" data-fk="censor:y" min="0" max="1080" step="1"><span class="val" data-fv="censor:y"></span></div>
+                  <div class="srow"><span class="sl">Width</span><input type="range" data-fk="censor:w" min="8" max="1920" step="1"><span class="val" data-fv="censor:w"></span></div>
+                  <div class="srow"><span class="sl">Height</span><input type="range" data-fk="censor:h" min="8" max="1080" step="1"><span class="val" data-fv="censor:h"></span></div>
+                  <div class="srow" id="cz-blur-row"><span class="sl">Blur</span><input type="range" data-fk="censor:blur" min="4" max="60" step="1"><span class="val" data-fv="censor:blur"></span></div>
+                  <div class="row fxx"><button class="btn sm" id="cz-track">&#127919; Track object&hellip;</button><button class="link hidden" id="cz-untrack">&#10005; stop following</button><span class="sub" id="cz-note"></span></div></div>
+              </div>
+            </details>
+            <details class="adv" id="ovl-box"><summary>Overlays <span class="tfwho" id="ovl-n"></span> <span class="tagc hidden" id="ovl-tag">on</span></summary>
+              <div class="advbody">
+                <div class="sub">Up to 10 pictures, GIFs or videos floating on top of this cut. They thump with the pulse and move with the transitions. Drag them in the preview; drag the corner square to resize.</div>
+                <div id="ovl-list" style="display:flex;flex-direction:column;gap:8px"></div>
+                <div class="row"><select class="seqsel" id="ovl-pick"></select><button class="btn sm" id="ovl-add">&#65291; Add</button><button class="btn sm" id="ovl-up" title="Add a new file to the bin and use it here">Upload&hellip;</button></div>
+                <input type="file" id="ovl-file" accept="video/*,image/*,.mp4,.m4v,.mov,.qt,.mkv,.webm,.avi,.wmv,.asf,.flv,.f4v,.3gp,.3g2,.mts,.m2ts,.ts,.mpg,.mpeg,.m2v,.vob,.mxf,.ogv,.dv,.hevc,.h265,.265,.h264,.264,.y4m,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.avif,.heic,.heif,.jfif" hidden>
+              </div>
+            </details>
+            <div class="seg" id="fill"><button data-f="stretch">Stretch</button><button data-f="crop">Fill &amp; Crop</button><button data-f="fit">Fit (black bars)</button></div>
+            <div class="row">
+              <button id="btn-playcut" class="btn sm">&#9654; Play this cut</button>
+              <span class="spacer"></span>
+              <button id="btn-clear" class="link">Remove video from this cut</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- whole-section actions: always explicit buttons, never automatic -->
+        <div class="card plain" id="cl-section">
+          <div class="lbl">Whole section: <span id="cl-secname"></span></div>
+          <div class="row">
+            <button id="apply-video" class="btn sm">&#10515; Apply this cut&rsquo;s video to all cuts in the section</button>
+            <button id="apply-speed" class="btn sm">Apply this cut&rsquo;s speed to all cuts</button>
+            <button id="clear-section" class="btn sm">Clear all cuts in the section</button>
+          </div>
+          <div class="srow"><span class="sl">Auto starts begin at</span><input type="range" id="sec-base" min="0" max="10" step="0.01" value="0"><span class="val" id="sec-base-val">0:00.0</span></div>
+          <div class="sub">Cuts that share a video and have no custom start are spread through that video, beginning here.</div>
+        </div>
+
+        <div class="lbl">Cuts in this section &mdash; click one to edit it, <b>Ctrl</b> or <b>Shift + click</b> for several <span class="r" id="cl-cutcount"></span></div>
+        <div class="many-bar hidden" id="many-bar"></div>
+        <div class="cut-list tall" id="cl-cuts"></div>
+
+        <div class="lbl">Clip bin <span id="bin-count" class="muted" style="font-weight:400"></span>
+          <span class="r"><label class="chk"><input type="checkbox" id="auto-adv" checked> Jump to the next empty cut</label></span></div>
+        <div class="sub">Click a clip to put it on the selected cut.</div>
+        <div class="bin" id="bin"></div>
+        <div class="row wrap" style="gap:6px"><button id="fill-empty" class="btn sm">Fill every empty cut from the bin</button>
+          <button id="btn-mangamode" class="btn sm flowtog" title="Manga Mode. ON: a manga page you add is scanned for its panel borders and split into one picture clip per panel, in reading order. Stills that are held for more than a second get a slow pan and push-in. OFF: pictures are added whole.">&#9638; Manga Mode</button></div>
+        <div class="row wrap hidden" id="manga-opts" style="gap:8px"><span class="sub">Panels read</span>
+          <select id="manga-rtl" title="The order the panels of a page are put in the bin"><option value="1">right to left (manga)</option><option value="0">left to right (comics)</option></select>
+          <label class="chk" title="A still that stays on screen for more than a second slowly zooms and pans for as long as it is held. Drag a cut longer and the move simply goes on. A cut with its own recorded motion keeps that instead."><input type="checkbox" id="manga-hold"> Pan &amp; Hold</label></div>
+      </div>
+      <div class="foot"><button id="btn-back" class="btn">&larr; Structure</button>
+        <button class="btn primary" data-go="velocity">Next: Velocity &rarr;</button></div>
+    </div>
+
+    <!-- STEP 3: overlays (song-wide text + pictures, on top of the cuts and transitions, under the thumps) -->
+    <div id="p-overlays" class="panel hidden">
+      <div class="phead"><h3>Polish</h3><span id="go-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="on">Text &amp; layers</button><button data-go="polish" class="">Titles &amp; finish</button></div></div>
+      <div class="pscroll">
+        <div class="sub">Text and pictures on top of the whole video. They sit over the cuts and transitions, and the thumps hit them too.</div>
+        <div class="row wrap" style="gap:6px"><button class="btn sm" id="go-add-text"><b style="font-family:Georgia,serif">T</b> Add text</button>
+          <select class="seqsel" id="go-pick" style="max-width:160px"></select><button class="btn sm" id="go-add-png">&#65291; Add picture</button>
+          <button class="btn sm" id="go-up" title="Add a PNG / picture from your PC">Upload&hellip;</button>
+          <input type="file" id="go-file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp" hidden></div>
+        <div class="visbox" id="visbox">
+          <div class="row wrap" style="gap:8px"><label class="switch"><input type="checkbox" id="vis-on"><span></span></label><b>Audio Visualizer</b>
+            <div class="seg mini" id="vis-style"><button data-s="bars">Bars</button><button data-s="wave">Waveform</button><button data-s="circle">Circle</button></div>
+            <input type="color" id="vis-color" value="#ffffff" title="Colour"></div>
+          <div id="vis-rows"><div class="srow"><span class="sl">Height on screen</span><input type="range" id="vis-y" min="5" max="95" step="1"><span class="val" id="vis-y-v"></span></div>
+          <div class="srow"><span class="sl">Size</span><input type="range" id="vis-size" min="5" max="60" step="1"><span class="val" id="vis-size-v"></span></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="vis-op" min="5" max="100" step="1"><span class="val" id="vis-op-v"></span></div></div>
+          <div class="sub">Moves with the song's frequencies, over the whole edit, in the preview and in the export.</div>
+        </div>
+        <div class="cut-list" id="go-list"></div>
+        <div class="card cutcard hidden" id="go-card">
+          <div class="mc-head"><div><div class="here">Selected layer</div><span class="cl-name" id="go-name"></span></div><span class="spacer"></span>
+            <button class="btn nav" id="go-upz" title="Bring forward">&#8593;</button><button class="btn nav" id="go-dnz" title="Send back">&#8595;</button>
+            <button class="btn sm" id="go-del">&#10005; Delete</button></div>
+          <div class="sub hidden" id="go-tplnote" style="margin:2px 0 8px"></div>
+          <div class="lbl">On screen <span class="r sub" id="go-len"></span></div>
+          <div class="srow"><span class="sl">In</span><input type="range" id="go-f0" min="0" max="100" step="1"><span class="val" id="go-f0-v"></span></div>
+          <div class="srow"><span class="sl">Out</span><input type="range" id="go-f1" min="0" max="100" step="1"><span class="val" id="go-f1-v"></span></div>
+          <div class="row" style="gap:6px"><button class="btn sm" id="go-in-ph">&#8676; In = playhead</button><button class="btn sm" id="go-out-ph">Out = playhead &#8677;</button>
+            <span class="spacer"></span><button class="btn sm" id="go-play">&#9654; Play it</button></div>
+          <div class="lbl">Position &amp; size <span class="r sub">or drag it on the preview</span></div>
+          <div class="srow"><span class="sl">X</span><input type="range" id="go-x" min="0" max="1920" step="1"><span class="val" id="go-x-v"></span></div>
+          <div class="srow"><span class="sl">Y</span><input type="range" id="go-y" min="0" max="1080" step="1"><span class="val" id="go-y-v"></span></div>
+          <div class="srow"><span class="sl">Scale</span><input type="range" id="go-scale" min="5" max="400" step="1"><span class="val" id="go-scale-v"></span></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="go-op" min="0" max="100" step="1"><span class="val" id="go-op-v"></span></div>
+          <div class="srow" title="Behind the subject: the layer slips between the shot and the person / character in it (the cut-out finds them)"><span class="sl">Depth</span><div class="seg mini" id="go-depth"><button data-v="front">In front</button><button data-v="behind">Behind the subject</button></div></div>
+          <div class="sub hidden" id="go-depth-note"></div>
+          <div id="go-text" class="tl-txt">
+            <div class="lbl">Text</div>
+            <textarea class="im-txt" id="go-t-text" rows="2" spellcheck="false"></textarea>
+            <div class="srow"><span class="sl">Font</span><select class="seqsel" id="go-t-font" style="flex:1;min-width:0"></select></div>
+            <div class="srow"><span class="sl">Size</span><input type="range" id="go-t-size" min="12" max="400" step="1"><span class="val" id="go-t-size-v"></span></div>
+            <div class="colrow">Colour <input type="color" id="go-t-color"><label class="chk"><input type="checkbox" id="go-t-bold"> Bold</label><label class="chk"><input type="checkbox" id="go-t-italic"> Italic</label></div>
+            <div class="seg mini" id="go-t-align"><button data-a="left">Left</button><button data-a="center">Centre</button><button data-a="right">Right</button></div>
+            <details class="adv"><summary>Outline <span class="tagc hidden" id="go-t-ol-tag">on</span></summary><div class="advbody">
+              <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-ol-on"><span></span></label><span><b>Outline</b></span></div>
+              <div class="srow"><span class="sl">Thickness</span><input type="range" id="go-t-ol-w" min="1" max="40" step="1"><span class="val" id="go-t-ol-w-v"></span></div>
+              <div class="colrow">Colour <input type="color" id="go-t-ol-c"></div></div></details>
+            <details class="adv"><summary>Drop shadow <span class="tagc hidden" id="go-t-sh-tag">on</span></summary><div class="advbody">
+              <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-sh-on"><span></span></label><span><b>Drop shadow</b></span></div>
+              <div class="srow"><span class="sl">Offset &harr;</span><input type="range" id="go-t-sh-x" min="-80" max="80" step="1"><span class="val" id="go-t-sh-x-v"></span></div>
+              <div class="srow"><span class="sl">Offset &#8597;</span><input type="range" id="go-t-sh-y" min="-80" max="80" step="1"><span class="val" id="go-t-sh-y-v"></span></div>
+              <div class="srow"><span class="sl">Blur</span><input type="range" id="go-t-sh-b" min="0" max="80" step="1"><span class="val" id="go-t-sh-b-v"></span></div>
+              <div class="srow"><span class="sl">Opacity</span><input type="range" id="go-t-sh-op" min="0" max="100" step="5"><span class="val" id="go-t-sh-op-v"></span></div>
+              <div class="colrow">Colour <input type="color" id="go-t-sh-c"></div></div></details>
+            <details class="adv"><summary>Glow (neon) <span class="tagc hidden" id="go-t-gl-tag">on</span></summary><div class="advbody">
+              <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-gl-on"><span></span></label><span><b>Glow</b> &mdash; a neon halo</span></div>
+              <div class="srow"><span class="sl">Size</span><input type="range" id="go-t-gl-s" min="2" max="120" step="1"><span class="val" id="go-t-gl-s-v"></span></div>
+              <div class="srow"><span class="sl">Strength</span><input type="range" id="go-t-gl-k" min="1" max="6" step="1"><span class="val" id="go-t-gl-k-v"></span></div>
+              <div class="colrow">Colour <input type="color" id="go-t-gl-c"></div></div></details>
+            <details class="adv"><summary>Fill &middot; gradient &amp; texture <span class="tagc hidden" id="go-t-fi-tag">on</span></summary><div class="advbody">
+      <div class="srow"><span class="sl">Fill</span><div class="seg mini" id="go-t-fi-type" style="flex-wrap:wrap"><button data-v="solid">One colour</button><button data-v="grad">Gradient</button></div></div>
+      <div class="colrow">To <input type="color" id="go-t-fi-c2"> <label class="chk"><input type="checkbox" id="go-t-fi-mid"> Middle</label> <input type="color" id="go-t-fi-c3"></div>
+      <div class="srow" title="Which way the gradient runs"><span class="sl">Angle</span><input type="range" id="go-t-fi-ang" min="0" max="360" step="1"><span class="val" id="go-t-fi-ang-v"></span></div>
+      <div class="srow"><span class="sl">Texture</span><div class="seg mini" id="go-t-fi-tex" style="flex-wrap:wrap"><button data-v="none">None</button><button data-v="halftone">Halftone</button><button data-v="stripes">Stripes</button><button data-v="grain">Grain</button><button data-v="brush">Brush</button></div></div>
+      <div class="colrow">Texture colour <input type="color" id="go-t-fi-tc"></div>
+      <div class="srow"><span class="sl">Strength</span><input type="range" id="go-t-fi-to" min="0" max="100" step="1"><span class="val" id="go-t-fi-to-v"></span></div><div class="srow"><span class="sl">Scale</span><input type="range" id="go-t-fi-ts" min="0.4" max="3" step="0.05"><span class="val" id="go-t-fi-ts-v"></span></div></div></details>
+    <details class="adv"><summary>More outlines <span class="tagc hidden" id="go-t-o2-tag">on</span></summary><div class="advbody">
+      <div class="sub">Stacked outside the first outline (comic / sticker look).</div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-o2-on"><span></span></label><span><b>2nd outline</b></span></div><div class="srow"><span class="sl">Thickness</span><input type="range" id="go-t-o2-w" min="1" max="60" step="1"><span class="val" id="go-t-o2-w-v"></span></div><div class="colrow">Colour <input type="color" id="go-t-o2-c"></div>
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-o3-on"><span></span></label><span><b>3rd outline</b></span></div><div class="srow"><span class="sl">Thickness</span><input type="range" id="go-t-o3-w" min="1" max="60" step="1"><span class="val" id="go-t-o3-w-v"></span></div><div class="colrow">Colour <input type="color" id="go-t-o3-c"></div></div></details>
+    <details class="adv"><summary>3D extrude <span class="tagc hidden" id="go-t-ex-tag">on</span></summary><div class="advbody">
+      <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="go-t-ex-on"><span></span></label><span><b>3D extrude</b></span></div><div class="srow"><span class="sl">Depth</span><input type="range" id="go-t-ex-d" min="1" max="120" step="1"><span class="val" id="go-t-ex-d-v"></span></div><div class="srow"><span class="sl">Direction</span><input type="range" id="go-t-ex-a" min="0" max="360" step="1"><span class="val" id="go-t-ex-a-v"></span></div><div class="colrow">Side colour <input type="color" id="go-t-ex-c"></div><div class="srow" title="How much darker the back of the letters is"><span class="sl">Shading</span><input type="range" id="go-t-ex-sh" min="0" max="90" step="1"><span class="val" id="go-t-ex-sh-v"></span></div></div></details>
+    <details class="adv"><summary>Curve &amp; jitter <span class="tagc hidden" id="go-t-cv-tag">on</span></summary><div class="advbody">
+      <div class="srow" title="Bend the words along an arc (minus = smile, plus = rainbow)"><span class="sl">Curve</span><input type="range" id="go-t-cv-arc" min="-270" max="270" step="1"><span class="val" id="go-t-cv-arc-v"></span></div><div class="srow" title="Each letter tilts, hops and sizes a little on its own (sticker style)"><span class="sl">Letter jitter</span><input type="range" id="go-t-cv-jit" min="0" max="100" step="1"><span class="val" id="go-t-cv-jit-v"></span></div>
+      <div class="row"><button class="link" id="go-t-cv-seed">&#8635; shuffle the jitter</button></div></div></details>
+    <details class="adv"><summary>Bubble &amp; burst <span class="tagc hidden" id="go-t-pl-tag">on</span></summary><div class="advbody">
+      <div class="seg mini" id="go-t-pl-st" style="flex-wrap:wrap"><button data-v="none">None</button><button data-v="box">Box</button><button data-v="pill">Pill</button><button data-v="tag">Slant</button><button data-v="banner">Banner</button><button data-v="burst">Burst</button><button data-v="bubble">Speech</button><button data-v="shout">Shout</button></div>
+      <div class="colrow">Fill <input type="color" id="go-t-pl-c"> Outline <input type="color" id="go-t-pl-oc"> Shadow <input type="color" id="go-t-pl-sc"></div>
+      <div class="srow"><span class="sl">Opacity</span><input type="range" id="go-t-pl-op" min="0" max="100" step="1"><span class="val" id="go-t-pl-op-v"></span></div><div class="srow"><span class="sl">Outline</span><input type="range" id="go-t-pl-ow" min="0" max="30" step="1"><span class="val" id="go-t-pl-ow-v"></span></div><div class="srow"><span class="sl">Padding</span><input type="range" id="go-t-pl-pad" min="0" max="240" step="1"><span class="val" id="go-t-pl-pad-v"></span></div><div class="srow" title="A hard offset shadow, like a comic panel"><span class="sl">Comic shadow</span><input type="range" id="go-t-pl-sh" min="0" max="60" step="1"><span class="val" id="go-t-pl-sh-v"></span></div>
+      <div class="row"><button class="link" id="go-t-pl-seed">&#8635; shuffle the burst</button></div></div></details>
+          </div>
+          <div class="lbl">Animation presets <span class="r sub">one click sets In, Out and Loop</span></div>
+          <div class="presets" id="go-presets"></div>
+          <div class="lbl">Animation <span class="r sub">click one to see it</span></div>
+          <div id="go-anim" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn" data-go="trans">&larr; Transitions</button>
+        <button class="btn primary" data-go="polish">Next: Titles &amp; finish &rarr;</button></div>
+    </div>
+
+    <!-- STEP 4: pulse -->
+    <div id="p-pulse" class="panel hidden">
+      <div class="phead"><h3>Beat pulse</h3><span id="pu-summary" class="muted"></span></div>
+      <div class="pscroll">
+        <div class="card plain" id="pulse-global">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="pulse-on"><span></span></label>
+            <span class="bigtxt" id="pulse-state">Pulse is OFF</span></div>
+          <div class="sub">Every pulse is a zoom punch to 107% that eases back over 7 frames. It runs on the beat grid, completely separate from where the cuts are.</div>
+          <div class="srow"><span class="sl">Intensity</span><input type="range" id="pulse-int" min="25" max="200" step="5" value="100"><span class="val" id="pulse-val">100%</span></div>
+          <div class="bigrow"><label class="switch"><input type="checkbox" id="pulse-heavy"><span></span></label>
+            <span><b>Heavy beats hit harder</b> &mdash; zoom to 110% + a 2-frame white flash on high-energy beats</span></div>
+          <div class="lbl">Default thump style <span class="r sub">click any thump on the strip to change just that one</span></div>
+          <div class="seg" id="pulse-style"><button data-k="zoom"><span class="kdot" style="background:#f2c14e"></span>Zoom punch</button><button data-k="flicker"><span class="kdot" style="background:#8fd3ff"></span>Brightness flicker</button><button data-k="fade"><span class="kdot" style="background:#c08cff"></span>Fade out</button><button data-k="slam" title="Everything at once: a hard zoom, a tilt, a jolt, a colour split and a zoom blur. Heavy beats also flash."><span class="kdot" style="background:#ff5d6c"></span>Slam</button></div>
+          <div class="mbrow"><label class="switch"><input type="checkbox" id="pulse-mblur"><span></span></label>
+            <b style="white-space:nowrap">Motion blur on thumps</b>
+            <input type="range" id="pulse-mblur-amt" min="25" max="200" step="5" value="100" title="How strong the blur is"><span class="val" id="pulse-mblur-val">100%</span></div>
+          <div class="sub">A zoom blur streaks out from the centre on each punch (strongest on the beat frame, gone 2 frames later). The slider sets how strong it is. It adds a little render time.</div>
+        </div>
+        <div class="macro-list" id="pu-macros"></div>
+        <div class="card" id="pu-card">
+          <div class="mc-head"><span class="sw" id="pu-sw"></span><span class="cl-name" id="pu-name"></span>
+            <span class="spacer"></span><span id="pu-time" class="muted" style="font:14px var(--mono)"></span></div>
+          <div class="mc-stats" id="pu-stats"></div>
+          <div class="lbl">How often to pulse in this section</div>
+          <div class="rate" id="prate"></div>
+          <div class="row"><button id="prate-all" class="btn sm">Use this pulse rate for every section</button>
+            <button id="pu-play" class="btn sm">&#9654; Play this section</button></div>
+          <div class="tapbox" id="tapbox">
+            <div class="lbl">Tap to Sync <span class="r" id="tap-count"></span></div>
+            <div class="sub">Play the section and press <kbd>Space</kbd> on every beat you feel. Your taps replace the automatic thumps between where you start and where you stop.</div>
+            <div class="row"><label class="chk">Start from <select id="tap-from" class="sel"><option value="section">the start of this section</option><option value="playhead">the playhead (red line)</option></select></label></div>
+            <div class="row"><button id="tap-go" class="btn rec">&#9679; Tap to Sync</button><button id="tap-stop" class="btn hidden">&#9632; Stop</button>
+              <button id="tap-play" class="btn sm hidden">&#9654; Play my taps</button></div>
+            <div class="taps" id="tap-list"></div>
+            <div class="row" id="tap-nudge-row"><span class="sub">Feel early or late? Nudge this section&rsquo;s tapped thumps:</span>
+              <button class="btn sm" data-nudge="-1">&#9664; 1 frame earlier</button><button class="btn sm" data-nudge="1">1 frame later &#9654;</button></div>
+          </div>
+          <div class="lbl">Fix the thumps by hand</div>
+          <div class="sub">On the bottom strip: <b>drag</b> a diamond to move it (snaps to &frac14; beats, hold Shift to snap to frames), <b>click</b> it to remove it, <b>double-click</b> to add one. Faded diamonds are removed thumps &mdash; click to bring one back.</div>
+          <div class="sub" id="pu-edits"></div>
+          <div class="row"><button id="pu-undo" class="btn sm">&#8630; Undo</button>
+            <button id="pu-reset" class="btn sm">&#8634; Reset thumps for this section</button>
+            <label class="chk"><input type="checkbox" id="pu-autoplay" checked> Play around a thump after I move or add it</label></div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn" data-go="velocity">&larr; Velocity</button>
+        <button class="btn primary" data-go="trans">Next: Transitions &rarr;</button></div>
+    </div>
+
+    <!-- STEP 2b: velocity -->
+    <div id="p-velocity" class="panel hidden">
+      <div class="phead"><h3>Velocity</h3><span id="vel-summary" class="muted"></span></div>
+      <div class="pscroll" id="vel-scroll">
+        <div class="vel-off" id="vel-offbar"><span id="vel-offtxt"></span><button class="btn sm" id="vel-clear" title="Every clip back to its normal speed: styles, Hold V and Camera velocity. Ctrl+Z brings it back.">&#10005; Turn all velocity off</button></div>
+        <div class="card plain">
+          <div class="lbl">Slow on the beat <span class="tagc hidden" id="vel-tag">on</span><span class="r sub" id="vel-who"></span></div>
+          <div class="sub">The clip slows down when the beat hits and speeds up until the next one. Only the clip changes speed: overlays, text and transitions keep their own.</div>
+          <div class="seg" id="vel-scope" style="margin:4px 0"><button data-sc="all" title="Every cut follows these settings">Whole edit</button><button data-sc="cut" title="This cut has its own Velocity">This cut</button></div>
+          <div class="seg vstyle" id="vel-style"></div>
+          <canvas id="vel-graph" title="The speed of this cut. The lines are the beats of your song: the low points should sit on them."></canvas>
+          <div class="sub" id="vel-note"></div>
+          <div id="vel-tune">
+            <div class="srow"><span class="sl" style="min-width:64px">Strength</span><input type="range" id="vel-depth" min="0" max="1" step="0.05" title="How slow the hit gets against how fast it races"><span class="val" id="vel-depth-v"></span></div>
+            <div class="srow"><span class="sl" style="min-width:64px">Timing</span><input type="range" id="vel-nudge" min="-6" max="6" step="1" title="Moves the slow part a few frames before or after the beat"><span class="val" id="vel-nudge-v"></span></div>
+            <div class="srow"><span class="sl" style="min-width:64px">Slow on</span><div class="seg mini" id="vel-every"><button data-v="0" title="Once, right when the cut starts">the cut</button><button data-v="1">every beat</button><button data-v="2">every 2nd</button><button data-v="4">every 4th</button></div></div>
+          </div>
+        </div>
+        <div class="card plain">
+          <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="vh-on"><span></span></label><span><b>Slow it by hand (Hold V)</b> &mdash; press play and hold <kbd>V</kbd> where you want it slow</span></div>
+          <div id="vh-box">
+            <label class="chk"><input type="checkbox" id="vh-snap"> Snap to the beat: it starts and ends on the nearest beat</label>
+            <div class="srow"><span class="sl" style="min-width:64px">Hold speed</span><input type="range" id="vel-hold" min="0.1" max="0.6" step="0.05" title="How slow Hold V gets"><span class="val" id="vel-hold-v"></span></div>
+          </div>
+          <div id="vel-holds" class="vh-list"></div>
+        </div>
+        <details class="card plain" id="vcam-box"><summary class="lbl">Camera velocity <span class="tagc hidden" id="vcam-tag">on</span><span class="r sub">for pictures and manga panels</span></summary>
+          <div class="sub">The camera rushes in, glides through the middle of the cut and rushes out again. Good for stills, which have no speed of their own.</div>
+          <div class="seg" id="vcam-style" style="flex-wrap:wrap"><button data-v="off">Off</button><button data-v="alt" title="In, out, left, right - a different move each cut">Mixed</button><button data-v="in">Zoom in</button><button data-v="out">Zoom out</button><button data-v="pan">Pan</button><button data-v="spin">Spin in</button></div>
+          <div class="srow"><span class="sl" style="min-width:64px">Strength</span><input type="range" id="vcam-amt" min="0" max="100" step="1"><span class="val" id="vcam-amt-v"></span></div>
+          <div class="srow"><span class="sl" style="min-width:64px">Slow-down</span><input type="range" id="vcam-flow" min="0" max="100" step="1" title="How much it slows in the middle of the cut"><span class="val" id="vcam-flow-v"></span></div>
+          <label class="chk"><input type="checkbox" id="vcam-blur"> Motion blur (a smear as long as the move is fast)</label>
+          <div class="srow"><span class="sl" style="min-width:64px">Flash</span><div class="seg mini" id="vcam-flash"><button data-v="none">None</button><button data-v="white">White</button><button data-v="black">Black</button></div><span class="sub">on every cut (whole edit)</span></div>
+        </details>
+        <div class="card plain">
+          <div class="lbl">Slow parts are made of</div>
+          <div class="seg" id="slow-q"><button data-v="step" title="Nothing is invented: every picture is one from your clip">Real frames</button><button data-v="flow" title="Kiru draws the frames in between along the motion">New frames</button><button data-v="blend" title="Neighbouring frames mixed into each other">Mixed frames</button></div>
+          <div class="sub" id="slow-qnote"></div>
+          <input type="checkbox" id="smooth-slow" class="hidden" checked><select id="slow-mode" class="hidden"><option value="flow">flow</option><option value="blend">blend</option></select>
+        </div>
+        <div class="sub">A cut's own Speed graph (Clips &gt; Speed) wins over Velocity on that cut.</div>
+      </div>
+      <div class="foot"><button class="btn" data-go="clips">&larr; Clips</button>
+        <button class="btn primary" data-go="pulse">Next: Pulse &rarr;</button></div>
+    </div>
+
+    <!-- STEP 4: transitions -->
+    <div id="p-trans" class="panel hidden">
+      <div class="phead"><h3>Transitions</h3><span id="tr-summary" class="muted"></span></div>
+      <div class="pscroll" id="tr-scroll">
+        <div class="card plain">
+          <div class="lbl">Transition speed <span class="r"><span class="mult big v-ok" id="tspeed-val">0.13s</span></span></div>
+          <div class="seg" id="tspeed"><button data-s="fast">Fast <span class="sub2">0.13s</span></button><button data-s="normal">Normal <span class="sub2">0.27s</span></button><button data-s="slow">Slow <span class="sub2">0.47s</span></button></div>
+          <div class="srow"><span class="sl s2">snappy</span><input type="range" id="tspeed-slider" min="2" max="30" step="2" value="4"><span class="sl s2" style="text-align:right">soft</span></div>
+          <div class="srow" id="mgease-row" title="Sparkle Burst, Star Wipe (giant star) and Light Leak: how the effect moves through its time. 0 = at an even pace. 100 = it starts and ends slowly and rushes through the middle. How long it lasts is the Transition speed above."><span class="sl" style="min-width:150px">Motion graphics easing</span><input type="range" id="mgease" min="0" max="100" step="5" value="0"><span class="val" id="mgease-v">0%</span></div>
+          <div class="sub">One length for every transition (slides, spin, zooms, slow-mo, glitch and how long a flash lasts). Fast is an instant CapCut-style swipe.</div>
+          <div class="lbl">Feel <span class="r">how hard the move accelerates &middot; the motion blur follows it</span></div>
+          <div class="seg" id="tfeel"><button data-f="smooth">Smooth <span class="sub2">gentle ease</span></button><button data-f="snappy">Snappy <span class="sub2">quick whip</span></button><button data-f="punchy">Punchy <span class="sub2">hard snap</span></button></div>
+        </div>
+        <div class="macro-list" id="tr-macros"></div>
+        <div class="card" id="tr-card">
+          <div class="mc-head"><span class="sw" id="tr-sw"></span><span class="cl-name" id="tr-name"></span>
+            <span class="spacer"></span><span id="tr-time" class="muted" style="font:14px var(--mono)"></span></div>
+          <div class="lbl">Default transition for every cut in this section</div>
+          <div class="seg tseg" id="tdef"></div>
+          <button class="flashbtn modbtn" id="tdef-punch"><span class="fi">&#10036;</span><span><b>+ Punch</b> <span class="fs">OFF</span></span><span class="sub2">camera moves and shapes slam into the beat instead of gliding</span></button>
+          <button class="flashbtn modbtn" id="tdef-zoom"><span class="fi">&#8853;</span><span><b>+ Zoom</b> <span class="fs">OFF</span></span><span class="sub2">shapes: the old shot pushes in while the new one opens</span></button>
+          <div class="srow hidden" id="tdef-colrow" title="The colour of every Colour flash in the edit (a cut can have its own: click it in the list below)"><span class="sl">Flash colour</span><input type="color" id="tdef-col" value="#e8102a"><span class="val" id="tdef-col-v"></span></div>
+          <button class="flashbtn" id="tdef-flash"><span class="fi">&#10039;</span><span><b>+ Flash</b> on top <span class="fs">OFF</span></span><span class="sub2">adds a white flash to whatever transition is picked</span></button>
+          <div class="row"><button id="tdef-all" class="btn sm">Use this default for every section</button>
+            <button id="tr-clear" class="btn sm">&#8634; Clear cut overrides here</button></div>
+          <div class="sub" id="tr-note"></div>
+          <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="blur-on" checked><span></span></label>
+            <span><b>Motion blur on transitions</b> &mdash; slides smear in the direction they move, spin and zoom blur at their fastest moment (for every section)</span></div>
+          <div class="lbl">Cuts &mdash; click one to override it <span class="r" id="tr-count"></span></div>
+          <div class="cut-list tall" id="tr-cuts"></div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn" data-go="pulse">&larr; Pulse</button>
+        <button class="btn primary" data-go="overlays">Next: Polish &rarr;</button></div>
+    </div>
+
+    <!-- STEP 5: polish -->
+    <div id="p-polish" class="panel hidden">
+      <div class="phead"><h3>Polish</h3><span id="po-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="">Text &amp; layers</button><button data-go="polish" class="on">Titles &amp; finish</button></div></div>
+      <div class="pscroll">
+        <div class="chk-row bad hidden" id="po-notext"><span class="ic">!</span><div><b>Your FFmpeg can&rsquo;t draw text</b><div class="sub">The title and watermark will be left out of the render (the blur intro still works). Fix: in a command window run <b>winget install Gyan.FFmpeg</b>, then restart the tool.</div></div></div>
+        <div class="card plain" id="lk-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="lk-on"><span></span></label>
+            <span class="bigtxt">Look</span><span class="sub">one colour grade over the whole edit</span></div>
+          <div class="ctl" id="lk-body">
+            <div class="lk-segs hidden" id="lk-segs"></div>
+            <div class="presets" id="lk-presets"></div>
+            <div class="srow"><span class="sl">Contrast</span><input type="range" id="lk-contrast" min="50" max="170" step="1"><span class="val" id="lk-contrast-v"></span></div>
+            <div class="srow"><span class="sl">Brightness</span><input type="range" id="lk-bright" min="-30" max="30" step="1"><span class="val" id="lk-bright-v"></span></div>
+            <div class="srow"><span class="sl">Saturation</span><input type="range" id="lk-sat" min="0" max="200" step="1"><span class="val" id="lk-sat-v"></span></div>
+            <div class="srow"><span class="sl">Temperature</span><input type="range" id="lk-temp" min="-100" max="100" step="1"><span class="val" id="lk-temp-v"></span></div>
+            <div class="srow"><span class="sl">Tint</span><input type="range" id="lk-tint" min="-100" max="100" step="1"><span class="val" id="lk-tint-v"></span></div>
+            <div class="srow"><span class="sl">Vignette</span><input type="range" id="lk-vig" min="0" max="100" step="1"><span class="val" id="lk-vig-v"></span></div>
+            <div class="srow" title="The crisp &lsquo;4K / HD quality&rsquo; look: sharpens every edge"><span class="sl">4K sharpen</span><input type="range" id="lk-sharp" min="0" max="100" step="5"><span class="val" id="lk-sharp-v"></span></div>
+            <div class="srow" title="A soft bloom around everything bright: the dreamy, blown-out look"><span class="sl">Glow</span><input type="range" id="lk-glow" min="0" max="100" step="5"><span class="val" id="lk-glow-v"></span></div>
+          </div>
+        </div>
+        <div class="card plain" id="po-seq-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="po-seq"><span></span></label>
+            <span class="bigtxt">Enable Intro Sequence</span></div>
+          <div class="seqinfo" id="po-seq-info"></div>
+          <div class="dimmable">
+            <div class="lbl">Intro video</div>
+            <div class="seg" id="po-seq-src"><button data-s="clips">&#10133; Extra clips<span class="sub2">1&ndash;4 new clips cut on the intro&rsquo;s beats</span></button>
+              <button data-s="edit">&#9986; Part of my edit<span class="sub2">e.g. the first 3 s of Cut 1</span></button></div>
+            <div id="po-seq-clipsbox">
+            <div class="lbl">Intro clips <span class="r sub">1 to 4 &middot; drop or click</span></div>
+            <div class="seqbin" id="po-seq-clips"></div>
+            <div class="lbl">Cut rate</div>
+            <div class="seg" id="po-seq-rate"><button data-r="1/2">&frac12; beat</button><button data-r="1">Every beat</button><button data-r="h2">Hold 2</button><button data-r="h4">Hold 4</button></div>
+            </div>
+            <div id="po-seq-editbox" class="hidden" style="display:flex;flex-direction:column;gap:8px">
+              <div class="srow"><span class="sl">From cut</span><select class="seqsel" id="po-seq-cut"></select></div>
+              <div class="srow"><span class="sl">Start in that cut</span><input type="range" id="po-seq-off" min="0" max="10" step="0.05" value="0"><span class="val" id="po-seq-off-v">+0.00s</span></div>
+              <div class="srow"><span class="sl">Intro length</span><input type="range" id="po-seq-len" min="1" max="10" step="0.1" value="3"><span class="val" id="po-seq-len-v">3.0s</span></div>
+              <div class="sub" id="po-seq-editnote"></div>
+            </div>
+            <div class="srow"><span class="sl">Intro blur strength</span><input type="range" id="po-seq-blur" min="0" max="200" step="5" value="100"><span class="val" id="po-seq-blur-v">100%</span></div>
+            <div class="srow"><span class="sl">Unblur start time</span><input type="range" id="po-seq-us" min="0" max="10" step="0.1" value="0"><span class="val" id="po-seq-us-v">0.0s</span></div>
+            <div class="srow"><span class="sl">Unblur duration</span><input type="range" id="po-seq-ud" min="0.2" max="10" step="0.1" value="2"><span class="val" id="po-seq-ud-v">2.0s</span></div>
+            <div class="srow"><span class="sl">Audio fade-in</span><input type="range" id="po-seq-afade" min="0" max="8" step="0.1" value="2.5"><span class="val" id="po-seq-afade-v">2.5s</span></div>
+            <div class="sub" id="po-seq-stats"></div>
+          </div>
+          <div class="row"><button class="btn sm" id="po-seq-play">&#9654; Play the intro into the drop</button></div>
+        </div>
+
+        <div class="card plain" id="po-intro-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="po-intro"><span></span></label>
+            <span class="bigtxt">Blur the start of the edit</span></div>
+          <div class="sub" id="po-intro-sub">The main edit starts under a heavy blur that clears smoothly as the music comes in.</div>
+          <div class="dimmable">
+          <div class="srow"><span class="sl">Clears after</span><input type="range" id="po-intro-dur" min="0.5" max="6" step="0.1" value="2.5"><span class="val" id="po-intro-dur-v">2.5s</span></div>
+          <div class="srow"><span class="sl">Blur amount</span><input type="range" id="po-intro-amt" min="20" max="200" step="5" value="100"><span class="val" id="po-intro-amt-v">100%</span></div>
+          </div>
+          <div class="row"><button class="btn sm" id="po-intro-play">&#9654; Play the intro</button></div>
+        </div>
+
+        <div class="card plain" id="po-title-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="po-title"><span></span></label>
+            <span class="bigtxt">Glowing title</span></div>
+          <input class="txt" id="po-title-text" placeholder="Type your title&hellip;" maxlength="120" spellcheck="false">
+          <div class="dimmable" style="display:flex;flex-direction:column;gap:10px">
+          <div class="srow"><span class="sl">Size</span><input type="range" id="po-title-size" min="40" max="260" step="2" value="120"><span class="val" id="po-title-size-v">120px</span></div>
+          <div class="colrow">Colour <input type="color" id="po-title-color" value="#ffd34d"><span id="po-swatches"></span></div>
+          <div class="lbl">Font</div><div class="seg" id="po-font"></div>
+          <div class="lbl">Position</div>
+          <div class="seg" id="po-pos"><button data-p="top">Top</button><button data-p="center">Middle</button><button data-p="lower">Lower third</button></div>
+          <div class="srow"><span class="sl">Glow</span><input type="range" id="po-glow" min="0" max="200" step="5" value="100"><span class="val" id="po-glow-v">100%</span></div>
+          <div class="colrow">Glow colour <input type="color" id="po-glowc" value="#ffd34d"><label class="chk"><input type="checkbox" id="po-glowc-same" checked> same as the text</label></div>
+          <details class="adv" id="po-t-fx"><summary>Outline &amp; drop shadow <span class="tagc hidden" id="po-t-fx-tag">on</span></summary><div class="advbody"><div class="bigrow vrow"><label class="switch"><input type="checkbox" id="po-t-ol-on"><span></span></label><span><b>Outline</b> &mdash; a solid edge around every letter</span></div><div class="srow"><span class="sl">Thickness</span><input type="range" id="po-t-ol-w" min="1" max="20" step="1"><span class="val" id="po-t-ol-w-v"></span></div><div class="colrow">Outline colour <input type="color" id="po-t-ol-c"></div><div class="bigrow vrow"><label class="switch"><input type="checkbox" id="po-t-sh-on"><span></span></label><span><b>Drop shadow</b></span></div><div class="srow"><span class="sl">Offset &harr;</span><input type="range" id="po-t-sh-x" min="-40" max="40" step="1"><span class="val" id="po-t-sh-x-v"></span></div><div class="srow"><span class="sl">Offset &#8597;</span><input type="range" id="po-t-sh-y" min="-40" max="40" step="1"><span class="val" id="po-t-sh-y-v"></span></div><div class="srow"><span class="sl">Blur</span><input type="range" id="po-t-sh-b" min="0" max="40" step="1"><span class="val" id="po-t-sh-b-v"></span></div><div class="srow"><span class="sl">Opacity</span><input type="range" id="po-t-sh-op" min="0" max="100" step="5"><span class="val" id="po-t-sh-op-v"></span></div><div class="colrow">Shadow colour <input type="color" id="po-t-sh-c"></div></div></details>
+          <div class="srow"><span class="sl">Appears at</span><input type="range" id="po-title-start" min="0" max="10" step="0.1" value="0.3"><span class="val" id="po-title-start-v">0:00.3</span></div>
+          <div class="row"><button class="btn sm" id="po-title-here">Start at the playhead (red line)</button></div>
+          <div class="srow"><span class="sl">On screen for</span><input type="range" id="po-title-dur" min="0.8" max="12" step="0.1" value="3.5"><span class="val" id="po-title-dur-v">3.5s</span></div>
+          <div class="sub">It fades in while rising gently, glows with a soft breathing halo over a 3D extruded face, then fades out.</div>
+          </div>
+          <div class="row"><button class="btn sm" id="po-title-play">&#9654; Preview the title</button></div>
+        </div>
+
+        <div class="card plain" id="po-ov-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="po-ov"><span></span></label>
+            <span class="bigtxt">Image layer</span></div>
+          <div class="srow"><span class="sl">Picture</span><select class="seqsel" id="po-ov-pick"></select></div>
+          <div class="dimmable" style="display:flex;flex-direction:column;gap:10px">
+          <div class="srow"><span class="sl">Size</span><input type="range" id="po-ov-size" min="2" max="100" step="1" value="30"><span class="val" id="po-ov-size-v">30%</span></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="po-ov-op" min="0" max="100" step="5" value="100"><span class="val" id="po-ov-op-v">100%</span></div>
+          <div class="lbl">Position</div>
+          <div class="wmpos"><div class="grid9" id="po-ov-pos"><button data-p="tl">&#9679;</button><button data-p="tc">&#9679;</button><button data-p="tr">&#9679;</button><button data-p="ml">&#9679;</button><button data-p="mc">&#9679;</button><button data-p="mr">&#9679;</button><button data-p="bl">&#9679;</button><button data-p="bc">&#9679;</button><button data-p="br">&#9679;</button></div>
+            <div class="nudge"><div class="srow"><span class="sl">X</span><input type="range" id="po-ov-dx" min="-1000" max="1000" step="1" value="0"><span class="val" id="po-ov-dx-v">0</span></div>
+              <div class="srow"><span class="sl">Y</span><input type="range" id="po-ov-dy" min="-600" max="600" step="1" value="0"><span class="val" id="po-ov-dy-v">0</span></div></div></div>
+          <div class="srow"><span class="sl">Appears at</span><input type="range" id="po-ov-start" min="0" max="10" step="0.1" value="0"><span class="val" id="po-ov-start-v">0:00.0</span></div>
+          <div class="srow"><span class="sl">On screen for</span><input type="range" id="po-ov-dur" min="0" max="30" step="0.1" value="0"><span class="val" id="po-ov-dur-v">whole video</span></div>
+          <div class="sub">A logo, sticker or any picture, on top of the video. PNG / WebP transparency is kept.</div>
+          </div>
+        </div>
+
+        <div class="card plain" id="po-wm-card">
+          <div class="bigrow"><label class="switch big"><input type="checkbox" id="po-wm"><span></span></label>
+            <span class="bigtxt">Watermark</span></div>
+          <input class="txt" id="po-wm-text" placeholder="@yourname" maxlength="60" spellcheck="false">
+          <div class="dimmable" style="display:flex;flex-direction:column;gap:10px">
+          <div class="srow"><span class="sl">Size</span><input type="range" id="po-wm-size" min="12" max="200" step="1" value="30"><span class="val" id="po-wm-size-v">30px</span></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="po-wm-op" min="10" max="100" step="5" value="55"><span class="val" id="po-wm-op-v">55%</span></div>
+          <div class="colrow">Colour <input type="color" id="po-wm-color" value="#ffffff"></div>
+          <div class="lbl">Font</div><div class="seg" id="po-wm-font"></div>
+          <div class="lbl">Position</div>
+          <div class="wmpos"><div class="grid9" id="po-wm-pos"><button data-p="tl" title="Top left">&#9679;</button><button data-p="tc" title="Top centre">&#9679;</button><button data-p="tr" title="Top right">&#9679;</button><button data-p="ml" title="Middle left">&#9679;</button><button data-p="mc" title="Centre">&#9679;</button><button data-p="mr" title="Middle right">&#9679;</button><button data-p="bl" title="Bottom left">&#9679;</button><button data-p="bc" title="Bottom centre">&#9679;</button><button data-p="br" title="Bottom right">&#9679;</button></div>
+            <div class="nudge"><div class="srow"><span class="sl">X</span><input type="range" id="po-wm-dx" min="-600" max="600" step="1" value="0"><span class="val" id="po-wm-dx-v">0</span></div>
+              <div class="srow"><span class="sl">Y</span><input type="range" id="po-wm-dy" min="-400" max="400" step="1" value="0"><span class="val" id="po-wm-dy-v">0</span></div>
+              <button class="link" id="po-wm-d0">&#8634; centre it on the grid spot</button></div></div>
+          <details class="adv" id="po-w-fx"><summary>Outline, shadow &amp; glow <span class="tagc hidden" id="po-w-fx-tag">on</span></summary><div class="advbody"><div class="bigrow vrow"><label class="switch"><input type="checkbox" id="po-w-ol-on"><span></span></label><span><b>Outline</b> &mdash; a solid edge around every letter</span></div><div class="srow"><span class="sl">Thickness</span><input type="range" id="po-w-ol-w" min="1" max="20" step="1"><span class="val" id="po-w-ol-w-v"></span></div><div class="colrow">Outline colour <input type="color" id="po-w-ol-c"></div><div class="bigrow vrow"><label class="switch"><input type="checkbox" id="po-w-sh-on"><span></span></label><span><b>Drop shadow</b></span></div><div class="srow"><span class="sl">Offset &harr;</span><input type="range" id="po-w-sh-x" min="-40" max="40" step="1"><span class="val" id="po-w-sh-x-v"></span></div><div class="srow"><span class="sl">Offset &#8597;</span><input type="range" id="po-w-sh-y" min="-40" max="40" step="1"><span class="val" id="po-w-sh-y-v"></span></div><div class="srow"><span class="sl">Blur</span><input type="range" id="po-w-sh-b" min="0" max="40" step="1"><span class="val" id="po-w-sh-b-v"></span></div><div class="srow"><span class="sl">Opacity</span><input type="range" id="po-w-sh-op" min="0" max="100" step="5"><span class="val" id="po-w-sh-op-v"></span></div><div class="colrow">Shadow colour <input type="color" id="po-w-sh-c"></div><div class="lbl">Glow</div><div class="srow"><span class="sl">Glow</span><input type="range" id="po-w-gl-a" min="0" max="200" step="5"><span class="val" id="po-w-gl-a-v"></span></div><div class="colrow">Glow colour <input type="color" id="po-w-gl-c"></div></div></details>
+          <div class="sub">It stays on for the whole video and slowly breathes in and out, so it feels alive without pulling focus.</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn" data-go="overlays">&larr; Text &amp; layers</button>
+        <button class="btn primary" data-go="render">Next: Export &rarr;</button></div>
+    </div>
+
+    <!-- STEP 6: preview & render -->
+    <div id="p-render" class="panel hidden">
+      <div class="phead"><h3>Export</h3></div>
+      <div class="pscroll">
+        <div class="checks" id="rd-checks"></div>
+        <div class="card plain">
+          <div class="lbl">Global audio</div>
+          <div class="srow"><span class="sl" style="min-width:150px">&#9835; Song</span><input type="range" id="ga-song" min="0" max="200" step="5" value="100"><span class="val" id="ga-song-v">100%</span></div>
+          <div class="srow"><span class="sl" style="min-width:150px">&#127909; Clips (video audio)</span><input type="range" id="ga-clips" min="0" max="200" step="5" value="100"><span class="val" id="ga-clips-v">100%</span><button id="ga-mclips" class="btn sm flowtog" title="Mute every clip's own sound (only the song plays)">Mute</button></div>
+          <div class="srow"><span class="sl" style="min-width:150px">Song fade in</span><input type="range" id="ga-fin" min="0" max="5" step="0.1" value="0"><span class="val" id="ga-fin-v">off</span></div>
+          <div class="srow"><span class="sl" style="min-width:150px">Song fade out</span><input type="range" id="ga-fout" min="0" max="8" step="0.05" value="0.25"><span class="val" id="ga-fout-v">0.25s</span></div>
+          <div class="srow"><span class="sl" style="min-width:150px">Clip sound crossfade</span><input type="range" id="ga-xf" min="0" max="200" step="5" value="30"><span class="val" id="ga-xf-v">30ms</span></div>
+          <div class="sub">Master levels on top of each cut&rsquo;s own Audio setting. The final mix goes through a limiter, so even 200% never clips or crackles. Play the edit to hear it.</div>
+        </div>
+        <div class="card plain" id="ex-card">
+          <div class="lbl">Quick presets <span class="r">shape + format in one click</span></div>
+          <div class="presets" id="ex-presets"></div>
+          <div class="lbl">Format</div>
+          <div class="seg" id="ex-fmt"><button data-f="h264">MP4<span class="sub2">H.264 &middot; plays everywhere</span></button><button data-f="hevc">MP4 HEVC<span class="sub2">H.265 &middot; half the size</span></button><button data-f="prores">MOV ProRes<span class="sub2">for more editing</span></button><button data-f="webm">WebM<span class="sub2">VP9 &middot; for the web</span></button></div>
+          <div class="lbl">Quality <span class="r" id="ex-note"></span></div>
+          <div class="seg" id="ex-q"><button data-q="high">High</button><button data-q="balanced">Balanced</button><button data-q="small">Small file</button></div>
+          <div class="seg" id="ex-scale"><button data-s="1">Full size</button><button data-s="0.6667">&#8532; size</button><button data-s="0.5">Half size</button></div>
+        </div>
+        <button id="rd-play" class="btn wide">&#9654; Play the whole edit from the start</button>
+        <button id="rd-render" class="btn primary wide">Render 1920&times;1080</button>
+        <button id="rd-bg" class="btn wide" title="Starts the export right now, in the background: this window stays free, so you can keep editing or open another project. The finished video is saved into the Exports folder, and the top bar shows how far it is.">&#9654; Export in Background</button>
+        <button id="rd-queue" class="btn wide" title="Save this edit, exactly as it is now, into the Export Queue. Keep editing, add more, then Start Queue.">&#65291; Add to Queue</button>
+        <button id="rd-totl" class="btn wide" title="Lays this edit out on the multi-track Timeline (cuts, speeds, transitions and thumps as keyframes, text, the song) so you can refine it by hand. Beat Sync keeps its own copy.">&#10148; Send to Timeline Editor</button>
+        <div class="sub" id="rd-note"></div>
+      </div>
+      <div class="foot"><button class="btn" data-go="polish">&larr; Polish</button></div>
+    </div>
+  </aside>
+</main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="k-look" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter><filter id="k-glow" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncR type="gamma" amplitude="1" exponent="2" offset="0"/><feFuncG type="gamma" amplitude="1" exponent="2" offset="0"/><feFuncB type="gamma" amplitude="1" exponent="2" offset="0"/></feComponentTransfer></filter></svg>
+<div id="toast" class="toast" role="status"></div>
+<div id="tl-export" class="overlay hidden"><div class="modal" style="width:min(720px,94vw)" role="dialog" aria-labelledby="tx-title">
+  <h2 id="tx-title">Export the timeline</h2>
+  <p class="sub" id="tx-sub" style="font-size:14px"></p>
+  <div class="card plain" style="margin-top:14px">
+    <div class="lbl">Quick presets <span class="r">shape + format in one click</span></div>
+    <div class="presets" id="tx-presets"></div>
+    <div class="lbl">Format</div>
+    <div class="seg" id="tx-fmt"><button data-f="h264">MP4<span class="sub2">H.264 &middot; plays everywhere</span></button><button data-f="hevc">MP4 HEVC<span class="sub2">H.265 &middot; half the size</span></button><button data-f="prores">MOV ProRes<span class="sub2">for more editing</span></button><button data-f="webm">WebM<span class="sub2">VP9 &middot; for the web</span></button></div>
+    <div class="lbl">Quality</div>
+    <div class="seg" id="tx-q"><button data-q="high">High</button><button data-q="balanced">Balanced</button><button data-q="small">Small file</button></div>
+    <div class="seg" id="tx-scale"><button data-s="1">Full size</button><button data-s="0.6667">&#8532; size</button><button data-s="0.5">Half size</button></div>
+    <label class="chk hidden" id="tx-range-l"><input type="checkbox" id="tx-range"> <span id="tx-range-t">Only between the In and Out marks</span></label>
+  </div>
+  <div class="row tx-foot" style="margin-top:16px"><button class="btn ghost" id="tx-cancel">Cancel</button><span class="spacer"></span>
+    <button class="btn" id="tl-bg" title="Starts the export right now, in the background: this window stays free, so you can keep editing or open another project. The finished video is saved into the Exports folder, and the top bar shows how far it is.">&#9654; Export in Background</button>
+    <button class="btn" id="tl-queue" title="Put this sequence, exactly as it is now, into the Export Queue">&#65291; Add to Queue</button>
+    <button class="btn primary big" id="tl-render">Export</button></div>
+</div></div>
+<div id="restore" class="restore hidden" role="dialog" aria-label="Restore your last edit">
+  <div class="rs-t">Pick up where you left off?</div>
+  <div class="rs-s" id="rs-sub"></div>
+  <div class="row"><button class="btn primary" id="rs-yes">Restore my edit</button><button class="btn ghost" id="rs-no">Start fresh</button></div>
+</div>
+<div id="recent" class="restore recent hidden" role="dialog" aria-label="Recent projects">
+  <div class="row"><div class="rs-t">Recent projects</div><span class="spacer"></span><button class="btn sm ghost" id="recent-x" title="Close this list">&#10005;</button></div>
+  <div class="rs-s">Click one to open it. Or just start: drop a song, or pick Timeline / Image on the left.</div>
+  <div class="rc-list" id="recent-list"></div>
+</div>
+<div id="im-label" class="overlay hidden"><div class="modal lb-modal" role="dialog" aria-labelledby="lb-t">
+  <div class="row"><h2 id="lb-t">Label the picture</h2><span class="spacer"></span><button class="btn sm" id="lb-x">Close &#10005;</button></div>
+  <div class="lb-tools" id="lb-tools"><button class="btn" data-b="text"><i style="background:#4da3ff"></i>Text</button><button class="btn" data-b="logo"><i style="background:#ffd166"></i>Logo</button><button class="btn" data-b="subject"><i style="background:#ff5fa2"></i>Subject</button><button class="btn" data-b="erase">&#9003; Eraser</button>
+    <span class="sub">Brush size</span><input type="range" id="lb-size" min="6" max="140" step="2" value="34"><button class="btn sm" id="lb-undo">&#8630; Undo</button><button class="btn sm" id="lb-clear">Clear all</button></div>
+  <div class="set-note" id="lb-hint"></div>
+  <div class="lb-wrap"><canvas id="lb-cv"></canvas></div>
+  <div class="row" style="margin-top:12px;gap:8px"><span class="lb-disc">&#9432; Manual labeling gives the best results. Kiru's automatic labeling is not perfect and may still miss details.</span><span class="spacer"></span><button class="btn ghost" id="lb-auto" title="No marks: Kiru finds the words, the shapes and the subject by itself">Let Kiru guess</button><button class="btn primary" id="lb-go">Build the template</button></div>
+</div></div>
+<div id="fontlib" class="overlay hidden"><div class="modal fl-modal" role="dialog" aria-labelledby="fl-t">
+  <div class="row" style="gap:10px;align-items:center"><h2 id="fl-t" style="margin:0">Fonts</h2><span class="sub" id="fl-count"></span><span class="spacer"></span><button class="btn sm" id="fl-close">Close</button></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><div class="seg mini" id="fl-tab"><button data-v="pc" class="on">On this PC</button><button data-v="kiru">In Kiru</button><button data-v="get">Get free fonts</button></div>
+    <input type="text" id="fl-q" placeholder="Search fonts" spellcheck="false" style="flex:1;min-width:160px"><input type="text" id="fl-sample" placeholder="Your words" spellcheck="false" style="width:170px"></div>
+  <div class="presets fl-cats hidden" id="fl-cats"></div>
+  <div class="sub hidden" id="fl-net">Free Google Fonts: the previews and the download need the internet. A downloaded font goes into Kiru&rsquo;s fonts folder and works offline from then on.</div>
+  <div class="fl-grid" id="fl-grid"></div>
+</div></div>
+<div id="bgb" class="overlay hidden"><div class="modal bgb-modal" role="dialog" aria-labelledby="bgb-t">
+  <div class="row" style="gap:10px;align-items:center"><h2 id="bgb-t" style="margin:0">Background builder</h2><span class="sub">Stack shapes and patterns, colour them, set how they move &mdash; it loops seamlessly</span><span class="spacer"></span><button class="btn sm" id="bgb-new" title="Start from an empty background">New</button><button class="btn sm" id="bgb-close">Close</button></div>
+  <div class="bgb-body">
+    <div class="bgb-left">
+      <canvas id="bgb-cv" width="640" height="360"></canvas>
+      <div class="lbl">Base</div>
+      <div class="seg mini" id="bgb-btype"><button data-v="none" title="No base: only the layers, see-through - use it as an overlay over your footage">See-through</button><button data-v="solid">Colour</button><button data-v="linear">Gradient</button><button data-v="radial">Radial</button></div>
+      <div class="colrow">Colours <input type="color" id="bgb-b1"> <input type="color" id="bgb-b2"> <label class="chk"><input type="checkbox" id="bgb-b3on"> middle</label> <input type="color" id="bgb-b3"></div>
+      <div class="srow"><span class="sl">Angle</span><input type="range" id="bgb-bang" min="0" max="360" step="1"></div>
+      <div class="srow"><span class="sl">Grain</span><input type="range" id="bgb-grain" min="0" max="100" step="1"></div>
+      <div class="srow"><span class="sl">Vignette</span><input type="range" id="bgb-vig" min="0" max="100" step="1"></div>
+      <div class="srow"><span class="sl">Loop</span><div class="seg mini" id="bgb-len"><button data-v="4">4 s</button><button data-v="8">8 s</button><button data-v="15">15 s</button></div></div>
+      <label class="chk hidden" id="bgb-beatrow"><input type="checkbox" id="bgb-beat"> Lock to the song&rsquo;s tempo (whole bars; Pulse layers hit on the beat)</label>
+    </div>
+    <div class="bgb-right">
+      <div class="lbl">Layers <span class="r sub">bottom to top</span></div>
+      <div class="bgb-layers" id="bgb-layers"></div>
+      <div class="bgb-kinds hidden" id="bgb-kinds"></div>
+      <div class="bgb-props" id="bgb-props"></div>
+    </div>
+  </div>
+  <div class="row" style="gap:8px;align-items:center"><span class="sub" id="bgb-st"></span><span class="spacer"></span><button class="btn primary" id="bgb-add">Add to bin</button></div>
+</div></div>
+<div id="winmk" class="overlay hidden"><div class="modal bgb-modal" role="dialog" aria-labelledby="wm-t">
+  <div class="row" style="gap:10px;align-items:center"><h2 id="wm-t" style="margin:0">Window &amp; shape maker</h2><span class="sub">Your picture becomes a transition</span><span class="spacer"></span><button class="btn sm" id="wm-close">Close</button></div>
+  <div class="bgb-body">
+    <div class="bgb-left"><canvas id="wm-cv" width="640" height="420" style="width:100%;border-radius:12px;background:repeating-conic-gradient(#2a2d36 0 25%,#1b1d24 0 50%) 0 0/22px 22px;cursor:crosshair"></canvas>
+      <div class="sub">Mint = the hole: where the next shot shows. Click with the magic wand, or drag a box / circle.</div></div>
+    <div class="bgb-right">
+      <div class="seg" id="wm-mode"><button data-v="window" title="The next shot shows through a hole in the picture, then the camera flies through it">Window</button><button data-v="shape" title="The next shot grows inside the picture's shape (heart, circle, any PNG)">Shape wipe</button></div>
+      <div class="lbl">Picture</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select class="seqsel" id="wm-bin" style="flex:1;min-width:0"></select><button class="btn sm" id="wm-up">Open a picture&hellip;</button><input type="file" id="wm-file" accept="image/*" class="hidden"></div>
+      <div class="lbl">Ready-made shapes <span class="r sub">for shape wipes</span></div><div class="row" id="wm-shapes" style="gap:5px;flex-wrap:wrap"></div>
+      <div id="wm-wtools"><div class="lbl">Cut the hole</div>
+        <div class="seg mini" id="wm-tool"><button data-v="wand">Magic wand</button><button data-v="box">Box</button><button data-v="ellipse">Circle</button></div>
+        <div class="srow"><span class="sl">Wand tolerance</span><input type="range" id="wm-tol" min="2" max="100" step="1"></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="wm-auto" title="See-through areas inside the picture (not touching its edge) become the hole">Use its own transparency</button><button class="btn sm" id="wm-ai" title="Kiru removes everything around the object (the hole stays as you made it)">Remove the background</button><button class="btn sm" id="wm-clear">Clear the hole</button></div></div>
+      <div id="wm-stools" class="hidden"><div class="lbl">Outline</div>
+        <div class="srow"><span class="sl">Thickness</span><input type="range" id="wm-ring" min="0" max="40" step="1"></div><div class="colrow">Colour <input type="color" id="wm-ringc"></div></div>
+      <div class="srow"><span class="sl">Name</span><input type="text" id="wm-name" maxlength="40" spellcheck="false" style="flex:1;min-width:0"></div>
+      <div class="lbl">Made before</div><div class="row" id="wm-list" style="gap:5px;flex-wrap:wrap"></div>
+    </div></div>
+  <div class="row" style="gap:8px;align-items:center"><span class="sub" id="wm-st"></span><span class="spacer"></span><button class="btn primary" id="wm-save">Use it</button></div>
+</div></div>
+<div id="recover" class="overlay hidden"><div class="modal" style="max-width:520px" role="dialog" aria-labelledby="rcv-t">
+  <h2 id="rcv-t" style="margin-bottom:8px">Recover unsaved project?</h2>
+  <p class="note" id="rcv-s" style="margin-bottom:16px">Kiru did not close normally last time. Your work was auto-saved.</p>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="rcv-no">Discard it</button><button class="btn primary" id="rcv-yes">Recover</button></div>
+</div></div>
+<div id="relink" class="overlay hidden"><div class="modal" style="max-width:620px">
+  <h2>This edit needs its song again</h2>
+  <p class="sub" style="font-size:15px;line-height:1.55">Kiru keeps nothing on disk between runs &mdash; the temp folder is wiped every time it starts. Your cuts, transitions, text and settings are all saved; it only needs the files themselves.</p>
+  <div class="card plain"><div class="lbl">Song</div><div id="rl-song" style="font:600 16px var(--sans)"></div><div class="sub" id="rl-clips"></div></div>
+  <div class="hint err hidden" id="rl-err"></div>
+  <div class="row" style="margin-top:14px"><button class="btn primary" id="rl-pick">Choose the song file&hellip;</button><button class="btn ghost" id="rl-cancel">Cancel</button><span class="spin hidden" id="rl-busy"></span></div>
+</div></div>
+<div id="kimp" class="overlay hidden"><div class="modal">
+  <h2>How do you want to import this project?</h2>
+  <p class="note" id="kimp-sub"></p>
+  <div class="kimp-src hidden" id="kimp-src"></div>
+  <div class="kimp-opts" id="kimp-opts"></div>
+  <div class="kimp-prog hidden" id="kimp-prog"><div class="bar"><i id="kimp-fill"></i></div><span id="kimp-msg"></span></div>
+  <div class="row" style="justify-content:space-between;gap:8px"><button class="btn" id="kimp-open" title="Close what is open now and open this project itself, like Open Project (Ctrl+O)">Open it as the project instead</button><button class="btn" id="kimp-x">Cancel</button></div>
+</div></div>
+<div id="miss" class="overlay hidden"><div class="modal" style="max-width:700px">
+  <h2>Some files need to be found again</h2>
+  <p class="sub" style="font-size:15px;line-height:1.55">Your project is open and nothing is lost. These files are not where Kiru last saw them, so they are <b style="color:#ff5d6c">outlined in red</b> until you point to them.</p>
+  <div class="miss-list" id="miss-list"></div>
+  <div class="row" style="gap:10px;align-items:center"><button class="btn primary" id="miss-pick">Choose the files&hellip;</button><span class="sub">pick several at once &mdash; files with the same names snap back into place</span></div>
+  <div class="row" style="gap:8px;margin-top:10px"><input id="miss-dir" type="text" style="flex:1" placeholder="&hellip;or paste the folder they are in, e.g. D:\Edits\clips" spellcheck="false"><button class="btn" id="miss-scan">Look in this folder</button><span class="spin hidden" id="miss-busy"></span></div>
+  <div class="hint err hidden" id="miss-err"></div>
+  <div class="row" style="margin-top:14px"><button class="btn ghost" id="miss-later">Later</button></div>
+</div></div>
+<input type="file" id="file-miss" multiple hidden>
+<input type="file" id="file-proj" accept=".kiru,.json,application/json" hidden>
+<input type="file" id="file-relink" accept="audio/*,video/*" hidden>
+<section id="msapp" class="hidden">
+  <div class="ms-top">
+    <div class="ms-grp"><span class="sl">Format</span><select class="seqsel" id="ms-fmt" title="What you are making: the page size, the reading direction and the export formats follow it">
+      <option value="webtoon">Webtoon (vertical scroll)</option><option value="manga">Manga (B5, right to left)</option><option value="comic">Comic (A4, left to right)</option></select><span class="sub" id="ms-dir"></span></div>
+    <button class="btn sm primary" id="ms-tplbtn" title="Page layouts of this format: pick one and the page fills with empty panels">&#9638; Templates</button>
+    <div class="seg" id="ms-tools"><button data-tool="select" title="Select (V): click a panel, drag its picture, scroll to zoom it; Shift+click picks a second panel">Select <kbd>V</kbd></button>
+      <button data-tool="slice" title="Slice (S): drag a line across a panel to cut it in two (any angle; Shift = 15&deg; steps)">&#9986; Slice <kbd>S</kbd></button>
+      <button data-tool="bubble" title="Bubbles (B): click the page to add the bubble chosen on the right">&#128172; Bubble <kbd>B</kbd></button></div>
+    <button class="btn sm" id="ms-merge" title="Merge the two selected panels into one (Shift+click to select two neighbours)">Merge</button>
+    <button class="btn sm" id="ms-undo" title="Undo (Ctrl+Z)">&#8630;</button><button class="btn sm" id="ms-redo" title="Redo (Ctrl+Y)">&#8631;</button>
+    <span class="spacer"></span>
+    <div class="ms-grp"><span class="sl">Zoom</span><input type="range" id="ms-zoom" min="25" max="300" step="5" value="100" title="Zoom the page (Ctrl + wheel)"><span class="val" id="ms-zoom-v">100%</span></div>
+    <div class="seg" id="ms-view"><button data-v="edit" class="on">Editor</button><button data-v="prev" title="Read it like a reader would (P)">Preview</button></div>
+    <button class="btn sm primary" id="ms-xbtn">&#11015; Export</button>
+  </div>
+  <div class="ms-main">
+    <aside class="ms-pages"><div class="lbl">Pages</div><div class="ms-pagelist" id="ms-pagelist"></div>
+      <div class="row wrap"><button class="btn sm" id="ms-padd" title="Add a page after this one (same layout)">&#65291; Page</button><button class="btn sm" id="ms-pup" title="Move this page up">&#9650;</button><button class="btn sm" id="ms-pdown" title="Move this page down">&#9660;</button><button class="btn sm" id="ms-pdel" title="Delete this page">&#10005;</button></div></aside>
+    <div class="ms-stage" id="ms-stage"><canvas id="ms-cv"></canvas><textarea id="ms-ta" class="ms-ta hidden" spellcheck="false"></textarea></div>
+    <aside class="ms-props">
+      <details class="adv" open><summary>Page</summary><div class="advbody">
+        <div class="srow"><span class="sl">Gutter</span><input type="range" id="ms-g" min="0" max="200" step="2"><span class="val" id="ms-g-v"></span></div>
+        <div class="srow"><span class="sl">Border</span><input type="range" id="ms-bw" min="0" max="30" step="1"><span class="val" id="ms-bw-v"></span></div>
+        <div class="srow"><span class="sl">Margin</span><input type="range" id="ms-m" min="-60" max="400" step="2" title="Space round the panels. Below 0 the panels bleed off the edges"><span class="val" id="ms-m-v"></span></div>
+        <div class="row wrap ms-cols"><label>Border colour <input type="color" id="ms-bc"></label><label>Page colour <input type="color" id="ms-bg"></label></div></div></details>
+      <details class="adv hidden" id="ms-sec-panel" open><summary>Panel</summary><div class="advbody">
+        <div class="sub" id="ms-pinfo"></div>
+        <div class="row wrap"><button class="btn sm primary" id="ms-ppic">Picture&hellip;</button><button class="btn sm" id="ms-pfit" title="The whole picture inside the panel">Fit</button><button class="btn sm" id="ms-pfill" title="The picture covers the panel (cropped to its shape)">Fill</button><button class="btn sm" id="ms-pclear">Remove picture</button></div>
+        <div class="srow"><span class="sl">Zoom</span><input type="range" id="ms-pz" min="20" max="800" step="1"><span class="val" id="ms-pz-v"></span></div>
+        <div class="sub">Drag the picture to move it inside the panel, scroll on it to zoom.</div>
+        <div class="row wrap"><button class="btn sm" id="ms-prep" title="Put a whole layout into this panel">Replace with Template&hellip;</button><button class="btn sm" id="ms-pdelete" title="Delete (the panels around it grow into its place)">Delete panel</button></div></div></details>
+      <details class="adv" open><summary>Bubbles</summary><div class="advbody">
+        <div class="row wrap" id="ms-bubbtns"><button class="btn sm on" data-bt="speech">Speech</button><button class="btn sm" data-bt="thought">Thought</button><button class="btn sm" data-bt="shout">Shout</button><button class="btn sm" data-bt="narr">Narration</button></div>
+        <div class="sub">Pick one, then click the page. Double-click a bubble to type; drag the round handle to point its tail.</div>
+        <div id="ms-sec-bub" class="hidden ms-bub">
+          <div class="srow"><span class="sl">Type</span><select class="seqsel" id="ms-btype"><option value="speech">Speech</option><option value="thought">Thought</option><option value="shout">Shout</option><option value="narr">Narration</option></select></div>
+          <div class="row wrap ms-cols"><label>Fill <input type="color" id="ms-bfill"></label><label>Outline <input type="color" id="ms-bstroke"></label><label class="chk"><input type="checkbox" id="ms-bnos"> No outline</label></div>
+          <div class="srow"><span class="sl">Outline</span><input type="range" id="ms-bsw" min="1" max="20" step="1"><span class="val" id="ms-bsw-v"></span></div>
+          <div class="srow"><span class="sl">Font</span><select class="seqsel" id="ms-bfont"></select></div>
+          <div class="srow"><span class="sl">Size</span><input type="range" id="ms-bsize" min="8" max="200" step="1"><span class="val" id="ms-bsize-v"></span></div>
+          <div class="row wrap ms-cols"><label>Text <input type="color" id="ms-bcol"></label><label class="chk"><input type="checkbox" id="ms-bbold"> Bold</label>
+            <div class="seg mini" id="ms-balign"><button data-a="left">Left</button><button data-a="center">Centre</button><button data-a="right">Right</button></div></div>
+          <div class="row wrap"><button class="btn sm" id="ms-bedit">Edit text</button><button class="btn sm" id="ms-bdel">Delete bubble</button></div></div></div></details>
+      <details class="adv" open><summary>Watermark</summary><div class="advbody">
+        <label class="chk"><input type="checkbox" id="ms-wm-on"> <b>Watermark</b> (burned into every export)</label>
+        <div id="ms-wm-body">
+          <div class="seg mini" id="ms-wm-kind"><button data-v="text">Text</button><button data-v="logo">Logo (PNG)</button></div>
+          <div class="srow" id="ms-wm-textrow"><span class="sl">Text</span><input type="text" id="ms-wm-text" spellcheck="false"></div>
+          <div class="row" id="ms-wm-logorow"><button class="btn sm" id="ms-wm-logobtn">Choose logo&hellip;</button></div>
+          <div class="srow"><span class="sl">Place</span><div class="seg mini" id="ms-wm-pos"><button data-v="bl">Bottom left</button><button data-v="c">Centre</button><button data-v="br">Bottom right</button></div></div>
+          <div class="srow"><span class="sl">On</span><div class="seg mini" id="ms-wm-scope"><button data-v="page">The page</button><button data-v="panels">Each panel</button></div></div>
+          <div class="srow"><span class="sl">Pages</span><div class="seg mini" id="ms-wm-pages"><button data-v="all">All pages</button><button data-v="this">This page only</button></div></div>
+          <div class="srow"><span class="sl">Opacity</span><input type="range" id="ms-wm-op" min="0" max="100" step="1"><span class="val" id="ms-wm-op-v"></span></div>
+          <div class="srow"><span class="sl">Size</span><input type="range" id="ms-wm-size" min="2" max="80" step="1"><span class="val" id="ms-wm-size-v"></span></div>
+          <div class="srow"><span class="sl">Margin</span><input type="range" id="ms-wm-m" min="0" max="300" step="2"><span class="val" id="ms-wm-m-v"></span></div></div></div></details>
+    </aside>
+  </div>
+  <input type="file" id="ms-file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp" multiple hidden><input type="file" id="ms-wm-file" accept="image/png,image/*" hidden>
+  <div class="overlay hidden" id="ms-tpl"><div class="modal ms-tplm" role="dialog"><div class="row"><b id="ms-tpl-t" style="font-size:17px"></b><span class="spacer"></span><button class="btn sm" id="ms-tpl-x">&#10005;</button></div>
+    <div class="ms-tplgrid" id="ms-tplgrid"></div></div></div>
+  <div class="overlay hidden" id="ms-export"><div class="modal ms-xm" role="dialog"><div class="row"><b style="font-size:17px">Export</b><span class="spacer"></span><button class="btn sm" id="ms-xx">&#10005;</button></div>
+    <div id="ms-xopts" class="ms-xopts"></div>
+    <div class="srow"><span class="sl">File name</span><input type="text" id="ms-xname" spellcheck="false"></div>
+    <div class="sub" id="ms-xst"></div>
+    <div class="row" style="justify-content:flex-end;gap:8px"><a class="btn hidden" id="ms-xlink">&#11015; Download</a><button class="btn primary" id="ms-xgo">Export</button></div></div></div>
+  <div class="ms-reader hidden" id="ms-reader" tabindex="-1"><div class="ms-rtop"><b>Preview</b><span class="sub" id="ms-rcount"></span><span class="spacer"></span><button class="btn sm" id="ms-rx">&#10005; Back to the editor</button></div>
+    <div class="ms-rbody" id="ms-rbody"></div><div class="ms-rnav" id="ms-rnav"><button class="btn" id="ms-rprev">&#9664;</button><button class="btn" id="ms-rnext">&#9654;</button></div></div>
+</section>
+<section id="ttsapp" class="hidden">
+  <div class="vo-pagehead"><h2>Voice</h2><span class="sub">Type a script, pick a voice, get a voice-over with captions. Send a take to Beat Sync or the Timeline.</span></div>
+  <div class="vo-host" id="vo-host-page">
+<div id="vo-ui" class="vo"><div class="vo-grid">
+  <div class="vo-col">
+    <div class="lbl">Voice engine</div>
+    <div class="vo-eng" id="vo-eng"></div>
+    <div class="vo-engcard" id="vo-engcard"></div>
+    <div class="vo-search"><input id="vo-q" placeholder="Search voices: name, language, style" spellcheck="false"><span class="sub" id="vo-count"></span></div>
+    <div class="vo-list" id="vo-list"></div>
+    <div class="vo-extra" id="vo-extra"></div>
+  </div>
+  <div class="vo-col">
+    <div class="lbl">Script <span class="r" id="vo-chars"></span></div>
+    <textarea id="vo-text" spellcheck="true" maxlength="8000" placeholder="Type what the voice should say. Each sentence becomes its own caption."></textarea>
+    <div id="vo-style-row" class="hidden"><input id="vo-style" maxlength="300" placeholder="How to say it (optional): calm, angry, whispering, excited narrator..."></div>
+    <label class="vo-sl"><span>Speed</span><input type="range" id="vo-speed" min="0.5" max="2" step="0.05" value="1"><b id="vo-speed-v">1.00x</b></label>
+    <label class="vo-sl"><span>Pitch</span><input type="range" id="vo-pitch" min="-12" max="12" step="1" value="0"><b id="vo-pitch-v">0 st</b></label>
+    <label class="vo-sl"><span>Volume</span><input type="range" id="vo-vol" min="0" max="200" step="1" value="100"><b id="vo-vol-v">100%</b></label>
+    <div class="vo-cap"><label class="chk"><input type="checkbox" id="vo-cap-on" checked> Captions</label>
+      <select id="vo-cap-mode" title="How the script is cut into captions"><option value="phrase">a few words at a time</option><option value="word">word by word</option><option value="sentence">whole sentences</option></select>
+      <select id="vo-cap-look" title="How the captions look (you can restyle them afterwards like any text)"><option value="clean">Clean white</option><option value="subtitle">Yellow subtitle</option><option value="pop">Bold pop</option></select></div>
+    <div class="vo-go"><button class="btn primary" id="vo-go">Generate</button><button class="btn hidden" id="vo-cancel">Cancel</button><span class="sub" id="vo-note"></span></div>
+    <div class="vo-bar hidden" id="vo-prog"><i id="vo-bar"></i></div>
+  </div>
+  <div class="vo-col">
+    <div class="lbl" id="vo-ctx-h">Takes</div>
+    <div id="vo-ctxlist"></div>
+    <div class="lbl" id="vo-takes-h">Takes</div>
+    <div id="vo-takes"></div>
+  </div>
+</div></div>
+  </div>
+</section>

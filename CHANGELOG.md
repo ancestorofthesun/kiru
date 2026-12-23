@@ -1,5 +1,52 @@
 # Kiru release notes
 
+## 1.3.1
+
+Fewer walls, a cut-out you can correct, and a long list of fixes.
+
+### Background removal
+
+- Kiru now finds the subject once per shot and follows it through the clip, so arms and legs stay on instead of coming and going.
+- **Fix the cut-out**: step to any frame and click a part to keep it or remove it, or paint it back with a brush. Kiru follows your correction through the rest of the clip. Works in Beat Sync, on overlays and in the Timeline.
+- Fixed: "waiting... 0%" that never ended when you changed what to look for while it was working. Switching it off now stops the work.
+- Fixed: in a project you opened again, the cut-outs in Beat Sync did not start by themselves, and the export refused with "isn't ready yet".
+
+### Cards
+
+- **Free cards**: up to 10 cards on one cut, each with its own video, place, size, tilt, frame, shadow, moment and length. Drag them in the preview, or place them as a row, grid, fan, pile or scatter. No longer tied to the split-screen layouts.
+
+### Velocity
+
+- One button turns all of it off again. Every slow-down shows on its cut and can be removed there.
+- Slowed clips play smoothly in the preview, and the preview shows the same frames as the export.
+- Choose how slow parts are made: real frames only (cleanest for anime), new frames in between, or mixed.
+- Fixed: exporting while the smooth frames were still being made could damage them, and that cut then stayed broken.
+
+### Beat Sync
+
+- Pick several cuts with Ctrl or Shift + click, then paste a look onto all of them, make them like the one you are editing, or clear their videos.
+- Zoom a cut out as well as in (20% to 300%).
+- The preview keeps its picture while you scrub, instead of flashing "loading".
+- Text has letter spacing, weight and line spacing.
+- Fixed: Tap to Sync and Tap to Cut could freeze the preview.
+- Tap to Beat effects keep playing past the cut until you stop.
+
+### Timeline
+
+- Up to 40 video and 12 audio tracks, and the rows scroll instead of being squeezed.
+- Fixed: a timeline with more than 400 clips lost the rest in the export.
+- Text has letter spacing and weight.
+- Long timelines are far lighter: only the clips near the playhead are loaded, and the next ones wait on their first frame, so cuts play through more smoothly.
+
+### Everywhere
+
+- Fixed: exports with many effects could fail on laptops and PCs with little memory. Kiru measures what is free, works in smaller pieces, and tries again in smaller ones when it has to. An export that stops moving is restarted instead of hanging.
+- The preview quality is picked better on laptops, and steps down by itself if it stutters.
+- Fixed: Duplicate Tab showed a black tab.
+- Fixed: the bold and other weights of a font installed on your PC were drawn from its regular style.
+- Photos are ready about three times faster, and several at once.
+- The program is now split into readable parts: `engine/` (what runs on your PC) and `web/` (the page you see).
+
 ## 1.3.0
 
 Two new tools, Puppet and Animation, a new Slam effect, and a sweep through the whole app.
