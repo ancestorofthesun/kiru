@@ -8,7 +8,7 @@ import time
 from . import config, visualizer
 from .config import _env_num, CLIPS, EXPORT_DIR, FPS, JOBS, log, PULSE_ZOOM, UPLOAD_DIR, WORK_DIR
 from .files import job_release
-from .helpers import _fnum, _rm, filter_script_args, NO_WINDOW
+from .helpers import _fnum, _rm, filter_script_args, NO_WINDOW, run
 from .clips import AUDIOS
 from .render import cam_chunk, DECODER_THREADS, JOIN_AT, MULTI, NVENC_ARGS, nvenc_available, X264_ARGS
 from .transitions import (
@@ -701,11 +701,12 @@ def run_ffmpeg(job, cmd, log_path, frames_before, frames_this, total_frames, bas
             now = time.time()
             if now - moved > 6 and now - looked > 3:   # nothing new for a while: out of memory (it then tries for ever), or stuck?
                 looked = now
-                if now - moved > patience or _log_says(log_path, "Cannot allocate memory", "Resource temporarily unavailable"):
+                limit = patience if most < 1 else patience / 2.5       # (the first picture of a heavy cut may take a while, the next ones not)
+                if now - moved > limit or _log_says(log_path, "Cannot allocate memory", "Resource temporarily unavailable"):
                     proc.kill()
                     proc.wait()
                     job["proc"] = None
-                    raise RenderError("Cannot allocate memory" if now - moved <= patience else f"FFmpeg made no progress for {int(patience)} seconds.")
+                    raise RenderError("Cannot allocate memory" if now - moved <= limit else f"FFmpeg made no progress for {int(now - moved)} seconds.")
             if key == "frame" and val.isdigit() and int(val) > most:
                 most, moved = int(val), now
             if key in ("out_time_us", "out_time_ms") and val.isdigit():
@@ -745,10 +746,26 @@ def free_ram_gb():
     return 8.0
 
 
+_ffmpeg_major = None
+
+
+def ffmpeg_major():
+    """6, 7... (0 when it can't be read). From 7 on FFmpeg reads every clip of a job at once, which takes far more memory."""
+    global _ffmpeg_major
+    if _ffmpeg_major is None:
+        try:
+            m = re.search(r"ffmpeg version n?(\d+)\.", run(["ffmpeg", "-hide_banner", "-version"], timeout=20).stdout or "")
+            _ffmpeg_major = int(m.group(1)) if m else 0
+        except Exception:
+            _ffmpeg_major = 0
+    return _ffmpeg_major
+
+
 def render_share():
     """1.0 on a PC with plenty of free memory, down to 0.2 on a small laptop: how big one piece of an export may be."""
     r = _env_num("KIRU_FREE_GB", 0) or free_ram_gb()
-    return 1.0 if r >= 8 else 0.6 if r >= 5 else 0.35 if r >= 3 else 0.2
+    share = 1.0 if r >= 8 else 0.6 if r >= 5 else 0.35 if r >= 3 else 0.2
+    return share * (0.4 if ffmpeg_major() >= 7 else 1)
 
 
 def is_encoder_error(txt):

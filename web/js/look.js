@@ -35,13 +35,39 @@ function lookFilter(L) {
   $('#k-look').innerHTML = (k ? `<feConvolveMatrix order="3" preserveAlpha="true" edgeMode="duplicate" kernelMatrix="0 ${-k} 0 ${-k} ${1 + 4 * k} ${-k} 0 ${-k} 0"/>` : '') + `<feComponentTransfer><feFuncR type="linear" slope="${c}" intercept="${ic}"/><feFuncG type="linear" slope="${c}" intercept="${ic}"/><feFuncB type="linear" slope="${c}" intercept="${ic}"/></feComponentTransfer>` +
     `<feColorMatrix type="matrix" values="${m.map(r => r.map(v => v.toFixed(5)).join(' ') + ' 0 0').join(' ')} 0 0 0 1 0"/>`;
 }
+/* the same look on the graphics card (sharpen, contrast / brightness, colour), so it keeps up while playing; null when WebGL is not there */
+const LGL = {};
+function lookGL(L) {
+  const G = LGL; if (G.fail) return null;
+  try {
+    if (!G.cv) {
+      G.cv = document.createElement('canvas'); const gl = G.gl = G.cv.getContext('webgl', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true }); if (!gl) { G.fail = true; return null; }
+      const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; }, pr = gl.createProgram();
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
+      gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D s;uniform vec2 px;uniform float k,c,b;uniform mat3 m;' +
+        'void main(){vec3 a=texture2D(s,v).rgb;if(k>0.)a=clamp(a*(1.+4.*k)-k*(texture2D(s,v+vec2(px.x,0.)).rgb+texture2D(s,v-vec2(px.x,0.)).rgb+texture2D(s,v+vec2(0.,px.y)).rgb+texture2D(s,v-vec2(0.,px.y)).rgb),0.,1.);' +
+        'a=clamp((a-.5)*c+.5+b,0.,1.);gl_FragColor=vec4(clamp(m*a,0.,1.),1.);}'));
+      gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { G.fail = true; return null; } gl.useProgram(pr);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const p = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [n, w] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, n, w);
+      G.u = {}; for (const n of ['px', 'k', 'c', 'b', 'm']) G.u[n] = gl.getUniformLocation(pr, n);
+    }
+    const gl = G.gl, u = G.u, m = lookMatrix(L); if (gl.isContextLost()) { delete G.cv; return null; }
+    if (G.cv.width !== W || G.cv.height !== H) { G.cv.width = W; G.cv.height = H; } gl.viewport(0, 0, W, H);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, stage);
+    gl.uniform2f(u.px, 1 / W, 1 / H); gl.uniform1f(u.k, Math.round((L.sharp || 0) / 100 * 20) / 20); gl.uniform1f(u.c, L.contrast / 100); gl.uniform1f(u.b, L.bright / 100);
+    gl.uniformMatrix3fv(u.m, false, [0, 1, 2].flatMap(j => m.map(r => r[j])));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return G.cv;
+  } catch (e) { G.fail = true; return null; }
+}
 function drawLook() {
   if (!lookActive()) return;
   const L = lookAt(Math.floor((S.t - S.a) * FPS + 1e-6) / FPS); if (!L || !lookHas(L)) return;
   if (lookC.width !== W || lookC.height !== H) { lookC.width = W; lookC.height = H; }
-  lookFilter(L);
-  const x = lookC.getContext('2d'); x.clearRect(0, 0, W, H);
-  x.filter = 'url(#k-look)'; x.drawImage(stage, 0, 0); x.filter = 'none';
+  const x = lookC.getContext('2d'), gl = lookGL(L); x.clearRect(0, 0, W, H);
+  if (gl) x.drawImage(gl, 0, 0);
+  else { lookFilter(L); x.filter = 'url(#k-look)'; x.drawImage(stage, 0, 0); x.filter = 'none'; }
   sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.drawImage(lookC, 0, 0);
   if (L.glow > 0 && !S.fxLite) {                     // glow: the bright parts (val^2), blurred, screened back (= app.py look_graph)
     if (!drawLook.g) drawLook.g = document.createElement('canvas'); const gc = drawLook.g; if (gc.width !== W || gc.height !== H) { gc.width = W; gc.height = H; }

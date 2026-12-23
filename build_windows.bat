@@ -109,20 +109,19 @@ if not errorlevel 1 (
 )
 
 rem ---------------------------------------------------------------- 4. FFmpeg
+rem Always version 6.1.1, the one Kiru is tested with. FFmpeg 7 and newer read every clip of a cut at once: the same export
+rem then needs two to three times the memory. So the FFmpeg that happens to be installed on this PC is not used.
 if not exist "vendor\ffmpeg" mkdir "vendor\ffmpeg"
-if exist "vendor\ffmpeg\ffmpeg.exe" if exist "vendor\ffmpeg\ffprobe.exe" goto :ffmpeg_ok
-echo   [4/6] FFmpeg is not in vendor\ffmpeg yet...
-for %%E in (ffmpeg ffprobe) do (
-  if not exist "vendor\ffmpeg\%%E.exe" for /f "delims=" %%P in ('where %%E.exe 2^>nul') do (
-    rem a Chocolatey "shim" is only a pointer to the real program: never bundle that
-    echo %%P | find /i "chocolatey\bin" >nul || if not exist "vendor\ffmpeg\%%E.exe" copy /y "%%P" "vendor\ffmpeg\%%E.exe" >nul
-  )
-)
-if exist "vendor\ffmpeg\ffmpeg.exe" if exist "vendor\ffmpeg\ffprobe.exe" (echo         copied the FFmpeg that is installed on this PC. & goto :ffmpeg_ok)
-echo         downloading FFmpeg (about 100 MB)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $z=Join-Path $env:TEMP 'kiru-ffmpeg.zip'; $d=Join-Path $env:TEMP 'kiru-ffmpeg'; Invoke-WebRequest -UseBasicParsing 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $z; if (Test-Path $d) { Remove-Item $d -Recurse -Force }; Expand-Archive $z $d -Force; Get-ChildItem $d -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination 'vendor\ffmpeg' -Force; Remove-Item $z -Force; Remove-Item $d -Recurse -Force"
-if exist "vendor\ffmpeg\ffmpeg.exe" if exist "vendor\ffmpeg\ffprobe.exe" goto :ffmpeg_ok
-goto :no_ffmpeg
+if not exist "vendor\ffmpeg\ffmpeg.exe" goto :ffmpeg_get
+if not exist "vendor\ffmpeg\ffprobe.exe" goto :ffmpeg_get
+"vendor\ffmpeg\ffmpeg.exe" -version 2>nul | find "version 6.1.1" >nul
+if not errorlevel 1 goto :ffmpeg_ok
+:ffmpeg_get
+echo   [4/6] Getting FFmpeg 6.1.1 (about 90 MB)...
+del /q "vendor\ffmpeg\ffmpeg.exe" "vendor\ffmpeg\ffprobe.exe" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $z=Join-Path $env:TEMP 'kiru-ffmpeg.zip'; $d=Join-Path $env:TEMP 'kiru-ffmpeg'; Invoke-WebRequest -UseBasicParsing 'https://github.com/GyanD/codexffmpeg/releases/download/6.1.1/ffmpeg-6.1.1-essentials_build.zip' -OutFile $z; if ((Get-FileHash $z -Algorithm SHA256).Hash -ne '742E32FC9F92681F9F254B925E1B613FDD8074BA40749D4879AEFDB009B94CC5') { throw 'The FFmpeg download is damaged.' }; if (Test-Path $d) { Remove-Item $d -Recurse -Force }; Expand-Archive $z $d -Force; Get-ChildItem $d -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination 'vendor\ffmpeg' -Force; Remove-Item $z -Force; Remove-Item $d -Recurse -Force"
+if not exist "vendor\ffmpeg\ffmpeg.exe" goto :no_ffmpeg
+if not exist "vendor\ffmpeg\ffprobe.exe" goto :no_ffmpeg
 :ffmpeg_ok
 "vendor\ffmpeg\ffmpeg.exe" -version >nul 2>&1 || goto :bad_ffmpeg
 echo   [4/6] FFmpeg ready (it goes inside the app).
@@ -237,7 +236,7 @@ echo   [X] FFmpeg is missing and could not be downloaded.
 echo.
 echo       Kiru cannot make videos without it, so the build stops here instead of making a broken app.
 echo.
-echo       Fix:  1. download  https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+echo       Fix:  1. download  https://github.com/GyanD/codexffmpeg/releases/download/6.1.1/ffmpeg-6.1.1-essentials_build.zip
 echo             2. open it and copy  bin\ffmpeg.exe  and  bin\ffprobe.exe  into
 echo                %CD%\vendor\ffmpeg
 echo             3. double-click build_windows.bat again

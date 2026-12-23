@@ -1,5 +1,12 @@
 # Kiru release notes
 
+## 1.3.2
+
+- Fixed: an export with overlays or cut-outs that had their background removed could stop part of the way and never finish.
+- Exports need far less memory. Kiru now always comes with FFmpeg 6.1.1; 1.3.1 came with a newer one that needed two to three times as much.
+- The Look (4K crisp and the others) is drawn by the graphics card in the preview, so it no longer slows playback down.
+- A piece of an export that gets stuck is noticed and redone sooner.
+
 ## 1.3.1
 
 Fewer walls, a cut-out you can correct, and a long list of fixes.

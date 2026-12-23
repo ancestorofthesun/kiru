@@ -225,6 +225,13 @@ def beat_thumps(secs, trans, pulse, total, frame0=0):
     return terms, shade, flashes
 
 
+def same_size(clip, mask, pic, mask_out, pic_out):
+    """A clip and its cut-out mask, both at the clip's own size, ready to be joined.
+    (Not with FFmpeg's scale2ref: from FFmpeg 7 on it can wait for ever when several clips run at once.)"""
+    w, h = max(2, int(clip.get("width") or 0)), max(2, int(clip.get("height") or 0))
+    return [f"[{mask}]scale={w}:{h}:flags=bicubic,setsar=1[{mask_out}]", f"[{pic}]scale={w}:{h}:flags=bicubic,setsar=1[{pic_out}]"]
+
+
 def build_video_graph(secs, trans, pulse, frame0=0):
     """Inputs (relative to UPLOAD_DIR) + filter chains ending in [vout].
 
@@ -350,7 +357,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append(source(s["clip"], s["clipStart"], *tm) + f",split[cos{i}][cosp{i}]")
             chains.append(f"[cosp{i}]{fill_filter(s['fill'], config.OUTPUT_W, config.OUTPUT_H, s.get('off'))},{hold(L)},format=rgba,{tbs},split[cop{i}][cbg{i}]")
             chains.append(source(bgr["matte"], s["clipStart"], *tm) + "," + bgr_matte_filters(bgr) + f"[com{i}]")
-            chains.append(f"[com{i}][cos{i}]scale2ref=w=iw:h=ih[com2{i}][cos2{i}]")
+            chains += same_size(s["clip"], f"com{i}", f"cos{i}", f"com2{i}", f"cos2{i}")
             ff = fill_filter(s["fill"], config.OUTPUT_W, config.OUTPUT_H, s.get("off")).replace("color=black", "color=black@0")
             sil = ""
             if co["look"] == "sil":
@@ -403,7 +410,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             bgr = s["bgr"]
             chains.append(source(s["clip"], s["clipStart"], *tm) + f"[bgs{i}]")
             chains.append(source(bgr["matte"], s["clipStart"], *tm) + "," + bgr_matte_filters(bgr) + f"[bgm{i}]")
-            chains.append(f"[bgm{i}][bgs{i}]scale2ref=w=iw:h=ih[bgm2{i}][bgs2{i}]")
+            chains += same_size(s["clip"], f"bgm{i}", f"bgs{i}", f"bgm2{i}", f"bgs2{i}")
             ff = fill_filter(s["fill"], config.OUTPUT_W, config.OUTPUT_H, s.get("off")).replace("color=black", "color=black@0")
             ch = f"[bgs2{i}][bgm2{i}]alphamerge,format=rgba,{ff},format=rgba,{hold(L)}"
             chains.append(ch + f",settb=1/{FPS},setpts=N[bgf{i}]")
@@ -606,7 +613,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                         mpick = f"setpts=PTS-STARTPTS,fps={FPS}:round=up,trim=end_frame={L + 1}"
                     chains.append(f"{osrc}[obs{i}_{j}]")
                     chains.append(f"[{midx}:v]{mpick},setpts=PTS-STARTPTS,{bgr_matte_filters(ob)}[obm{i}_{j}]")
-                    chains.append(f"[obm{i}_{j}][obs{i}_{j}]scale2ref=w=iw:h=ih[obm2{i}_{j}][obs2{i}_{j}]")
+                    chains += same_size(oc, f"obm{i}_{j}", f"obs{i}_{j}", f"obm2{i}_{j}", f"obs2{i}_{j}")
                     chains.append(f"[obs2{i}_{j}][obm2{i}_{j}]alphamerge,format=rgba[oba{i}_{j}]")
                     osrc = f"[oba{i}_{j}]setpts=PTS-STARTPTS"
                 if o.get("fx"):                         # the layer's own effects (Glitch, VHS...), on its own picture

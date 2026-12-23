@@ -16,7 +16,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(SPECPATH)
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 COPYRIGHT = "© 2026 Aden. All rights reserved."
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 
@@ -36,7 +36,7 @@ if missing and WIN:
     raise SystemExit(
         "\n\n  [Kiru build] FFmpeg is missing: " + ", ".join(missing) + "\n"
         "  Kiru cannot make videos without it, so the build stops here instead of making a broken app.\n\n"
-        "  Fix:  1. download  https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip\n"
+        "  Fix:  1. download  https://github.com/GyanD/codexffmpeg/releases/download/6.1.1/ffmpeg-6.1.1-essentials_build.zip\n"
         "        2. open it and copy  bin\\ffmpeg.exe  and  bin\\ffprobe.exe  into  " + os.path.join(ROOT, "vendor", "ffmpeg") + "\n"
         "        3. run build_windows.bat again   (it normally downloads them for you: check your internet connection)\n")
 if missing:

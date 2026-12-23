@@ -424,7 +424,7 @@ def api_i18n(code):
 @app.route("/api/status")
 def api_status():
     return jsonify({
-        "app": "kiru", "version": "1.3.1", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
+        "app": "kiru", "version": "1.3.2", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
         "ffmpeg": tool_version("ffmpeg"),
         "ffprobe": tool_version("ffprobe"),
         "librosa": importlib.util.find_spec("librosa") is not None,

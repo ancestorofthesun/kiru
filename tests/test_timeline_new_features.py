@@ -522,11 +522,11 @@ class MatteAlphaCompositionTests(unittest.TestCase):
 class ReleaseVersionTests(unittest.TestCase):
     def test_api_and_all_packaging_metadata_report_the_release(self):
         response = app.app.test_client().get("/api/status")
-        self.assertEqual(response.get_json()["version"], "1.3.1")
+        self.assertEqual(response.get_json()["version"], "1.3.2")
         root = Path(app.__file__).parent
         for path in (root / "kiru.spec", root / "scripts" / "build_installer.py", root / "scripts" / "installer.iss",
                      root / "scripts" / "version_info.txt"):
-            self.assertIn("1.3.1", path.read_text(encoding="utf-8"), str(path))
+            self.assertIn("1.3.2", path.read_text(encoding="utf-8"), str(path))
 
 
 class GpuCheckConsoleTests(unittest.TestCase):

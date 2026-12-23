@@ -33,7 +33,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 OUT = os.path.join(ROOT, "dist", "installer")
 
@@ -158,7 +158,7 @@ FFMPEG_HELP = """
 
       Kiru cannot make videos without it, so the build stops here instead of making a broken app.
 
-      Fix:  1. download  https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+      Fix:  1. download  https://github.com/GyanD/codexffmpeg/releases/download/6.1.1/ffmpeg-6.1.1-essentials_build.zip
             2. open it and copy  bin\\ffmpeg.exe  and  bin\\ffprobe.exe  into  {vend}
             3. run build_windows.bat again
 """
