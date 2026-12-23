@@ -162,13 +162,23 @@ def convert_still(cid):
                "-vf", even + f",loop=loop=-1:size=1,trim=duration={PHOTO_SECONDS}", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "16",
                "-g", str(FPS), "-r", str(FPS), "-an", "-movflags", "+faststart", out]
     else:
-        cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", even.replace("format=yuv420p", "fps=30,format=yuv420p"),
-               "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", str(FPS), "-an", "-movflags", "+faststart", out]
-    r = run(cmd, timeout=600)
+        c["gif_alpha"] = gif_has_alpha(src)
+        even_ = even.replace("format=yuv420p", "fps=30,format=yuv420p")
+        plain = ["-vf", even_]
+        graph = "[0:v]" + gif_clean(c, c["gif_alpha"]) + "," + even_ + "[v]"
+        head, tail = ["ffmpeg", "-v", "error", "-y", "-i", src], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", str(FPS), "-an",
+                                                                  "-movflags", "+faststart", out]
+        cmd = head + ["-filter_complex", graph, "-map", "[v]"] + tail
+    try:
+        r = run(cmd, timeout=600)
+    except subprocess.TimeoutExpired:
+        r = None
+    if c["kind"] != "photo" and (r is None or r.returncode != 0) and cid in CLIPS:      # (an odd or endless GIF: taken as it is)
+        r = run(head + plain + tail, timeout=600)
     if cid not in CLIPS:
         return
-    if r.returncode != 0 or not os.path.exists(out):
-        c.update(status="error", error=("Could not convert this image: " + (r.stderr or "")[-300:]))
+    if r is None or r.returncode != 0 or not os.path.exists(out):
+        c.update(status="error", error=("Could not convert this image: " + ((r.stderr if r else "") or "")[-300:]))
         return
     try:
         info = probe(out)
@@ -181,10 +191,29 @@ def convert_still(cid):
         c["image"] = src
     else:
         c["gif"] = src                                   # the original GIF: its own transparency is the cut-out (see make_matte)
-        c["gif_alpha"] = gif_has_alpha(src)
     c.update(path=out, play_path=out, play_mime="video/mp4")
     make_thumb(cid)
     c["status"] = "ready"
+
+
+# Staircase edges (a GIF has no half-covered pixels) -> smooth ones, at the same size: drawn at twice the size by an edge-following
+# enlarger and averaged back down.
+GIF_SMOOTH = "format=rgb24,xbr=2,scale=iw/2:ih/2:flags=area"
+
+
+def gif_clean(c, alpha):
+    """Filters that turn a GIF into a clean picture. It has 256 colours and fakes the rest with a pattern of dots; enlarged and
+    sharpened those dots look like grain, so they are smoothed out first at the GIF's own size (lines and edges stay). Its edges are
+    staircases, so they are smoothed too. A see-through GIF also gets its edge colours carried two pixels outwards: the soft edge
+    of the cut-out then never shows the white that is hidden under the clear pixels."""
+    area = (c.get("width") or 0) * (c.get("height") or 0)
+    big = area > 700000                                   # (very large ones: no enlarging; the larger, the smaller the search)
+    out = ""
+    if alpha:
+        out = ("format=rgba,split=3[gm][gb][gt];[gb]premultiply=inplace=1,gblur=sigma=0.8:steps=2,unpremultiply=inplace=1,"
+               "lutrgb=a='if(gt(val,12),255,0)'[gr];[gm]format=rgb24[gn];[gn][gr]overlay=format=rgb[gx];[gx][gt]overlay=format=rgb,")
+    out += "format=yuv444p,nlmeans=s=7:p=5:r=" + ("5" if area > 250000 else "7")
+    return out + ("" if big else "," + GIF_SMOOTH)
 
 
 def gif_has_alpha(path):

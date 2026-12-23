@@ -15,6 +15,7 @@ from flask import jsonify
 from .config import _bundled, app, BASE_DIR, CLIPS, FPS, FROZEN, log, MODEL_DIR, ROOT, self_cmd, UPLOAD_DIR
 from .helpers import _fnum, _rm, NO_WINDOW, probe
 from .render import fill_filter, loop_from
+from .clips import GIF_SMOOTH
 from .cutouts import _REMBG, _still_mask
 
 # ---------------------------------------------------------------------------
@@ -1042,7 +1043,7 @@ def gif_matte(c, src, pw, ph, rate, out, st):
         return total
     if own:
         st["stage"] = "Using the GIF's own transparency"
-        dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", gif, "-vf", f"{even},format=rgba,alphaextract,scale={pw}:{ph}:flags=bilinear",
+        dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", gif, "-vf", f"format=rgba,alphaextract,{GIF_SMOOTH},{even},scale={pw}:{ph}:flags=bilinear,format=gray",
                                 "-f", "rawvideo", "-pix_fmt", "gray", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         fb = pw * ph
     else:

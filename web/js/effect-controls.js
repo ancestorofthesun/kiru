@@ -651,15 +651,17 @@ async function fontsReady() {
   const L = [...TL.clips.filter(c => c.text).map(c => c.text), ...(S.govs || []).filter(o => o.t).map(o => o.t)], seen = new Set();
   await Promise.race([Promise.all(L.map(t => { const f = imFont(t); if (seen.has(f)) return 0; seen.add(f); return document.fonts.load(f, t.text || 'A').catch(() => 0); })), new Promise(z => setTimeout(z, 8000))]);
 }
+/* letters that jump in big (Slam), from below (Rise) or overshoot need room round the text, or its picture cuts them off flat */
+const txAnimPad = c => { const a = (c.anim && c.anim.in && c.anim.in.type) || ''; return Math.ceil(c.text.size * ({ slam: 1.3, rise: 0.75, letterpop: 0.3, wordpop: 0.4 }[a] || 0)); };
 function tlTxEnt(c) {
   if (c.pic) return c.pic;
-  let e = TLTXW.get(c.text);
-  if (!e) {
-    const key = JSON.stringify(c.text);
+  const ap = txAnimPad(c); let e = TLTXW.get(c.text);
+  if (!e || e.ap !== ap) {
+    const key = JSON.stringify(c.text) + '|' + ap;
     e = TLTX.get(key);
     if (!e) {
-      const r = imRenderText({ t: c.text });
-      e = { cv: r.cv, P: r.P, tw: r.tw, th: r.th, n: c.text.text.replace(/\n/g, '').length, pre: [], key };
+      const r = imRenderText({ t: c.text, ap });
+      e = { ap, cv: r.cv, P: r.P, tw: r.tw, th: r.th, n: c.text.text.replace(/\n/g, '').length, pre: [], key };
       TLTX.set(key, e); if (TLTX.size > 40) TLTX.delete(TLTX.keys().next().value);
     }
     TLTXW.set(c.text, e);
@@ -671,7 +673,7 @@ function tlTxEnt(c) {
 /* letter / word animations (pictures like Letter Scatter): every letter of the styled text moves on its own, the plate stays */
 var TXA_PICS_IN = ['scatter', 'letterpop', 'wordpop', 'rise', 'slam'];
 const txBack = u => { const k = 2.2, v = u - 1; return 1 + (k + 1) * v * v * v + k * v * v; };
-function txLetterPic(t, mode, i) {
+function txLetterPic(t, mode, i, ap, P) {
   const q = (i + 1) / (TXA_SCATTER + 1), chars = (t.text || '').replace(/\n/g, ''), n = Math.max(1, chars.length);
   const wid = []; let w = -1, prev = ' '; for (const ch of chars) { if (ch !== ' ' && prev === ' ') w++; wid.push(Math.max(0, w)); prev = ch; } const nw = Math.max(1, w + 1);
   const fn = (j) => {
@@ -681,7 +683,7 @@ function txLetterPic(t, mode, i) {
     if (mode === 'slam') { const e = 1 - Math.pow(1 - u, 3); return { s: 1 + 1.6 * (1 - e), a: clamp(u * 2, 0, 1), r: 0, dy: 0 }; }
     return { s: Math.max(0.001, txBack(u)), a: clamp(u * 3, 0, 1), r: 0, dy: 0 };          // letterpop
   };
-  return imRenderText({ t }, null, fn).cv;
+  return imRenderText({ t, ap, P }, null, fn).cv;
 }
 function txScatter(c, e, i) {
   const t = c.text, cv = e.cv, W = cv.width, H = cv.height, out = imCanvas(W, H), x = out.getContext('2d'), P = e.P || 0;
@@ -703,7 +705,7 @@ function tlTxPre(c, n) {           // typewriter: the picture with only the firs
   const e = tlTxEnt(c);
   if (n <= -1000) { const i = TXA_SCATTER - 1 - (-1000 - n); e.sc = e.sc || []; return e.sc[i] || (e.sc[i] = txScatter(c, e, i)); }       // (the same pictures, last to first)
   if (n < 0) { const i = -1 - n, ty = c.anim && c.anim.in.type;
-    if (ty && ty !== 'scatter' && TXA_PICS_IN.includes(ty)) { e.li = e.li || {}; const A = e.li[ty] = e.li[ty] || []; return A[i] || (A[i] = txLetterPic(c.text, ty, i)); }
+    if (ty && ty !== 'scatter' && TXA_PICS_IN.includes(ty)) { e.li = e.li || {}; const A = e.li[ty] = e.li[ty] || []; return A[i] || (A[i] = txLetterPic(c.text, ty, i, e.ap)); }
     e.sc = e.sc || []; return e.sc[i] || (e.sc[i] = txScatter(c, e, i)); }
   if (n >= e.n) return e.cv;
   return e.pre[n] || (e.pre[n] = imRenderText({ t: c.text }, n).cv);
@@ -796,9 +798,9 @@ function tlTextHi(t, k) { const q = JSON.parse(JSON.stringify(t)); q.size *= k; 
 function tlTextPlan(c) {
   const e = tlTxEnt(c), ss = !c.pic && Math.max(e.cv.width, e.cv.height) * 2 <= 4096 ? 2 : 1;
   if (ss > 1) {
-    const hc = { text: tlTextHi(c.text, ss), anim: c.anim }, r = imRenderText({ t: hc.text }), he = { cv: r.cv, P: r.P, n: e.n };
+    const hc = { text: tlTextHi(c.text, ss), anim: c.anim }, P2 = e.P * ss, r = imRenderText({ t: hc.text, P: P2 }), he = { cv: r.cv, P: r.P, n: e.n };
     const url = cv => cv.toDataURL('image/png'), ty = c.anim.in.type;
-    const tw = ty === 'typewriter' ? Array.from({ length: e.n }, (_, i) => url(imRenderText({ t: hc.text }, i).cv)) : ty === 'scatter' ? Array.from({ length: TXA_SCATTER }, (_, i) => url(txScatter(hc, he, i))) : TXA_PICS_IN.includes(ty) ? Array.from({ length: TXA_SCATTER }, (_, i) => url(txLetterPic(hc.text, ty, i))) : [];
+    const tw = ty === 'typewriter' ? Array.from({ length: e.n }, (_, i) => url(imRenderText({ t: hc.text, P: P2 }, i).cv)) : ty === 'scatter' ? Array.from({ length: TXA_SCATTER }, (_, i) => url(txScatter(hc, he, i))) : TXA_PICS_IN.includes(ty) ? Array.from({ length: TXA_SCATTER }, (_, i) => url(txLetterPic(hc.text, ty, i, 0, P2))) : [];
     const two = c.anim.out.type === 'scatterout' ? Array.from({ length: TXA_SCATTER }, (_, i) => url(txScatter(hc, he, TXA_SCATTER - 1 - i))) : [];
     return { track: c.track, kind: 'text', media: null, start: c.start, dur: c.dur, in: 0, speed: 1, p: { ...c.p, crop: { ...c.p.crop } }, kf: c.kf, ke: c.ke || {},
       text: { img: url(r.cv), tw, two, n: TXA_PICS_IN.includes(ty) ? TXA_SCATTER : e.n, w: e.cv.width, h: e.cv.height, ss, size: c.text.size, box: [e.tw, e.th], anim: c.anim } };

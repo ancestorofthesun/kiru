@@ -1528,7 +1528,7 @@ def parse_govs(raw, total):
                     "size": _fnum(o.get("size"), 100, 1, 2000), "box": [_fnum(box[0], 1, 1, 8000), _fnum(box[1], 1, 1, 8000)],
                     "kf": tl_parse_kfs(o.get("kf")), "anim": txa_norm(o.get("anim")), "tw": [u_ for u_ in (o.get("tw") if isinstance(o.get("tw"), list) else [])[:400] if isinstance(u_, str)],
                     "two": [u_ for u_ in (o.get("two") if isinstance(o.get("two"), list) else [])[:60] if isinstance(u_, str)],
-                    "n": int(_fnum(o.get("n"), 0, 0, 400)), "mb": parse_mb(o.get("mb"), f1 - f0), "behind": bool(o.get("behind"))})
+                    "n": int(_fnum(o.get("n"), 0, 0, 400)), "mb": parse_mb(o.get("mb"), f1 - f0), "behind": bool(o.get("behind")), "ss": 2 if _fnum(o.get("ss"), 1, 1, 2) > 1.5 else 1})
     return out
 
 
@@ -1536,6 +1536,8 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
     """Lay the song-wide overlays over the finished cuts + transitions (this part's frames).
     pre: a label prefix, for the layers laid BEHIND a cut's subject inside that cut (Depth)."""
     from .motion import tl_text_layer
+    # (switched on by time, never by frame number: with two inputs FFmpeg may count the LAYER's own frames, and a text that starts
+    # some way into the part then blinks off for as many frames, depending on which picture arrives first)
     for li, o in enumerate(govs):
         a, b = o["f0"] - frame0, o["f1"] - frame0
         if b <= 0 or a >= total:
@@ -1557,16 +1559,16 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
             chains.append(f"[{idx}:v]fps={FPS},scale={w}:{h}:flags=bicubic,setsar=1,format=yuva420p"
                           + (f",colorchannelmixer=aa={op:.4f}" if op < 0.999 else "") + f",setpts=PTS-STARTPTS+{st}/{FPS}/TB[gv{pre}{li}]")
             chains.append(f"{cur}[gv{pre}{li}]overlay=x={int(round(o['x'] - w / 2))}:y={int(round(o['y'] - h / 2))}:eof_action=pass:format=auto:"
-                          f"enable='between(n,{st},{en - 1})',format=yuv420p,settb=1/{FPS},setpts=N[go{pre}{li}]")
+                          f"enable='between(t,{(st - 0.5) / FPS:.6f},{(en - 0.5) / FPS:.6f})',format=yuv420p,settb=1/{FPS},setpts=N[go{pre}{li}]")
             cur = f"[go{pre}{li}]"
             continue
         c = {"media": {"kind": "text", "w": o["w"], "h": o["h"], "audio": False,
-                       "text": {"img": o["img"], "video": o.get("video"), "tw": o.get("tw") or [], "two": o.get("two") or [], "n": o.get("n") or 0, "size": o["size"], "box": o["box"], "anim": o["anim"]}},
+                       "text": {"img": o["img"], "video": o.get("video"), "tw": o.get("tw") or [], "two": o.get("two") or [], "n": o.get("n") or 0, "ss": o.get("ss") or 1, "size": o["size"], "box": o["box"], "anim": o["anim"]}},
              "dur": N, "start": max(0, a), "p": {"pos": [o["x"], o["y"]], "scale": o["scale"], "rot": 0.0, "opacity": o["opacity"]}, "kf": o.get("kf") or {}, "mb": o.get("mb")}
         lab, _, _ = tl_text_layer(c, config.OUTPUT_W, config.OUTPUT_H, inputs, n_in, chains, f"g{pre}{li}", f"{tag}_{pre}f{frame0}", skip=skip)
         st, en = max(0, a), min(total, b)
         chains.append(f"{cur}{lab}overlay=x=0:y=0:eof_action=pass:format=auto:"
-                      f"enable='between(n,{st},{en - 1})',format=yuv420p,settb=1/{FPS},setpts=N[go{pre}{li}]")
+                      f"enable='between(t,{(st - 0.5) / FPS:.6f},{(en - 0.5) / FPS:.6f})',format=yuv420p,settb=1/{FPS},setpts=N[go{pre}{li}]")
         cur = f"[go{pre}{li}]"
     return cur
 
@@ -1620,7 +1622,7 @@ def spark_layers(cur, chains, inputs, n_in, frames, total):
     chains.append(f"[{idx}:v]format=rgba,split={len(frames)}" + "".join(f"[skr{j}]" for j in range(len(frames))))
     for j, G in enumerate(frames):
         chains.append(f"[skr{j}]setpts=PTS-STARTPTS+{G}/{FPS}/TB[sks{j}]")
-        chains.append(f"{cur}[sks{j}]overlay=x=0:y=0:eof_action=pass:format=auto:enable='between(n,{G},{G + SPARK_N - 1})',"
+        chains.append(f"{cur}[sks{j}]overlay=x=0:y=0:eof_action=pass:format=auto:enable='between(t,{(G - 0.5) / FPS:.6f},{(G + SPARK_N - 0.5) / FPS:.6f})',"
                       f"format=yuv420p,settb=1/{FPS},setpts=N[sko{j}]")
         cur = f"[sko{j}]"
     return cur

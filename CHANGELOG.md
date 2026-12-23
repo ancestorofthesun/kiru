@@ -1,5 +1,15 @@
 # Kiru release notes
 
+## 1.3.3
+
+Cleaner exports.
+
+- Fixed: with several texts on screen, a text could blink off for a few frames in the export. The same could happen to Sparkle Burst.
+- GIFs no longer look grainy, also with 4K crisp on, and their edges are smooth instead of stepped. See-through GIFs lose the thin light outline.
+- Texts in Beat Sync are exported at twice the resolution and scaled down, like in the Timeline: finer edges, steadier when they move.
+- Tilted and turning overlays have smooth borders.
+- Slam, Rise and the other letter animations no longer cut letters off at the top, and no longer leave a faint bar under a text.
+
 ## 1.3.2
 
 - Fixed: an export with overlays or cut-outs that had their background removed could stop part of the way and never finish.

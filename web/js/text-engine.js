@@ -66,7 +66,7 @@ function imRenderText(L, nVis, gA) {
   if (pl) { const hw = tw / 2 + ppad, hh = th / 2 + ppad * 0.62, extra = (+pl.olw || 0) + (+pl.sh || 0) + 2;
     if (pl.style === 'box' || pl.style === 'pill') pext = ppad + extra;
     else { const pts = txPlatePts(pl.style, 0, 0, hw, hh, t.size, pl.seed || 7); let m = 0; for (const [x, y] of pts) m = Math.max(m, Math.abs(x) - tw / 2, Math.abs(y) - th / 2); pext = m + extra; } }
-  const P = Math.ceil(Math.max(owAll, gl ? gl.size * 1.6 : 0, sh ? Math.max(Math.abs(sh.x), Math.abs(sh.y)) + sh.blur * 1.5 : 0, ex ? +ex.d + owAll : 0, pext)) + 4;
+  const P = L.P || Math.ceil(Math.max(owAll, gl ? gl.size * 1.6 : 0, sh ? Math.max(Math.abs(sh.x), Math.abs(sh.y)) + sh.blur * 1.5 : 0, ex ? +ex.d + owAll : 0, pext, L.ap || 0)) + 4;
   const W = Math.ceil(tw + 2 * P), H = Math.ceil(th + 2 * P);
   let each;
   if (G) each = (ctx, fn) => { G.forEach((g, j) => { if (nVis != null && j >= nVis) return; if (g.ch === ' ') return; const m = gA ? gA(j) : null; if (m && m.a <= 0.001) return; ctx.save(); if (m) ctx.globalAlpha *= m.a; ctx.translate(P + g.x, P + g.y + (m ? m.dy : 0)); ctx.rotate(g.r + (m ? m.r : 0)); const sc = g.s * (m ? m.s : 1); if (sc !== 1) ctx.scale(sc, sc); fn(g.ch, 0, 0); ctx.restore(); }); };

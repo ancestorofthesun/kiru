@@ -260,6 +260,8 @@ def _png_from_data_url(url, path):
 
 def _link(src, dst):
     try:
+        if os.path.lexists(dst):          # (a part that is rendered a second time)
+            os.remove(dst)
         os.link(src, dst)
     except OSError:
         shutil.copyfile(src, dst)
@@ -344,11 +346,13 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
     op0 = frames[0][0]
     still = not (vid or nin or nout or blur)            # one picture that only moves and fades
     ch += ",premultiply=inplace=1" if still else f",sendcmd=f='{rel(cmd)}',premultiply=inplace=1"
+    # a clear margin all round: the blur never hits the edge, and the warp below (which goes on with the outermost pixels outside the
+    # picture) has nothing to smear over the frame when a shadow reaches the edge
+    E = max(4, txa_pad(max(max(f[1], f[2]) for f in frames)) if blur else 4)
+    Ep = int(round(E * ss))
+    ch += f",pad=iw+{2 * Ep}:ih+{2 * Ep}:{Ep}:{Ep}:color=black@0"
+    W0, H0 = W0 + 2 * E, H0 + 2 * E
     if blur:
-        E = txa_pad(max(max(f[1], f[2]) for f in frames))     # clear margin so the blur never hits the edge
-        Ep = int(round(E * ss))
-        ch += f",pad=iw+{2 * Ep}:ih+{2 * Ep}:{Ep}:{Ep}:color=black@0"
-        W0, H0 = W0 + 2 * E, H0 + 2 * E
         ch += f",gblur@tb{li}=sigma={frames[0][1] * ss:.3f}:sigmaV={frames[0][2] * ss:.3f}:steps=3"
     # (premultiplied: scaling colour and alpha together is the opacity, with no dark fringes)
     if not still:

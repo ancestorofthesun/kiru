@@ -108,6 +108,10 @@ def ov_mb_k(mo, w, h, L):
 OV_MB_A = 0.7          # Animation box Motion blur: shutter (part of a frame)
 
 
+# In front of every turn: a clear margin, so the picture's own border is blended into what is under it (without it, it is a staircase)
+TURN_PAD = "pad=iw+4:ih+4:2:2:color=black@0"
+
+
 def mo_squash(mo, w, h, k0, dk=0.0):
     """Squash and stretch: the element's width and height scaled apart, about its centre, on a canvas big enough for the most it
     stretches (the frame size stays the same, so the turn and the overlay after it are unchanged). -> (filters, w, h)"""
@@ -125,7 +129,7 @@ def mo_squash(mo, w, h, k0, dk=0.0):
     return f, PW, PH
 
 
-def mo_filters(mo, w, h, k0, N, dk=0.0):
+def mo_filters(mo, w, h, k0, N, dk=0.0, glide=True):
     """(filters for the element's own RGBA stream w x h, x expression, y expression, enable expression) for an animated element.
     The x / y expressions are the shift of its CENTRE; the caller adds where the centre rests. k0 = frames of it already played."""
     # the frame number comes from the timestamp (streams here tick once per frame from 0): `n` is not safe, overlay counts
@@ -138,11 +142,16 @@ def mo_filters(mo, w, h, k0, N, dk=0.0):
     if mo["rot"]:
         D = int(_math.ceil(_math.hypot(w, h) / 2) * 2)
         # (turned on premultiplied colour: no fringe on see-through edges)
-        f += f",premultiply=inplace=1,rotate=a='({mo_expr(mo['rot'], Kn)})*PI/180':ow={D}:oh={D}:c=black@0:bilinear=1,unpremultiply=inplace=1"
+        f += f",premultiply=inplace=1,{TURN_PAD},rotate=a='({mo_expr(mo['rot'], Kn)})*PI/180':ow={D}:oh={D}:c=black@0:bilinear=1,unpremultiply=inplace=1"
         w, h = D, D
     if mo["sc"]:
-        S = mo_expr(mo["sc"], Kn, 1.0)
-        f += f",scale=w='max(2,trunc({w}*({S})/2)*2)':h='max(2,trunc({h}*({S})/2)*2)':eval=frame:flags=bicubic"
+        big = max(v for _, v in mo["sc"])
+        if glide and big <= 1.6 and w * h * big * big < 1.0e6:       # resized to a fraction of a pixel on a canvas that keeps its size: a slow pulse glides
+            fz, w, h = mo_squash({"sx": mo["sc"], "sy": mo["sc"]}, w, h, k0, dk)
+            f += ",premultiply=inplace=1" + fz + ",unpremultiply=inplace=1"
+        else:                                            # (it grows far beyond its size: a canvas for that would be huge)
+            S = mo_expr(mo["sc"], Kn, 1.0)
+            f += f",scale=w='max(2,trunc({w}*({S})/2)*2)':h='max(2,trunc({h}*({S})/2)*2)':eval=frame:flags=bicubic"
     for kind, r in (("in", mo["fi"]), ("out", mo["fo"])):
         if not r:
             continue
@@ -243,7 +252,7 @@ def bs_free_picture(s, L, src, ref, dk=0.0):
     f += fq
     if mo["rot"]:
         D = int(_math.ceil(_math.hypot(w, h) / 2) * 2)
-        f += f",premultiply=inplace=1,rotate=a='({mo_expr(mo['rot'], Kn)})*PI/180':ow={D}:oh={D}:c=black@0:bilinear=1,unpremultiply=inplace=1"
+        f += f",premultiply=inplace=1,{TURN_PAD},rotate=a='({mo_expr(mo['rot'], Kn)})*PI/180':ow={D}:oh={D}:c=black@0:bilinear=1,unpremultiply=inplace=1"
         w = h = D
     MS = mo_expr(mo["sc"], Kn, 1.0)
     SX, SY = f"({Zexp})*{ax:.5f}*({MS})", f"({Zexp})*{ay:.5f}*({MS})"

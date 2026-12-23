@@ -333,10 +333,10 @@ $('#go-anim').addEventListener('change', e => { const el = e.target.closest('[da
 function govPlan(total) {
   return S.govs.filter(o => !o.hide && o.f1 - o.f0 >= 2).map(o => {
     const c = goClip(o, true); if (!c) return null;
-    const e = tlTxEnt(c);
-    return { ...(e.vid ? { clip: S.binById[o.lid].id } : { img: e.cv.toDataURL('image/png') }), w: e.cv.width, h: e.cv.height, f0: clamp(o.f0, 0, total), f1: clamp(o.f1, 0, total),
+    const e = tlTxEnt(c), hi = c.text && !e.vid ? tlTextPlan(c).text : null;      // (a text is sent at twice its size, like the Timeline's: finer edges)
+    return { ...(e.vid ? { clip: S.binById[o.lid].id } : { img: hi ? hi.img : e.cv.toDataURL('image/png') }), ss: hi ? hi.ss : undefined, w: e.cv.width, h: e.cv.height, f0: clamp(o.f0, 0, total), f1: clamp(o.f1, 0, total),
       x: o.x, y: o.y, scale: o.scale, opacity: o.op, size: o.t ? o.t.size : 100, box: [e.tw, e.th], anim: JSON.parse(JSON.stringify(o.anim)), kf: c._baked ? c.kf : undefined, mb: mbOf(c),
-      tw: c.text ? txaPlanFrames(c, e) : [], two: c.text ? txaPlanOut(c) : [], n: c.anim && TXA_PICS_IN.includes(c.anim.in.type) ? TXA_SCATTER : e.n || 0, behind: !!o.behind };
+      tw: hi ? hi.tw : [], two: hi ? hi.two : [], n: c.anim && TXA_PICS_IN.includes(c.anim.in.type) ? TXA_SCATTER : e.n || 0, behind: !!o.behind };
   }).filter(Boolean);
 }
 /* ------------------------------------------------------------------ render */

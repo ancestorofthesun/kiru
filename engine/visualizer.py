@@ -11,6 +11,7 @@ from flask import jsonify, request
 from . import config
 from .config import app, FLASH_FRAMES, FPS, HEAVY_ZOOM, log, PULSE_FRAMES, PULSE_ZOOM, SONGS, UPLOAD_DIR, WORK_DIR
 from .helpers import _fnum, err, NO_WINDOW
+from .render import TURN_PAD
 from .render import (
     bflash_sigma, bflash_white, bs_free_picture, C3D_PAD, cam_lens, CAM_TYPES, cam_window, card_art,
     card_layout, card_plate, co_edge, DECODER_THREADS, FADE_ALPHA, fill_filter, FLICKER_ALPHA, loop_from,
@@ -616,15 +617,22 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     chains += same_size(oc, f"obm{i}_{j}", f"obs{i}_{j}", f"obm2{i}_{j}", f"obs2{i}_{j}")
                     chains.append(f"[obs2{i}_{j}][obm2{i}_{j}]alphamerge,format=rgba[oba{i}_{j}]")
                     osrc = f"[oba{i}_{j}]setpts=PTS-STARTPTS"
+                # a see-through layer is resized on premultiplied colour: what is hidden under its clear pixels never shows on its edge
+                thru = bool(o.get("bgr") or oc.get("alpha_video") or oc.get("kind") == "photo")
+                def fit(w_, h_, thru=thru):
+                    if not thru:
+                        return f"scale={w_}:{h_}:flags=bicubic,setsar=1,format=rgba"
+                    fl_ = "area" if (oc.get("width") or 0) > w_ else "bicubic"
+                    return f"format=rgba,premultiply=inplace=1,scale={w_}:{h_}:flags={fl_},setsar=1,unpremultiply=inplace=1"
                 if o.get("fx"):                         # the layer's own effects (Glitch, VHS...), on its own picture
-                    osrc = tl_fx_source(o["fx"], f"{osrc},scale={pw_}:{ph_}:flags=bicubic,setsar=1,format=rgba", pw_, ph_, L + 1, inputs, n_in, chains,
+                    osrc = tl_fx_source(o["fx"], f"{osrc},{fit(pw_, ph_)}", pw_, ph_, L + 1, inputs, n_in, chains,
                                         f"O{i}_{j}", pulse.get("tag") or os.path.join(WORK_DIR, "x"))
                 tl_ = o.get("tilt") or 0
                 if cdv or abs(tl_) >= 0.01:            # the card (or the turned picture) is built as one see-through picture, then placed / moved like any layer
                     tbo, mid_ = f"settb=1/{FPS},setpts=N", (ox + ow / 2, oy + oh / 2)
                     if cdv:
                         plate, mpng = card_plate(cdv, clay)
-                        chains.append(f"{osrc},scale={pw_}:{ph_}:flags=bicubic,setsar=1,format=rgba,crop={clay['iw']}:{clay['ih']}:x='(in_w-out_w)*{0.5 + cdv['px'] / 200:.4f}':"
+                        chains.append(f"{osrc},{fit(pw_, ph_)},crop={clay['iw']}:{clay['ih']}:x='(in_w-out_w)*{0.5 + cdv['px'] / 200:.4f}':"
                                       f"y='(in_h-out_h)*{0.5 + cdv['py'] / 200:.4f}',{tbo},split[ofp{i}_{j}][ofq{i}_{j}]")
                         chains.append(f"[ofq{i}_{j}]alphaextract,format=gray[ofa{i}_{j}]")
                         chains.append(f"{fx2_input_png(mpng, L + 1, inputs, n_in)},format=gray,{tbo}[ofm{i}_{j}]")
@@ -635,20 +643,20 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                         chains.append(f"[ofb{i}_{j}][ofc{i}_{j}]overlay=x={lx_ + clay['bw']}:y={ly_ + clay['bw']}:format=auto:eof_action=repeat,format=rgba,{tbo}[ofd{i}_{j}]")
                         osrc, bw_, bh_ = f"[ofd{i}_{j}]null", clay["UW"], clay["UH"]
                     else:
-                        osrc, bw_, bh_ = f"{osrc},scale={ow}:{oh}:flags=bicubic,setsar=1,format=rgba", ow, oh
+                        osrc, bw_, bh_ = f"{osrc},{fit(ow, oh)}", ow, oh
                     ow, oh = ov_turned(bw_, bh_, tl_)
                     if abs(tl_) >= 0.01:
-                        osrc += f",premultiply=inplace=1,rotate=a={tl_:.3f}*PI/180:ow={ow}:oh={oh}:c=black@0:bilinear=1,unpremultiply=inplace=1"
+                        osrc += f",premultiply=inplace=1,{TURN_PAD},rotate=a={tl_:.3f}*PI/180:ow={ow}:oh={oh}:c=black@0:bilinear=1,unpremultiply=inplace=1"
                     ox, oy = round(mid_[0] - ow / 2), round(mid_[1] - oh / 2)
                 omo = o.get("mo")
                 Kb = ov_mb_k(omo, ow, oh, L) if omo and omo.get("blur") else 1
                 if Kb > 1:                             # animated with Motion blur: the cut with the layer placed at K sub-frame moments, averaged
                     ocx, ocy = ox + ow / 2, oy + oh / 2
-                    chains.append(f"{osrc},scale={ow}:{oh}:flags=bicubic,setsar=1,format=rgba{alpha}{fadein},settb=1/{FPS},setpts=N,split={Kb}"
+                    chains.append(f"{osrc},{fit(ow, oh)}{alpha}{fadein},settb=1/{FPS},setpts=N,split={Kb}"
                                   + "".join(f"[obS{i}_{j}_{q}]" for q in range(Kb)))
                     chains.append(f"{cur}split={Kb}" + "".join(f"[obC{i}_{j}_{q}]" for q in range(Kb)))
                     for q in range(Kb):
-                        mof_, mx_, my_, men_ = mo_filters(omo, ow, oh, k0, L, dk=OV_MB_A * (q / (Kb - 1) - 0.5))
+                        mof_, mx_, my_, men_ = mo_filters(omo, ow, oh, k0, L, dk=OV_MB_A * (q / (Kb - 1) - 0.5), glide=False)      # (many copies averaged: no canvas for each)
                         men_ = f"{men_}*{win}" if win else men_
                         chains.append(f"[obS{i}_{j}_{q}]null{mof_}[obX{i}_{j}_{q}]")
                         chains.append(f"[obC{i}_{j}_{q}][obX{i}_{j}_{q}]overlay=x='{ocx:.1f}+({mx_})-overlay_w/2':y='{ocy:.1f}+({my_})-overlay_h/2':enable='{men_}':"
@@ -660,7 +668,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 if omo and win:
                     men = f"{men}*{win}"
                 wen = f":enable='{win}'" if win else ""
-                chains.append(f"{osrc},scale={ow}:{oh}:flags=bicubic,setsar=1,format=rgba{alpha}{fadein},"
+                chains.append(f"{osrc},{fit(ow, oh)}{alpha}{fadein},"
                               f"settb=1/{FPS},setpts=N{mof}[oi{i}_{j}]")
                 if omo:                                # animated: the layer's centre moves, so it is placed by its centre
                     ocx, ocy = ox + ow / 2, oy + oh / 2
