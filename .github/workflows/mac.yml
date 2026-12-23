@@ -1,0 +1,70 @@
+# Builds the Mac version and adds it to a release that is already out (Kiru-macOS.dmg).
+# build.yml starts this by itself. If GitHub has no Mac free, it waits 20 minutes and tries again, up to 30 times.
+# To start it by hand: Actions > Mac build > Run workflow, and type the tag, for example v1.3.3
+name: Mac build
+run-name: Mac build ${{ inputs.tag }}, try ${{ inputs.try }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, for example v1.3.3'
+        required: true
+        type: string
+      try:
+        description: 'Leave this at 1'
+        default: '1'
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ inputs.tag }}
+  TRY: ${{ inputs.try }}
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    outputs:
+      started: ${{ steps.mark.outputs.started }}
+    steps:
+      # tells the job below that a Mac did show up, so a real build error is not retried for hours
+      - id: mark
+        run: echo "started=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: brew install ffmpeg
+      - name: Build
+        run: bash build_mac.sh
+      - name: Add it to the release
+        shell: bash
+        run: |
+          mkdir out
+          mv "$(ls dist/installer/Kiru-*-macOS-*.dmg | head -1)" out/Kiru-macOS.dmg
+          cd out
+          gh release download "$TAG" --pattern SHA256SUMS --output old
+          grep -v 'Kiru-macOS.dmg' old > SHA256SUMS || true
+          shasum -a 256 Kiru-macOS.dmg >> SHA256SUMS
+          gh release upload "$TAG" Kiru-macOS.dmg SHA256SUMS --clobber
+          gh release view "$TAG" --json body --jq .body | sed '/<!-- mac-pending -->/,/<!-- \/mac-pending -->/d' > notes.md
+          gh release edit "$TAG" --notes-file notes.md
+
+  # always(): GitHub sometimes cancels the Mac job itself when none is free, and that should count as "try again" too
+  try-again:
+    needs: macos
+    if: ${{ always() && needs.macos.result != 'success' && needs.macos.outputs.started != 'yes' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait, then ask for a Mac again
+        shell: bash
+        run: |
+          if [ "$TRY" -ge 30 ]; then echo "No Mac after 30 tries. Start this workflow by hand later."; exit 1; fi
+          sleep 1200
+          gh workflow run mac.yml --ref main -f tag="$TAG" -f try="$((TRY + 1))"
