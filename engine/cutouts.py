@@ -47,7 +47,7 @@ def _still_mask(img):
     2. the model's soft, low-resolution edge is then snapped to the picture's real edges (a guided filter: where the picture
        has an edge near the mask's edge, the mask's edge moves onto it), so hair and shoulders are crisp instead of a halo.
     Call with _REMBG["lock"] held."""
-    from .background import ai_providers
+    from .background import device_providers
     import numpy as np
     from rembg import new_session, remove
     def make(name):
@@ -55,11 +55,11 @@ def _still_mask(img):
             import onnxruntime as ort
             opt = ort.SessionOptions()
             opt.enable_cpu_mem_arena = opt.enable_mem_pattern = False
-            return new_session(name, sess_opts=opt, providers=ai_providers())
+            return new_session(name, sess_opts=opt, providers=device_providers())
         except TypeError:
             pass
         try:
-            return new_session(name, providers=ai_providers())
+            return new_session(name, providers=device_providers())
         except TypeError:
             return new_session(name)
     m = _drawn_mask(img.convert("RGB"), make, remove)
@@ -99,17 +99,17 @@ def _still_mask(img):
     return a
 
 
-def _ai_model_error(e):
+def _cutout_model_error(e):
     """A readable reason for a failed automatic cut-out. Without the model on this PC yet and no internet, say so plainly."""
     txt = str(e)
-    if not ai_model_ready() and _REMBG.get("fine") is None and any(w in txt.lower() for w in (
+    if not cutout_model_ready() and _REMBG.get("fine") is None and any(w in txt.lower() for w in (
             "connection", "urlopen", "resolve", "timed out", "timeout", "network", "http", "ssl", "max retries", "getaddrinfo")):
         return ("Kiru needs the internet once to download the cut-out model (about 180 MB). Connect to the internet and try "
                 "again; after that it works offline.")
     return f"The automatic cut-out failed: {txt}"
 
 
-def ai_model_ready():
+def cutout_model_ready():
     for _dp, _dn, files in os.walk(os.environ.get("U2NET_HOME", "")):
         if "isnet-general-use.onnx" in files or "u2net.onnx" in files:
             return True
@@ -256,13 +256,13 @@ def api_img_grabcut():
     return _cutout_result(img, a, outline)
 
 
-_REFINE_AI = {}
+_REFINE_CACHE = {}
 
 
-def _ai_subject_mask(img, key):
+def _subject_mask(img, key):
     """The rembg subject mask (0-255, full size) or None if the automatic cut-out isn't installed / downloaded."""
-    if key in _REFINE_AI:
-        return _REFINE_AI[key]
+    if key in _REFINE_CACHE:
+        return _REFINE_CACHE[key]
     try:
         from rembg import new_session, remove
     except Exception:
@@ -272,9 +272,9 @@ def _ai_subject_mask(img, key):
             a = _still_mask(img)
     except Exception:
         return None
-    if len(_REFINE_AI) > 6:
-        _REFINE_AI.pop(next(iter(_REFINE_AI)))
-    _REFINE_AI[key] = a
+    if len(_REFINE_CACHE) > 6:
+        _REFINE_CACHE.pop(next(iter(_REFINE_CACHE)))
+    _REFINE_CACHE[key] = a
     return a
 
 
@@ -291,7 +291,7 @@ def api_img_refine():
         strokes = json.loads(request.form.get("strokes") or "[]")
         box = json.loads(request.form.get("box") or "null")
         outline = max(0, min(3, int(request.form.get("outline", 0) or 0)))
-        use_ai = request.form.get("ai", "1") != "0"
+        use_model = request.form.get("ai", "1") != "0"
     except (ValueError, TypeError):
         return err("Bad scribbles.")
     if not strokes and not box:
@@ -310,7 +310,7 @@ def api_img_refine():
         return err("Could not read that picture.")
     rgba = np.array(img)
     H, W = rgba.shape[:2]
-    ai = _ai_subject_mask(img, hashlib.md5(raw).hexdigest()) if use_ai else None
+    ai = _subject_mask(img, hashlib.md5(raw).hexdigest()) if use_model else None
     k = min(1.0, 900.0 / max(H, W))
     sw, sh = max(8, round(W * k)), max(8, round(H * k))
     small = cv2.resize(cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2BGR), (sw, sh), interpolation=cv2.INTER_AREA)
@@ -495,7 +495,7 @@ def api_img_subject():
         with _REMBG["lock"]:
             mask_a = _still_mask(img)
     except Exception as e:
-        return err(_ai_model_error(e), 500)
+        return err(_cutout_model_error(e), 500)
     rgba = np.array(img)
     if request.form.get("clean") == "1":
         mask_a = _flat_ground(rgba, mask_a)

@@ -25,7 +25,7 @@ import zipfile
 from flask import g as here, jsonify, request, Response, send_file
 
 from .config import app, BASE_DIR, FROZEN, log, ROOT
-from .helpers import _rm, err, NO_WINDOW
+from .helpers import _rm, err, NO_WINDOW, system_env
 
 DL_DIR = os.path.join(BASE_DIR, "download_engine")
 DL_SET = os.path.join(DL_DIR, "settings.json")
@@ -90,7 +90,7 @@ def _fetch(url, dst, prog, base, share):
 
 def _step(cmd):
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW,
-                       env={**os.environ, "PYTHONNOUSERSITE": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
+                       env=system_env(PYTHONNOUSERSITE="1", PIP_DISABLE_PIP_VERSION_CHECK="1"))
     if r.returncode != 0:
         log.info("[downloads] %s\n%s", " ".join(cmd[:6]), (r.stderr or r.stdout or "")[-1500:])
         raise DownloadError((r.stderr or r.stdout or "a step failed").strip().splitlines()[-1][:200])
@@ -145,7 +145,7 @@ def _freshen(py):
             return
         os.utime(mark)
         subprocess.run([py, "-m", "pip", "install", "-U", "-q", "--no-warn-script-location", *PACKS], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=180, creationflags=NO_WINDOW)
+                       stderr=subprocess.DEVNULL, timeout=180, creationflags=NO_WINDOW, env=system_env())
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -214,7 +214,7 @@ def _pump():
 def _start_worker(spec):
     py = engine_python()
     p = subprocess.Popen([py, "-X", "utf8", WORKER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(DL_DIR, "log.txt"), "ab"),
-                         creationflags=NO_WINDOW, env={**os.environ, "PYTHONNOUSERSITE": "1"})
+                         creationflags=NO_WINDOW, env=system_env(PYTHONNOUSERSITE="1"))
     p.stdin.write((json.dumps(spec) + "\n").encode())
     p.stdin.flush()
     return p
@@ -381,7 +381,7 @@ def _open(path):
         if os.name == "nt":
             os.startfile(path)
         else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=system_env())
     except OSError as e:
         return err(str(e))
     return jsonify(ok=True)

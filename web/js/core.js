@@ -14,6 +14,9 @@ if (KFRAME) {
 })();
 const BSQ = { on: (() => { try { return localStorage.getItem('kiru.bsq') === '1'; } catch (e) { return false; } })() };
 let ACC = '#6ef0d0', ACC_RGB = '110,240,208';
+let lastTouch = 0;
+for (const k of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'keyup', 'wheel', 'input', 'change', 'drop', 'resize', 'focus']) window.addEventListener(k, () => { lastTouch = performance.now(); }, { capture: true, passive: true });
+function restNow(o, live, calm) { const now = performance.now(), idle = now - Math.max(lastTouch, o.wake || 0), gap = live || idle < 900 ? 9 : idle < 4000 ? Math.min(calm, 120) : calm; if (now - (o.drawn || 0) < gap) return true; o.drawn = now; return false; }
 const FPS = 30, PULSE_FRAMES = 7, FLASH_FRAMES = 2, PULSE_ZOOM = 0.07, HEAVY_ZOOM = 0.10;
 const MIN_RANGE = 2.0;
 const EDGE_F = 3;

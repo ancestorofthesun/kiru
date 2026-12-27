@@ -348,7 +348,8 @@ function tlLoop() {
       TL.dirtyTL = true;
       if ((TL.fxTick = (TL.fxTick || 0) + 1) % 6 === 0) tlPaintFx();
     }
-    if (!TPLX.on) { tlSync(); tlDrawMonitor(); }
+    if (TL.dirtyTL) TL.wake = performance.now();
+    if (!TPLX.on && !restNow(TL, TL.playing || TL.dirtyTL, 1000)) { tlSync(); tlDrawMonitor(); }
     if (TL.dirtyTL) { tlDrawTimeline(); TL.dirtyTL = false; }
   } catch (err) { console.error(err); }
   requestAnimationFrame(tlLoop);

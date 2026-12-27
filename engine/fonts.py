@@ -8,7 +8,7 @@ from flask import jsonify, request, send_file
 
 from .config import app, BASE_DIR
 from .helpers import _fnum, err
-from .cutouts import _ai_subject_mask
+from .cutouts import _subject_mask
 
 FONT_DIR = os.path.join(BASE_DIR, "fonts")
 _FONTS = {"scan": None}
@@ -1391,7 +1391,7 @@ def api_img_template():
         if manual:
             a = cv2.GaussianBlur(lab_m["subject"], (0, 0), 1.2) if "subject" in lab_m and not text_only else None
         else:
-            a = None if text_only else _ai_subject_mask(pil, "tpl" + hashlib.md5(pil.tobytes()[:200000]).hexdigest())
+            a = None if text_only else _subject_mask(pil, "tpl" + hashlib.md5(pil.tobytes()[:200000]).hexdigest())
     except Exception:
         a = None
     if manual:

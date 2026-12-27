@@ -126,12 +126,12 @@ def janitor_loop():
         except Exception:
             pass
         try:
-            ai_idle_free()
+            models_idle_free()
         except Exception:
             pass
 
 
-def ai_idle_free(idle=600):
+def models_idle_free(idle=600):
     """The picture cut-out models (several hundred MB) are dropped from memory when nothing has used them for 10 minutes.
     They load again by themselves the next time they are needed."""
     from .cutouts import _REMBG

@@ -33,7 +33,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 OUT = os.path.join(ROOT, "dist", "installer")
 
@@ -181,7 +181,6 @@ def build_app():
     fetch_models()
     for d in ("build", "dist"):
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
-    # everything about the app itself (hidden imports, bundled FFmpeg, no console, no UPX, icon, copyright) is in kiru.spec
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", os.path.join(ROOT, "kiru.spec")], cwd=ROOT)
     folder = os.path.join(ROOT, "dist", "Kiru.app", "Contents", "Resources") if MAC else os.path.join(ROOT, "dist", "Kiru")
     add_payload(folder)
@@ -190,7 +189,25 @@ def build_app():
         sys.exit(f"[build] PyInstaller finished but {exe} is not there - see the messages above.")
     if WIN:
         check_packaged_gpu(exe, folder)
+    elif not MAC:
+        wrap_linux_ffmpeg(folder)
     print(f"[build] app ready in {os.path.join(ROOT, 'dist')}")
+
+
+def wrap_linux_ffmpeg(folder):
+    """FFmpeg finds the libraries that were packed with it by itself, whoever starts it."""
+    for d, _dirs, files in os.walk(folder):
+        if os.path.basename(d) != "ffmpeg":
+            continue
+        for name in ("ffmpeg", "ffprobe"):
+            if name not in files or name + ".bin" in files:
+                continue
+            tool = os.path.join(d, name)
+            os.rename(tool, tool + ".bin")
+            os.chmod(tool + ".bin", 0o755)
+            with open(tool, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write('#!/bin/sh\nd="$(dirname "$(readlink -f "$0")")"\nLD_LIBRARY_PATH="$d/.." exec "$d/' + name + '.bin" "$@"\n')
+            os.chmod(tool, 0o755)
 
 
 def check_packaged_gpu(exe, folder):

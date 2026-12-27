@@ -252,7 +252,7 @@ function pupLoop(ts) {
     else PUP.t += dt * PUP.bpm / 60;
     if (PUP.t > 1e6) PUP.t = 0;
   }
-  pupSize(); pupFrame();
+  if (!restNow(PUP, PUP.playing, 500)) { pupSize(); pupFrame(); }
   requestAnimationFrame(pupLoop);
 }
 function pupPlay(on) {

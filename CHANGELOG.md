@@ -1,5 +1,12 @@
 # Kiru release notes
 
+## 1.4.1
+
+- Kiru rests when nothing on the screen changes. Templates, Beat Sync, the Timeline, Image, Puppet and Animation used to redraw all the time, which made fans loud and drained laptop batteries.
+- Linux: when the FFmpeg inside Kiru cannot run on a system, Kiru uses the one installed there.
+- Linux: downloads, links and "Open folder" use the system's own libraries, so they also work outside Ubuntu.
+- Tidier code.
+
 ## 1.4.0
 
 ### Templates

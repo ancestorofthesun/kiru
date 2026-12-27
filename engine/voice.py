@@ -14,7 +14,7 @@ import uuid
 from flask import jsonify, request, send_file
 
 from .config import app, BASE_DIR, FROZEN, log, UPLOAD_DIR, VOICE_DIR
-from .helpers import _rm, err, media_upload, ORIGIN, run, safe_ext
+from .helpers import _rm, err, media_upload, ORIGIN, run, safe_ext, system_env
 from .song import peaks_low, song_peaks
 from .clips import AUDIOS
 from .look import atempo_chain
@@ -318,7 +318,7 @@ def qwen_ask(q, timeout=1800):
             wk = os.path.join(qwen_dir(), "worker.py")
             with open(wk, "w", encoding="utf-8") as fh:
                 fh.write(QWEN_WORKER)
-            env = dict(os.environ, HF_HOME=os.path.join(qwen_dir(), "models"), PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+            env = system_env(HF_HOME=os.path.join(qwen_dir(), "models"), PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
             p = subprocess.Popen([sys.executable if fake and not FROZEN else info["py"] if info else "python3", wk], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=open(os.path.join(qwen_dir(), "worker.log"), "a", encoding="utf-8"), text=True, encoding="utf-8", env=env,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

@@ -1,7 +1,4 @@
 #!/bin/sh
-# Kiru - build the macOS app and its disk image.   ./build_mac.sh
-# Result:  dist/Kiru.app  (a native bundle, no Terminal window)  and  dist/installer/Kiru-<version>-macOS-<arch>.dmg
-# Needs:   Python 3.10+ (python.org or Homebrew). FFmpeg is bundled when found (brew install ffmpeg).
 set -e
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"

@@ -19,16 +19,16 @@ from .video_colors import tags_for
 from . import config
 from .page import PAGE, SHELL
 from .config import app, BASE_DIR, CLIPS, FPS, JOBS, PHOTO_SECONDS, PORT, SONGS, UPLOAD_DIR, WORK_DIR
-from .files import ai_idle_free, janitor_loop, mem_sweep
+from .files import models_idle_free, janitor_loop, mem_sweep
 from .helpers import (
-    spare_name, _fnum, _rm, err, LOCAL_EXT, media_upload, NO_WINDOW, ORIGIN, probe, run, save_upload, tool_version)
+    spare_name, _fnum, _rm, err, LOCAL_EXT, media_upload, NO_WINDOW, ORIGIN, probe, run, save_upload, tool_version, system_env)
 from .song import analyze_song, BOOT, get_librosa, PEAK_DIR, song_peaks, song_peaks_low, warm_up_librosa
 from .clips import (
     audio_needs_play_copy, AUDIOS, browser_playable, clip_json, convert_still, make_master, make_proxy,
     make_thumb, master_mode, video_has_alpha, video_offset)
 from .render import nvenc_available
 from .transitions import has_filter, IMAGE_EXT, retime
-from .cutouts import _REFINE_AI
+from .cutouts import _REFINE_CACHE
 from .routes import locale_dirs, locale_read, SETTINGS_FILE, settings_load
 
 
@@ -225,7 +225,7 @@ def start_warmups(delay=0.0):
     """The background jobs every start needs (clean-up loop, loading the sound-analysis library, the encoder check, Kiru
     self-test). Started once. The desktop window asks for them only after the editor is on screen, so nothing heavy runs
     while the window is still coming up."""
-    from .background import ai_boot, AI_STATE
+    from .background import gpu_boot, GPU_STATE
     if BOOT["started"]:
         return
     BOOT["started"] = True
@@ -233,10 +233,10 @@ def start_warmups(delay=0.0):
     def go():
         for fn in (janitor_loop, warm_up_librosa, nvenc_available):
             threading.Thread(target=fn, daemon=True).start()
-        if os.environ.get("KIRU_SKIP_AI_TEST") != "1":
-            threading.Thread(target=ai_boot, daemon=True).start()
+        if os.environ.get("KIRU_SKIP_GPU_TEST") != "1":
+            threading.Thread(target=gpu_boot, daemon=True).start()
         else:
-            AI_STATE["tested"] = True
+            GPU_STATE["tested"] = True
     if delay > 0:
         tm = threading.Timer(delay, go)
         tm.daemon = True
@@ -280,8 +280,8 @@ def api_mem_release():
             pass
     if d.get("models"):
         try:
-            models = bool(ai_idle_free(0))
-            _REFINE_AI.clear()
+            models = bool(models_idle_free(0))
+            _REFINE_CACHE.clear()
         except Exception:
             pass
     import gc
@@ -333,8 +333,8 @@ def api_cache_purge():
         pass
     models = False
     try:
-        models = bool(ai_idle_free(0))
-        _REFINE_AI.clear()
+        models = bool(models_idle_free(0))
+        _REFINE_CACHE.clear()
         models = bool(voice_free()) or models
     except Exception:
         pass
@@ -417,7 +417,7 @@ def api_i18n(code):
 @app.route("/api/status")
 def api_status():
     return jsonify({
-        "app": "kiru", "version": "1.4.0", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
+        "app": "kiru", "version": "1.4.1", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
         "ffmpeg": tool_version("ffmpeg"),
         "ffprobe": tool_version("ffprobe"),
         "librosa": importlib.util.find_spec("librosa") is not None,
@@ -925,7 +925,7 @@ def api_reveal():
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", path])
         else:
-            subprocess.Popen(["xdg-open", os.path.dirname(path)])
+            subprocess.Popen(["xdg-open", os.path.dirname(path)], env=system_env())
     except Exception as e:
         return err("Could not open the folder: " + str(e))
     return jsonify(ok=True, path=path, original=mid in ORIGIN)

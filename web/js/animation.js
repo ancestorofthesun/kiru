@@ -153,7 +153,7 @@ function aniLoop() {
     const end = ANI.one ? aniStart(ANI.si) + aniScene().len : aniTotal(); if (ANI.t >= end - 0.02) { if (ANI.one) aniSeek(aniStart(ANI.si)); else { aniPlay(false); ANI.t = Math.max(0, aniTotal() - 0.01); } }
     const i = aniAt(ANI.t).i; if (i !== ANI.si && !ANI.one) { ANI.si = i; ANI.sel = null; aniUI(); }
   }
-  aniSizeCv(); aniFrame(); requestAnimationFrame(aniLoop);
+  if (!restNow(ANI, ANI.playing, 500)) { aniSizeCv(); aniFrame(); } requestAnimationFrame(aniLoop);
 }
 function aniSeek(b) { ANI.t = Math.max(0, Math.min(Math.max(0, aniTotal() - 0.01), b)); if (ANI.song) { try { aniEl.currentTime = aniB2T(ANI.t); } catch (e) {} } }
 function aniPlay(on) {

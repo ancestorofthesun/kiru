@@ -984,7 +984,7 @@ window.addEventListener('keydown', e => { if (!imActive() || !['brush', 'eraser'
 $('#im-clip').addEventListener('change', e => { const L = imLayer(); if (!L) return; imPush(); L.clip = e.target.checked; imChanged(); imMsg(L.clip ? 'Clipping mask on: this layer only shows where the layer below has pixels.' : 'Clipping mask off.'); });
 const CUTOK = { tested: false, usable: true, cpu: false, rembg: true };
 async function aiPoll(n) {
-  try { const j = await (await fetch('/api/ai/status')).json(); Object.assign(CUTOK, j);
+  try { const j = await (await fetch('/api/gpu/status')).json(); Object.assign(CUTOK, j);
     document.body.classList.toggle('no-ai', j.tested && !j.usable); document.body.classList.toggle('no-rembg', j.tested && j.rembg === false);
     document.body.classList.toggle('ai-cpu', !!(j.tested && j.usable && j.cpu));
     if (!j.tested && (n || 0) < 150) setTimeout(() => aiPoll((n || 0) + 1), 2000);

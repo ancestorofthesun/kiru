@@ -1,10 +1,7 @@
 ﻿; Kiru - Windows installer (Inno Setup 6.6 or newer)
-; Installs for the current user only, into %LOCALAPPDATA%\Kiru: no administrator rights, no UAC prompt.
-; Build:  python scripts\build_installer.py      (or: ISCC.exe scripts\installer.iss after dist\Kiru exists)
-; © 2026 Aden. All rights reserved.
 
 #ifndef AppVersion
-  #define AppVersion "1.4.0"
+  #define AppVersion "1.4.1"
 #endif
 
 [Setup]
@@ -32,25 +29,20 @@ UninstallDisplayName=Kiru
 LicenseFile=..\LICENSE
 Compression=lzma2/ultra64
 SolidCompression=yes
-; a bigger window lets the compressor find more repeats across the (large) libraries: a smaller download, same files
 LZMAUseSeparateProcess=yes
 LZMADictionarySize=262144
 LZMANumFastBytes=273
-; the look: modern wizard, dark, Kiru's colours
 WizardStyle=modern dark
 WizardImageFile=..\assets\installer-side.bmp
 WizardSmallImageFile=..\assets\installer-small.bmp
 WizardImageAlphaFormat=none
-; the first window asks for the language (it starts on the language of this PC); Kiru then starts in it too
 ShowLanguageDialog=yes
 LanguageDetectionMethod=uilanguage
 CloseApplications=yes
-; tells Windows to refresh its icon cache after installing, so a new Kiru icon shows right away over an older install
 ChangesAssociations=yes
 RestartApplications=no
 
 [Languages]
-; the language picked here is also the language Kiru starts in (written to language.ini below; Settings > Language changes it any time)
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "sv"; MessagesFile: "Swedish.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
@@ -96,7 +88,6 @@ pt.MoveFailed=Os vídeos não puderam ser movidos, então ficaram onde estão:
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [INI]
-; Kiru starts in the language chosen above until another one is picked in Settings > Language
 Filename: "{app}\language.ini"; Section: "Kiru"; Key: "language"; String: "{language}"; Flags: uninsdeletesection
 
 [Files]
@@ -114,8 +105,6 @@ Name: "{userdesktop}\Kiru"; Filename: "{app}\Kiru.exe"; WorkingDir: "{app}"; Tas
 Filename: "{app}\Kiru.exe"; Description: "{cm:LaunchProgram,Kiru}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Uninstalling removes everything Kiru put on this PC: the whole %LOCALAPPDATA%\Kiru folder.
-; (Exported videos are the one thing you are asked about first: see [Code] below.)
 Type: filesandordirs; Name: "{app}\_temp"
 Type: filesandordirs; Name: "{app}\_webview"
 Type: filesandordirs; Name: "{app}\background_removal"
@@ -134,8 +123,6 @@ Type: files; Name: "{app}\language.ini"
 Type: files; Name: "{app}\*.log"
 Type: dirifempty; Name: "{app}"
 
-; (build_installer.py compiles once more with /DNoCode if this section should ever fail to compile: the installer is then
-;  made without the "keep my exported videos?" question, and uninstalling removes the listed folders only)
 #ifndef NoCode
 [Code]
 var

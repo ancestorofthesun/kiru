@@ -1,18 +1,4 @@
 @echo off
-rem ============================================================================================
-rem  Kiru - build the Windows app and its installer. Just double-click this file.
-rem
-rem  It does everything by itself:
-rem    1. finds Python 3.10 - 3.12                 (tells you where to get it if it is missing)
-rem    2. makes its own build environment          (.venv-build - your Python is left alone)
-rem    3. installs the packages and PyInstaller
-rem    4. gets FFmpeg into vendor\ffmpeg           (copies yours, or downloads it)
-rem    5. gets Inno Setup                          (finds it, or installs it with winget)
-rem    6. builds  dist\Kiru\Kiru.exe  (no console window, no UPX)  and  dist\installer\KiruSetup.exe
-rem
-rem  If a step cannot be done, it says exactly what is missing and waits - it never fails silently.
-rem  (c) 2026 Aden. All rights reserved.
-rem ============================================================================================
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 set "CI="
@@ -22,12 +8,6 @@ echo.
 echo   Building Kiru for Windows. This takes 5-15 minutes the first time.
 echo.
 
-rem ---------------------------------------------------------------- 1. Python 3.10, 3.11 or 3.12
-rem Kiru's background-removal packages (onnxruntime...) have no builds for Python 3.13 and newer yet, so "the newest Python installed" is the
-rem wrong pick. The order:
-rem   a) KIRU_PYTHON, when it is set: the full path of a python.exe. The GitHub workflow sets it. It is used or the build stops.
-rem   b) "python" on PATH
-rem   c) the py launcher, asked for 3.12, then 3.11, then 3.10
 set "PYEXE="
 set "PYARGS="
 if not defined KIRU_PYTHON goto :find_python
@@ -57,8 +37,6 @@ echo   [1/6] Python %PYVER% found - %PYEXE% %PYARGS%
 :python_ok
 set "BASEVER=%PYVER%"
 
-rem ---------------------------------------------------------------- 2. build environment (.venv-build), made with THAT Python
-rem An environment left over from another Python is thrown away. On GitHub (--ci or KIRU_PYTHON) it is always made fresh.
 if defined CI goto :drop_venv
 if defined KIRU_PYTHON goto :drop_venv
 if not exist ".venv-build\Scripts\python.exe" goto :make_venv
@@ -83,21 +61,16 @@ if errorlevel 1 goto :fail_venv
 :venv_ready
 set "VPY=%CD%\.venv-build\Scripts\python.exe"
 if not exist "%VPY%" goto :fail_venv
-rem make sure the environment really is that Python: everything from here on runs with "%VPY%" only
 set "PYEXE=%VPY%"
 set "PYARGS="
 call :check_py
 if not defined PYGOOD goto :wrong_venv
 echo   [2/6] Build environment ready: Python %PYVER% in .venv-build
 
-rem ---------------------------------------------------------------- 3. packages
 echo   [3/6] Installing Kiru's packages and PyInstaller (a few minutes the first time)...
 "%VPY%" -m pip --version
 "%VPY%" -m pip install --upgrade pip --quiet --disable-pip-version-check
 "%VPY%" -m pip install -r requirements.txt pyinstaller pywebview --quiet --disable-pip-version-check || goto :fail_pip
-rem The editor may use CPU inference on systems without NVIDIA hardware, but the
-rem packaged app always includes the CUDA ONNX Runtime plus its matching CUDA 12 /
-rem cuDNN 9 libraries. Kiru probes the actual model at launch and keeps CPU fallback.
 echo         Installing the NVIDIA-capable ONNX Runtime used by video background removal...
 "%VPY%" -m pip uninstall -y onnxruntime onnxruntime-gpu onnxruntime-directml >nul 2>&1
 "%VPY%" -m pip install --no-cache-dir "onnxruntime-gpu==1.20.0" "nvidia-cudnn-cu12>=9,<10" "nvidia-cublas-cu12>=12,<13" "nvidia-cuda-runtime-cu12>=12,<13" "nvidia-cufft-cu12>=11,<12" "nvidia-curand-cu12>=10,<11" "nvidia-cuda-nvrtc-cu12>=12,<13" --disable-pip-version-check || goto :fail_gpu_packages
@@ -108,9 +81,6 @@ if not errorlevel 1 (
   "%VPY%" app.py --gpu-check --verbose || goto :fail_gpu_check
 )
 
-rem ---------------------------------------------------------------- 4. FFmpeg
-rem Always version 6.1.1, the one Kiru is tested with. FFmpeg 7 and newer read every clip of a cut at once: the same export
-rem then needs two to three times the memory. So the FFmpeg that happens to be installed on this PC is not used.
 if not exist "vendor\ffmpeg" mkdir "vendor\ffmpeg"
 if not exist "vendor\ffmpeg\ffmpeg.exe" goto :ffmpeg_get
 if not exist "vendor\ffmpeg\ffprobe.exe" goto :ffmpeg_get
@@ -126,7 +96,6 @@ if not exist "vendor\ffmpeg\ffprobe.exe" goto :no_ffmpeg
 "vendor\ffmpeg\ffmpeg.exe" -version >nul 2>&1 || goto :bad_ffmpeg
 echo   [4/6] FFmpeg ready (it goes inside the app).
 
-rem ---------------------------------------------------------------- 5. Inno Setup
 call :find_iscc
 if defined ISCC goto :iscc_ok
 echo   [5/6] Inno Setup is not installed: installing it with winget...
@@ -141,7 +110,6 @@ goto :build
 echo   [5/6] Inno Setup ready.
 set "APPONLY="
 
-rem ---------------------------------------------------------------- 6. build
 :build
 echo   [6/6] Building Kiru.exe (windowed, no console, no UPX)...
 echo.
@@ -159,7 +127,6 @@ echo   ==========================================================
 if not defined CI pause
 exit /b 0
 
-rem ---- is "%PYEXE%" %PYARGS% a Python 3.10 - 3.12?  sets PYGOOD=1 and PYVER=3.12.x   (only "python -V" is run for this)
 :check_py
 set "PYGOOD="
 set "PYVER="

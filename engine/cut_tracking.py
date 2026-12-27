@@ -14,7 +14,7 @@ from .config import app, CLIPS, log, UPLOAD_DIR, WORK_DIR
 from .helpers import _fnum, _rm, err, filter_script_args, NO_WINDOW
 from .transitions import Cancelled, ORIENTS, prep_pane_timing, RENDER_LOCK, validate_plan
 from .visualizer import build_video_graph
-from .background import _video_info, ai_label, cut_click, MATTE_MODELS, matte_state
+from .background import _video_info, device_label, cut_click, MATTE_MODELS, matte_state
 
 TRACK_JOBS = {}
 
@@ -313,7 +313,7 @@ def api_cutclick(cid):
         if got:
             sg = -0.12 if d.get("drop") else 0.12
             at = max(range(len(got)), key=lambda k: got[k][1] + sg * k / max(1, len(got) - 1))
-        return jsonify(masks=[_mask_png_url(b * 255) for _a, _i, b in got], at=at, provider=ai_label())
+        return jsonify(masks=[_mask_png_url(b * 255) for _a, _i, b in got], at=at, provider=device_label())
     except Exception as e:
         log.exception("cut-out click")
         return err(f"The selection didn't work: {e}")

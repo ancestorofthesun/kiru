@@ -18,7 +18,7 @@ from .render import fill_filter, loop_from
 from .clips import GIF_SMOOTH
 from .cutouts import _REMBG, _still_mask
 
-AI_DIR = MODEL_DIR
+MODEL_STORE = MODEL_DIR
 RVM_FILE = "rvm_mobilenetv3_fp32.onnx"
 RVM_URL = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/" + RVM_FILE
 MATTE_SEM = threading.Semaphore(1)
@@ -28,13 +28,13 @@ BGR_MODES = ("transparent", "black", "white", "bin", "color")
 
 def rvm_model():
     """Path of the RVM model; downloaded once into background_removal/ (15 MB) if it isn't there yet."""
-    p = os.path.join(AI_DIR, RVM_FILE)
+    p = os.path.join(MODEL_STORE, RVM_FILE)
     if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
         return p
     b = _bundled("background_removal", RVM_FILE)
     if b:
         return os.path.join(b, RVM_FILE)
-    os.makedirs(AI_DIR, exist_ok=True)
+    os.makedirs(MODEL_STORE, exist_ok=True)
     import urllib.request
     tmp = p + ".part"
     urllib.request.urlretrieve(RVM_URL, tmp)
@@ -44,8 +44,8 @@ def rvm_model():
 
 _GPU_LIBS = {"done": False}
 _GPU_DLL_HANDLES = []
-AI_STATE = {"provider": None, "fallback": False, "reason": "", "probing": False}
-AI_LOCK = threading.Lock()
+GPU_STATE = {"provider": None, "fallback": False, "reason": "", "probing": False}
+GPU_LOCK = threading.Lock()
 
 
 _CU13 = re.compile(r"[\\/](cu13|cuda_?13)[\\/]|-cu13", re.I)
@@ -122,7 +122,7 @@ _CRASH = {3221225501: "0xC000001D illegal instruction - a DLL built for somethin
 _CU12_DLLS = ["cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cufft64_11.dll", "curand64_10.dll", "cudnn64_9.dll"]
 
 
-GPU_OPTS_FILE = os.path.join(AI_DIR, "gpu_options.json")
+GPU_OPTS_FILE = os.path.join(MODEL_STORE, "gpu_options.json")
 GPU_VARIANTS = [{}, {"cudnn_conv_algo_search": "HEURISTIC"}, {"cudnn_conv_algo_search": "DEFAULT"},
                 {"cudnn_conv_algo_search": "DEFAULT", "cudnn_conv_use_max_workspace": "0", "use_tf32": "0",
                  "arena_extend_strategy": "kSameAsRequested"}]
@@ -227,7 +227,7 @@ def _gpu_stages(model=None):
     so_opt = ort.SessionOptions()
     so_opt.log_severity_level = 1
     so_opt.enable_profiling = not fake
-    so_opt.profile_file_prefix = os.path.join(AI_DIR, "gpu_inference_check")
+    so_opt.profile_file_prefix = os.path.join(MODEL_STORE, "gpu_inference_check")
     try:
         cuda_opts = json.loads(os.environ.get("VE_CUDA_OPTS") or "{}")
     except ValueError:
@@ -309,7 +309,7 @@ def gpu_check_main():
         except Exception:
             ver = ""
         try:
-            os.makedirs(AI_DIR, exist_ok=True)
+            os.makedirs(MODEL_STORE, exist_ok=True)
             with open(GPU_OPTS_FILE, "w", encoding="utf-8") as fh:
                 json.dump({"ort": ver, "options": opts}, fh)
         except OSError:
@@ -337,14 +337,14 @@ def gpu_check_main():
         res = {"provider": "CPUExecutionProvider", "error": why, "exit": rc}
     report = "\n".join(lines).rstrip() + f"\n\nexit code: {rc}" + ("" if ok else f"\nRESULT: {res['error']}")
     try:
-        os.makedirs(AI_DIR, exist_ok=True)
-        with open(os.path.join(AI_DIR, "gpu_check.log"), "w", encoding="utf-8") as fh:
+        os.makedirs(MODEL_STORE, exist_ok=True)
+        with open(os.path.join(MODEL_STORE, "gpu_check.log"), "w", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S") + "  GPU check\n\n" + report + "\n")
     except Exception:
         pass
     if verbose:
         emit(report)
-        emit("\n  [ok] The GPU works." if ok else f"\n  [!] {res['error']}\n  (saved to {os.path.join(AI_DIR, 'gpu_check.log')})")
+        emit("\n  [ok] The GPU works." if ok else f"\n  [!] {res['error']}\n  (saved to {os.path.join(MODEL_STORE, 'gpu_check.log')})")
     emit("GPUCHECK " + json.dumps(res))
     return 0 if ok else 2
 
@@ -353,7 +353,7 @@ _PROV_NAME = {"CUDAExecutionProvider": "GPU (CUDA)", "DmlExecutionProvider": "GP
 
 
 def _cpu_fallback(reason, report=None):
-    AI_STATE.update(provider="CPUExecutionProvider", fallback=True, reason=reason)
+    GPU_STATE.update(provider="CPUExecutionProvider", fallback=True, reason=reason)
     log.info("\n  [!] ============================================================")
     log.info("  [!] The graphics card could not be used - background removal runs on the CPU (slower).")
     log.info(f"  [!] Reason: {reason[:600]}")
@@ -361,51 +361,51 @@ def _cpu_fallback(reason, report=None):
         log.info("  [!] ---- GPU test report ----")
         for l in report.splitlines()[-40:]:
             log.info("  [!] " + l)
-    log.info(f"  [!] Full report: {os.path.join(AI_DIR, 'gpu_check.log')}")
+    log.info(f"  [!] Full report: {os.path.join(MODEL_STORE, 'gpu_check.log')}")
     log.info("  [!] Fix: close the editor and run Start_Tool.bat (or Start_Tool.bat --repair-gpu),")
     log.info("  [!]      and keep the NVIDIA driver up to date.")
     print("  [!] ============================================================\n", flush=True)
 
 
-def ai_provider():
+def device_provider():
     """The onnxruntime provider for every cut-out model in this run, decided once. The GPU is tested in a child process
     first (a CUDA / cuDNN mix-up can hard-crash the process that loads it), so the editor never dies."""
-    with AI_LOCK:
-        if AI_STATE["provider"]:
-            return AI_STATE["provider"]
+    with GPU_LOCK:
+        if GPU_STATE["provider"]:
+            return GPU_STATE["provider"]
         if os.environ.get("VE_FORCE_CPU") == "1":
             _cpu_fallback("VE_FORCE_CPU=1 (testing)")
-            return AI_STATE["provider"]
-        fc = os.path.join(AI_DIR, "gpu_force_cpu.txt")
+            return GPU_STATE["provider"]
+        fc = os.path.join(MODEL_STORE, "gpu_force_cpu.txt")
         if os.path.isfile(fc):
-            AI_STATE.update(provider="CPUExecutionProvider", fallback=True, forced=True,
+            GPU_STATE.update(provider="CPUExecutionProvider", fallback=True, forced=True,
                             reason="GPU switched off by Start_Tool.bat after the GPU test crashed (background_removal\\gpu_force_cpu.txt)")
             log.info("  [i] background removal runs on the CPU: the GPU was switched off after its test crashed with every ONNX Runtime version.")
             print("      Start_Tool.bat --repair-gpu tries the GPU again.", flush=True)
-            return AI_STATE["provider"]
+            return GPU_STATE["provider"]
         try:
             ort = _import_ort()
             have = ort.get_available_providers()
         except Exception as e:
-            AI_STATE.update(provider="CPUExecutionProvider", reason=f"onnxruntime: {e}")
-            return AI_STATE["provider"]
+            GPU_STATE.update(provider="CPUExecutionProvider", reason=f"onnxruntime: {e}")
+            return GPU_STATE["provider"]
         if not any(p in have for p in ("CUDAExecutionProvider", "DmlExecutionProvider")):
-            AI_STATE.update(provider="CPUExecutionProvider", fallback=False, reason="no GPU version of onnxruntime")
-            return AI_STATE["provider"]
-        AI_STATE["probing"] = True
+            GPU_STATE.update(provider="CPUExecutionProvider", fallback=False, reason="no GPU version of onnxruntime")
+            return GPU_STATE["provider"]
+        GPU_STATE["probing"] = True
         try:
             r = subprocess.run(self_cmd("--gpu-check"), capture_output=True, text=True,
                                timeout=400, creationflags=NO_WINDOW, cwd=BASE_DIR, env=os.environ.copy())
             line = next((l for l in (r.stdout or "").splitlines()[::-1] if l.startswith("GPUCHECK ")), None)
             res = json.loads(line[9:]) if line else {}
             if r.returncode == 0 and res.get("provider") == "CUDAExecutionProvider":
-                AI_STATE.update(provider="CUDAExecutionProvider", fallback=False, reason="")
+                GPU_STATE.update(provider="CUDAExecutionProvider", fallback=False, reason="")
             elif "DmlExecutionProvider" in have and "CUDAExecutionProvider" not in have:
-                AI_STATE.update(provider="DmlExecutionProvider", fallback=False, reason="")
+                GPU_STATE.update(provider="DmlExecutionProvider", fallback=False, reason="")
             else:
                 rep = None
                 try:
-                    with open(os.path.join(AI_DIR, "gpu_check.log"), encoding="utf-8") as fh:
+                    with open(os.path.join(MODEL_STORE, "gpu_check.log"), encoding="utf-8") as fh:
                         rep = fh.read()
                 except OSError:
                     pass
@@ -415,24 +415,24 @@ def ai_provider():
         except Exception as e:
             _cpu_fallback(str(e))
         finally:
-            AI_STATE["probing"] = False
-        return AI_STATE["provider"]
+            GPU_STATE["probing"] = False
+        return GPU_STATE["provider"]
 
 
-def ai_providers():
-    p = ai_provider()
+def device_providers():
+    p = device_provider()
     if p == "CUDAExecutionProvider":
         o = gpu_options()
         return [("CUDAExecutionProvider", o) if o else p, "CPUExecutionProvider"]
     return [p, "CPUExecutionProvider"] if p != "CPUExecutionProvider" else ["CPUExecutionProvider"]
 
 
-def ai_label():
-    p = AI_STATE.get("provider")
+def device_label():
+    p = GPU_STATE.get("provider")
     if not p:
         return None
     if p == "CPUExecutionProvider":
-        return ("CPU (slow, GPU off)" if AI_STATE.get("forced") else "CPU (slow)") if AI_STATE.get("fallback") else "CPU"
+        return ("CPU (slow, GPU off)" if GPU_STATE.get("forced") else "CPU (slow)") if GPU_STATE.get("fallback") else "CPU"
     return _PROV_NAME.get(p, p)
 
 
@@ -441,10 +441,10 @@ def rvm_session():
     if "s" in _rvm:
         return _rvm["s"], _rvm["prov"]
     ort = _import_ort()
-    prov = ai_provider()
+    prov = device_provider()
     model = rvm_model()
     try:
-        so = ort.InferenceSession(model, providers=ai_providers())
+        so = ort.InferenceSession(model, providers=device_providers())
         if so.get_providers()[0] != prov:
             raise RuntimeError(f"{_PROV_NAME.get(prov, prov)} did not load")
     except Exception as e:
@@ -452,11 +452,11 @@ def rvm_session():
             raise RuntimeError(f"The cut-out model couldn't start: {e}")
         _cpu_fallback(str(e))
         so = ort.InferenceSession(model, providers=["CPUExecutionProvider"])
-    _rvm.update(s=so, prov=ai_label())
+    _rvm.update(s=so, prov=device_label())
     return _rvm["s"], _rvm["prov"]
 
 
-def ai_selftest_main():
+def cutout_selftest_main():
     """Child process (python app.py --cutout-selftest): load the background-removal model on the CPU and push one frame through it.
     If anything here crashes, only this child dies - the editor then hides the feature instead of showing a broken button."""
     try:
@@ -479,7 +479,7 @@ def ai_selftest_main():
         return 3
 
 
-def ai_boot():
+def gpu_boot():
     """Once, right after the editor starts (in the background): does the video automatic cut-out work on this PC at all?
     1. the model on the CPU, in a child process   -> if that fails the feature is switched off for this run (the page hides it)
     2. the GPU, also in a child process           -> GPU when it really works, otherwise the CPU, quietly"""
@@ -489,30 +489,30 @@ def ai_boot():
         line = next((l for l in (r.stdout or "").splitlines()[::-1] if l.startswith("AISELFTEST ")), "")
         if r.returncode != 0 or not line.startswith("AISELFTEST ok"):
             why = line[16:] if line.startswith("AISELFTEST fail") else f"the test stopped (exit code {r.returncode})"
-            AI_STATE.update(dead=True, reason=why)
+            GPU_STATE.update(dead=True, reason=why)
             print("  [i] background removal is switched off for this run: its self-test failed (" + why[:160] + ").", flush=True)
             print("      Everything else works. Start_Tool.bat --repair-gpu reinstalls the background-removal parts.", flush=True)
         else:
-            ai_provider()
-            print(f"  [ok] background removal self-test passed - running on {ai_label() or 'CPU'}", flush=True)
+            device_provider()
+            print(f"  [ok] background removal self-test passed - running on {device_label() or 'CPU'}", flush=True)
     except subprocess.TimeoutExpired:
-        AI_STATE.update(dead=True, reason="the self-test timed out")
+        GPU_STATE.update(dead=True, reason="the self-test timed out")
     except Exception as e:
-        AI_STATE.update(dead=True, reason=str(e))
+        GPU_STATE.update(dead=True, reason=str(e))
     try:
         import importlib.util as _iu
-        AI_STATE["rembg"] = bool(_iu.find_spec("rembg"))
+        GPU_STATE["rembg"] = bool(_iu.find_spec("rembg"))
     except Exception:
-        AI_STATE["rembg"] = False
-    AI_STATE["tested"] = True
+        GPU_STATE["rembg"] = False
+    GPU_STATE["tested"] = True
 
 
-@app.get("/api/ai/status")
-def api_ai_status():
-    return jsonify(provider=AI_STATE.get("provider"), label=ai_label(), fallback=bool(AI_STATE.get("fallback")),
-                   reason=AI_STATE.get("reason", ""), probing=bool(AI_STATE.get("probing")),
-                   tested=bool(AI_STATE.get("tested")), usable=not AI_STATE.get("dead"), cpu=AI_STATE.get("provider") == "CPUExecutionProvider",
-                   rembg=AI_STATE.get("rembg", True))
+@app.get("/api/gpu/status")
+def api_gpu_status():
+    return jsonify(provider=GPU_STATE.get("provider"), label=device_label(), fallback=bool(GPU_STATE.get("fallback")),
+                   reason=GPU_STATE.get("reason", ""), probing=bool(GPU_STATE.get("probing")),
+                   tested=bool(GPU_STATE.get("tested")), usable=not GPU_STATE.get("dead"), cpu=GPU_STATE.get("provider") == "CPUExecutionProvider",
+                   rembg=GPU_STATE.get("rembg", True))
 
 
 def rvm_run(sess, feeds):
@@ -520,7 +520,7 @@ def rvm_run(sess, feeds):
     try:
         return sess, sess.run(None, feeds)
     except Exception as e:
-        if AI_STATE.get("provider") == "CPUExecutionProvider":
+        if GPU_STATE.get("provider") == "CPUExecutionProvider":
             raise
         _cpu_fallback(f"GPU run failed: {e}")
         _rvm.clear()
@@ -578,14 +578,14 @@ def cut_run(name, feeds):
                     so = ort.SessionOptions()
                     so.enable_cpu_mem_arena = False
                     so.log_severity_level = 3
-                    if ai_provider() == "DmlExecutionProvider":
+                    if device_provider() == "DmlExecutionProvider":
                         so.enable_mem_pattern = False
                         so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-                    s = CUT_NETS[name] = ort.InferenceSession(cut_model_bytes(name + ".onnx"), so, providers=ai_providers())
+                    s = CUT_NETS[name] = ort.InferenceSession(cut_model_bytes(name + ".onnx"), so, providers=device_providers())
                 CUT_NETS["_used"] = time.time()
                 return s.run(None, feeds)
             except Exception as e:
-                if go or AI_STATE.get("provider") == "CPUExecutionProvider":
+                if go or GPU_STATE.get("provider") == "CPUExecutionProvider":
                     raise
                 _cpu_fallback(f"cut-out step failed on the GPU: {e}")
                 CUT_NETS.clear()
@@ -968,7 +968,7 @@ def cut_matte(c, src, pw, ph, rate, fps, model, out, st):
         except OSError:
             pass
         enc.wait()
-        st["provider"] = ai_label()
+        st["provider"] = device_label()
     if st.get("cancel"):
         return n
     if enc.returncode != 0 or n == 0:
@@ -1190,7 +1190,7 @@ def make_matte(cid):
                     return
                 preview = matte_browser_copy(cid, out)
                 st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done",
-                          provider=ai_label() or st.get("provider"))
+                          provider=device_label() or st.get("provider"))
                 return
             st.update(stage="Loading the video cut-out model", pct=0)
             sess, prov = rvm_session()
@@ -1212,7 +1212,7 @@ def make_matte(cid):
                     break
                 x = np.frombuffer(buf, np.uint8).reshape(ph, pw, 3).transpose(2, 0, 1)[None].astype(np.float32) / 255
                 sess, (_, pha, *rec) = rvm_run(sess, {"src": x, "r1i": rec[0], "r2i": rec[1], "r3i": rec[2], "r4i": rec[3], "downsample_ratio": ds})
-                st["provider"] = ai_label()
+                st["provider"] = device_label()
                 fm = (pha[0, 0] * 255 + 0.5).clip(0, 255).astype(np.uint8)
                 peak = max(peak, int(fm.max()))
                 enc.stdin.write(fm.tobytes())

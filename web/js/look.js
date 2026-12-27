@@ -819,7 +819,7 @@ let lastPlayIdx = -1;
 const PHC = { ct: -1, at: 0 };
 let frameErr = '';
 function frame() {
-  try { frameDo(); } catch (e) { const m = String(e && e.message || e); if (m !== frameErr) { frameErr = m; console.error('preview:', e); } }
+  if (restNow(PHC, S.playing, ['clips', 'structure', 'polish', 'render'].includes(S.phase) ? 250 : 33)) { try { if (S.phase === 'clips' && !document.body.classList.contains('alt')) loopInspector(); } catch (e) {} } else try { frameDo(); } catch (e) { const m = String(e && e.message || e); if (m !== frameErr) { frameErr = m; console.error('preview:', e); } }
   devWatch(performance.now()); requestAnimationFrame(frame);
 }
 function frameDo() {

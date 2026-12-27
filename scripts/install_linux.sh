@@ -1,6 +1,4 @@
 #!/bin/sh
-# Kiru - install for the current user (no root): program in ~/.local/opt/Kiru, launcher in ~/.local/bin, menu entry.
-# Run it from the unpacked folder:   ./install.sh        Remove with:   ./install.sh --uninstall
 set -e
 APP="$HOME/.local/opt/Kiru"; BIN="$HOME/.local/bin"; DESK="$HOME/.local/share/applications"; ICON="$HOME/.local/share/icons/hicolor/256x256/apps"
 if [ "$1" = "--uninstall" ]; then

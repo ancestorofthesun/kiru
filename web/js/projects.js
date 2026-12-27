@@ -40,7 +40,7 @@ async function imProjLoad(I) {
   const load = u => new Promise(res => { const im = new Image(); im.onload = () => { const c = imCanvas(im.naturalWidth, im.naturalHeight); c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = () => res(imCanvas(1, 1)); im.src = u; });
   const layers = [];
   for (const o of I.layers || []) { const L = {}; for (const [k, v] of Object.entries(o)) L[k] = v && v.$cv ? await load(v.$cv) : v; if (!L.cv) L.cv = imCanvas(1, 1); layers.push(L); }
-  imEndText(); IM.doc = { w: I.doc.w, h: I.doc.h }; IM.layers = layers; IM.act = I.act; IM.sel = null; IM.prev = null; IM.ai = null; IM.tpl = null; IM.undo = []; IM.redo = [];
+  imEndText(); IM.doc = { w: I.doc.w, h: I.doc.h }; IM.layers = layers; IM.act = I.act; IM.sel = null; IM.prev = null; IM.cutout = null; IM.tpl = null; IM.undo = []; IM.redo = [];
   IM.seq = Math.max(IM.seq, I.seq || 0, ...layers.map(L => +String(L.id).slice(1) || 0));
   IM.comp = imCanvas(IM.doc.w, IM.doc.h);
   for (const L of layers) if (L.type !== 'image') { try { imRefresh(L); } catch (e) {} }

@@ -1,32 +1,23 @@
-# working files (emptied by the app itself)
 _temp/
 _cache/
 _webview/
-# finished videos from the export queue
 Exports/
-# downloaded background-removal models, voices and GPU test notes
 background_removal/
 voices/
-# the download engine and its settings (fetched on a click)
 download_engine/
-# fonts fetched on a click, or dropped in by you
 fonts/
-# builds
 build/
 dist/
 vendor/
-# Python
 __pycache__/
 *.pyc
 .venv/
 .venv-build/
 venv/
-# OS / editors
 Thumbs.db
 .DS_Store
 .vscode/
 .idea/
-# your settings (theme, language, devices)
 settings.json
 project.kiru_autosave
 recent_projects/
@@ -35,19 +26,15 @@ clipboard.kiru_clip
 _temp_*/
 project.kiru_autosave_*
 
-# voice-overs you generated, and your cloud voice keys
 Voiceovers/
 voice_keys.json
 
-# footage used for the site screenshots (not part of Kiru)
 site_media/
 
 refs/
 
-# your own Discord Application ID (personal builds only)
 discord.txt
 
-# your own songs and pictures for the templates: never part of Kiru
 private/
 private_templates/
 my_templates/

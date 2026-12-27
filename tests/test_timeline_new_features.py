@@ -17,8 +17,6 @@ import kiru
 
 
 def setUpModule():
-    # Match the normal application startup path. The unit tests call the Flask
-    # endpoints directly, so they must initialize Kiru's temp/output folders.
     app.make_temp()
 
 
@@ -76,7 +74,6 @@ class PosterizeTimeTests(unittest.TestCase):
                     run([str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vf",
                          app.tl_posterize_filter(fps, 60), "-c:v", "ffv1", str(out)])
                     observed = [source_index[digest] for digest in hashes(out)]
-                    # This is the exact frame boundary used by tlDrawClip in the preview.
                     expected = [(k * fps // 30) * 30 // fps for k in range(60)]
                     self.assertEqual(observed, expected)
 
@@ -201,8 +198,6 @@ class TransparentFrameExportTests(unittest.TestCase):
                 self.assertEqual(im.getchannel("A").getpixel((8, 24)), 0)
                 self.assertGreater(im.getchannel("A").getpixel((56, 24)), 120)
                 self.assertLess(im.getchannel("A").getpixel((56, 24)), 136)
-            # Normal video uploads intentionally omit `kind` in CLIPS; clip_json
-            # publishes them as video via its default.
             app.CLIPS["frame-export-test"] = {"status": "ready", "path": str(source), "name": source.name, "duration": 1, "v0": 0}
             try:
                 client = app.app.test_client()
@@ -279,12 +274,10 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
         from PIL import Image
         import numpy as np
 
-        model = Path(app.AI_DIR) / app.RVM_FILE
+        model = Path(app.MODEL_STORE) / app.RVM_FILE
         if not model.is_file():
             self.skipTest("RVM model has not been downloaded")
-        # The GPU package always lists CUDA, even on a PC without an NVIDIA card (like the build server):
-        # only a GPU that really passes Kiru's GPU test counts.
-        if app.ai_provider() != "CUDAExecutionProvider":
+        if app.device_provider() != "CUDAExecutionProvider":
             self.skipTest("no working NVIDIA GPU on this machine")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -298,7 +291,6 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
                 client = app.app.test_client()
                 settings = {"on": True, "bg": "transparent", "expand": 0, "clean": 0,
                             "thresh": 0, "feather": 0}
-                # First request exercises uncached RVM inference and matte creation.
                 removed = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.15, "bgr": settings})
                 self.assertEqual(removed.status_code, 200, removed.data[:300])
                 matte = app.CLIPS[cid]["matte"]
@@ -328,7 +320,6 @@ class ActualBackgroundRemovalSnapshotTests(unittest.TestCase):
                     pixels = np.asarray(alpha)
                     self.assertTrue(np.any((pixels > 0) & (pixels < 255)), "soft matte edge was lost")
 
-                # A second seek must reuse the ready matte but select the new source frame.
                 ordinary = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.65})
                 cached = client.post(f"/api/clip/{cid}/frame.png", json={"t": 0.65, "bgr": settings})
                 self.assertEqual(ordinary.status_code, 200)
@@ -522,11 +513,11 @@ class MatteAlphaCompositionTests(unittest.TestCase):
 class ReleaseVersionTests(unittest.TestCase):
     def test_api_and_all_packaging_metadata_report_the_release(self):
         response = app.app.test_client().get("/api/status")
-        self.assertEqual(response.get_json()["version"], "1.4.0")
+        self.assertEqual(response.get_json()["version"], "1.4.1")
         root = Path(app.__file__).parent
         for path in (root / "kiru.spec", root / "scripts" / "build_installer.py", root / "scripts" / "installer.iss",
                      root / "scripts" / "version_info.txt"):
-            self.assertIn("1.4.0", path.read_text(encoding="utf-8"), str(path))
+            self.assertIn("1.4.1", path.read_text(encoding="utf-8"), str(path))
 
 
 class GpuCheckConsoleTests(unittest.TestCase):
@@ -535,7 +526,7 @@ class GpuCheckConsoleTests(unittest.TestCase):
             args=["Kiru.exe", "--gpu-check", "--stages"], returncode=0,
             stdout='[1/8] CUDA available\n[8/8] RVM model nodes executed on CUDA: 295\nGPU OK\n', stderr="")
         with tempfile.TemporaryDirectory() as tmp:
-            with patch_engine("AI_DIR", tmp), \
+            with patch_engine("MODEL_STORE", tmp), \
                     patch_engine("GPU_OPTS_FILE", os.path.join(tmp, "gpu_options.json")), \
                     patch.object(app.subprocess, "run", return_value=successful_child), \
                     patch.object(app.sys, "argv", ["Kiru.exe", "--gpu-check"]), \
@@ -555,15 +546,15 @@ class FreezeFrameProjectPersistenceTests(unittest.TestCase):
 
 class CPUFallbackTests(unittest.TestCase):
     def test_cpu_fallback_still_runs_the_rvm_model(self):
-        model = Path(app.AI_DIR) / app.RVM_FILE
+        model = Path(app.MODEL_STORE) / app.RVM_FILE
         if not model.is_file():
             self.skipTest("RVM model has not been downloaded")
         import numpy as np
 
-        old_state, old_session = dict(app.AI_STATE), dict(app._rvm)
+        old_state, old_session = dict(app.GPU_STATE), dict(app._rvm)
         try:
             app._rvm.clear()
-            app.AI_STATE.update(provider=None, fallback=False, reason="", probing=False)
+            app.GPU_STATE.update(provider=None, fallback=False, reason="", probing=False)
             with patch.dict(os.environ, {"VE_FORCE_CPU": "1"}):
                 session, provider = app.rvm_session()
                 self.assertEqual(provider, "CPU (slow)")
@@ -578,8 +569,8 @@ class CPUFallbackTests(unittest.TestCase):
         finally:
             app._rvm.clear()
             app._rvm.update(old_session)
-            app.AI_STATE.clear()
-            app.AI_STATE.update(old_state)
+            app.GPU_STATE.clear()
+            app.GPU_STATE.update(old_state)
 
 
 class SnapshotPreviewLookTests(unittest.TestCase):
@@ -641,12 +632,10 @@ class TimelineMosaicAlphaTests(unittest.TestCase):
             image = Image.new("RGBA", (64, 48))
             for y in range(48):
                 for x in range(64):
-                    # Fine RGB detail proves that pixel blocks are sampled;
-                    # a repeating alpha ramp exercises soft/source transparency.
                     rgb = ((x * 53) % 256, (y * 71) % 256, ((x + y) * 29) % 256)
                     alpha = (x * 4 + y * 3) % 256
                     if x < 12:
-                        rgb = (0, 255, 0)  # exercise the existing chroma-key matte
+                        rgb = (0, 255, 0)
                     image.putpixel((x, y), (*rgb, alpha))
             image.save(source)
 
@@ -670,7 +659,6 @@ class TimelineMosaicAlphaTests(unittest.TestCase):
             mosaic = render(mosaic_path, {"mosaic": {"a": 1.0, "block": 8}})
             self.assertEqual(actual.size, (64, 48))
             self.assertEqual(list(actual.getchannel("A").get_flattened_data()), list(expected.getchannel("A").get_flattened_data()))
-            # 8px blocks should remove the source's pixel-scale RGB detail.
             self.assertEqual(mosaic.getpixel((17, 1))[:3], mosaic.getpixel((23, 7))[:3])
             self.assertNotEqual(mosaic.getpixel((17, 1))[:3], image.getpixel((17, 1))[:3])
 
@@ -694,7 +682,6 @@ class TimelineSubjectOutlineTests(unittest.TestCase):
                 os.chdir(tmp)
                 source = Image.new("RGBA", (64, 48), (0, 0, 0, 0))
                 ImageDraw.Draw(source).rectangle((24, 12, 39, 35), fill=(255, 255, 255, 255))
-                # Retain soft matte edges to ensure the output is not flattened.
                 for x in range(22, 24):
                     for y in range(12, 36):
                         source.putpixel((x, y), (255, 255, 255, (x - 21) * 80))
@@ -716,10 +703,10 @@ class TimelineSubjectOutlineTests(unittest.TestCase):
                      "-pix_fmt", "rgba", str(out_path)])
                 result = Image.open(out_path).convert("RGBA")
                 self.assertEqual(result.size, source.size)
-                self.assertEqual(result.getpixel((0, 0))[3], 0)  # no rectangular frame
-                self.assertEqual(result.getpixel((24, 20)), (255, 255, 255, 255))  # subject unchanged
-                self.assertEqual(result.getpixel((20, 20)), (255, 0, 0, 128))  # semitransparent outline outside the matte
-                self.assertEqual(result.getpixel((22, 20)), (255, 255, 255, 80))  # source's soft edge remains exact
+                self.assertEqual(result.getpixel((0, 0))[3], 0)
+                self.assertEqual(result.getpixel((24, 20)), (255, 255, 255, 255))
+                self.assertEqual(result.getpixel((20, 20)), (255, 0, 0, 128))
+                self.assertEqual(result.getpixel((22, 20)), (255, 255, 255, 80))
             finally:
                 os.chdir(old)
 

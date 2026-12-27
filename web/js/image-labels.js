@@ -87,7 +87,7 @@ async function imPhFill(L, f) {
 $('#im-ph-file').onchange = e => { const f = e.target.files[0], L = IM.layers.find(z => z.id === IM.phT); e.target.value = ''; if (f && L && L.ph) imPhFill(L, f); };
 
 async function imAI(L) {
-  if (IM.ai && IM.ai.cv === L.cv && IM.ai.ol === ($('#im-ol-on').checked ? +$('#im-ol-px').value : 0)) return IM.ai;
+  if (IM.cutout && IM.cutout.cv === L.cv && IM.cutout.ol === ($('#im-ol-on').checked ? +$('#im-ol-px').value : 0)) return IM.cutout;
   const blob = await new Promise(r => L.cv.toBlob(r, 'image/png'));
   const fd = new FormData(); fd.append('file', blob, 'layer.png'); fd.append('outline', $('#im-ol-on').checked ? $('#im-ol-px').value : '0');
   imBusy('Finding the subject… (the very first time fetches the sharper cut-out model once, 180 MB)');
@@ -95,8 +95,8 @@ async function imAI(L) {
     const r = await fetch('/api/img/subject', { method: 'POST', body: fd }), j = await r.json();
     if (!r.ok) throw new Error(j.error || 'failed');
     const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => { const c = imCanvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); res(c); }; i.onerror = rej; i.src = src; });
-    IM.ai = { cv: L.cv, ol: +j.outline || 0, mask: await load(j.mask), cut: await load(j.cutout) };
-    return IM.ai;
+    IM.cutout = { cv: L.cv, ol: +j.outline || 0, mask: await load(j.mask), cut: await load(j.cutout) };
+    return IM.cutout;
   } finally { imBusy(null); }
 }
 function imPickImageLayer() {

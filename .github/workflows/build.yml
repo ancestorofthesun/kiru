@@ -1,10 +1,3 @@
-# Builds one installer per system and attaches them to the release as:
-#   Kiru-Windows-Setup.exe     Kiru-macOS.dmg     Kiru-Linux.AppImage + Kiru-Linux.tar.gz     (+ SHA256SUMS)
-# Builds on manual dispatch. A tag publishes the release as soon as Windows and Linux are done, then starts mac.yml,
-# which builds the Mac version and adds it to the same release. GitHub is often short on Macs, so nothing waits for one.
-# Until then the release carries the previous Mac file, so the download button on the site keeps working.
-#
-# Python is pinned to 3.12 on all three: Kiru's packages (onnxruntime, rapidocr, numba...) have no builds for newer Pythons yet.
 name: Build installers
 on:
   push:
@@ -27,8 +20,6 @@ jobs:
       - name: Inno Setup
         shell: pwsh
         run: choco install innosetup -y --no-progress
-      # build_windows.bat does the rest by itself: build environment, packages, FFmpeg into vendor\ffmpeg, PyInstaller (kiru.spec), installer.
-      # KIRU_PYTHON tells it exactly which Python to use (the runner also has newer ones installed).
       - name: Build
         shell: cmd
         env:
@@ -85,8 +76,6 @@ jobs:
           test -f dist/installer/KiruSetup.exe
           compgen -G 'dist/installer/Kiru-*-linux-*.tar.gz' >/dev/null
           compgen -G 'dist/installer/Kiru-*.AppImage' >/dev/null
-          # the same files under names that never change, so the download site can always link to
-          # https://github.com/ancestorofthesun/kiru/releases/latest/download/<name>
           cd dist/installer
           mv KiruSetup.exe Kiru-Windows-Setup.exe
           mv $(ls Kiru-*-linux-*.tar.gz | head -1) Kiru-Linux.tar.gz

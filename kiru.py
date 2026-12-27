@@ -17,6 +17,7 @@ Without PyWebView installed it falls back to the browser, exactly like `python a
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -58,17 +59,61 @@ def fatal(message):
             import subprocess
             tool = shutil.which("zenity") or shutil.which("kdialog")
             if tool:
-                subprocess.run([tool, "--error", "--title", APP_NAME, "--text", str(message)] if "zenity" in tool else [tool, "--error", str(message), "--title", APP_NAME], check=False)
+                subprocess.run([tool, "--error", "--title", APP_NAME, "--text", str(message)] if "zenity" in tool else [tool, "--error", str(message), "--title", APP_NAME], check=False, env=system_env())
             print(f"[{APP_NAME}] {message}", file=sys.stderr)
     finally:
         os._exit(1)
+
+
+def system_env():
+    """For programs that are not part of Kiru: without the libraries the packed Linux app brings along."""
+    env = dict(os.environ)
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        was = env.pop("LD_LIBRARY_PATH_ORIG", "")
+        env.pop("LD_LIBRARY_PATH", None)
+        if was:
+            env["LD_LIBRARY_PATH"] = was
+    return env
+
+
+def links_open_clean():
+    """Web links open in the system's browser with the system's own libraries."""
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False) and shutil.which("xdg-open")):
+        return
+    import webbrowser
+
+    def go(url, new=0, autoraise=True):
+        try:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=system_env())
+            return True
+        except OSError:
+            return False
+    webbrowser.open = go
+
+
+def ffmpeg_runs(folder):
+    """A packed FFmpeg can miss a system library on another Linux: it only counts when it really starts."""
+    if not sys.platform.startswith("linux"):
+        return True
+    for name in ("ffmpeg", "ffprobe"):
+        tool = os.path.join(folder, name)
+        if not os.path.isfile(tool):
+            continue
+        try:
+            if subprocess.run([tool, "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15).returncode != 0:
+                return False
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            return False
+    return True
 
 
 def add_bundled_ffmpeg():
     """The installer ships ffmpeg.exe / ffprobe.exe in an 'ffmpeg' folder: put it first on PATH."""
     for d in (os.path.join(HERE, "ffmpeg"), os.path.join(HERE, "_internal", "ffmpeg"), os.path.join(getattr(sys, "_MEIPASS", HERE), "ffmpeg"),
               os.path.join(HERE, "..", "Resources", "ffmpeg"), "/opt/homebrew/bin", "/usr/local/bin"):
-        if os.path.isdir(d):
+        if os.path.isdir(d) and ffmpeg_runs(d):
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
             return d
     return None
@@ -528,11 +573,11 @@ def ask_second():
         tool = shutil.which("zenity")
         if tool:
             r = subprocess.run([tool, "--question", "--title", APP_NAME, "--text", SECOND_ASK, "--ok-label", "New Window", "--cancel-label", "Switch to Existing", "--extra-button", "New Tab"],
-                               capture_output=True, text=True, check=False)
+                               capture_output=True, text=True, check=False, env=system_env())
             return "tab" if "New Tab" in (r.stdout or "") else "window" if r.returncode == 0 else "switch"
         tool = shutil.which("kdialog")
         if tool:
-            r = subprocess.run([tool, "--title", APP_NAME, "--yesnocancel", SECOND_ASK, "--yes-label", "New Window", "--no-label", "New Tab", "--cancel-label", "Switch to Existing"], check=False)
+            r = subprocess.run([tool, "--title", APP_NAME, "--yesnocancel", SECOND_ASK, "--yes-label", "New Window", "--no-label", "New Tab", "--cancel-label", "Switch to Existing"], check=False, env=system_env())
             return {0: "window", 1: "tab"}.get(r.returncode, "switch")
     except Exception:
         pass
@@ -552,7 +597,7 @@ def message_box(text, error=False):
             import shutil
             tool = shutil.which("zenity") or shutil.which("kdialog")
             if tool:
-                subprocess.run([tool, "--info", "--title", APP_NAME, "--text", str(text)] if "zenity" in tool else [tool, "--msgbox", str(text), "--title", APP_NAME], check=False)
+                subprocess.run([tool, "--info", "--title", APP_NAME, "--text", str(text)] if "zenity" in tool else [tool, "--msgbox", str(text), "--title", APP_NAME], check=False, env=system_env())
             print(f"[{APP_NAME}] {text}", file=sys.stderr)
     except Exception:
         pass
@@ -571,7 +616,7 @@ def confirm_box(text):
         import shutil
         tool = shutil.which("zenity") or shutil.which("kdialog")
         if tool:
-            r = subprocess.run([tool, "--question", "--title", APP_NAME, "--text", str(text)] if "zenity" in tool else [tool, "--warningyesno", str(text), "--title", APP_NAME], check=False)
+            r = subprocess.run([tool, "--question", "--title", APP_NAME, "--text", str(text)] if "zenity" in tool else [tool, "--warningyesno", str(text), "--title", APP_NAME], check=False, env=system_env())
             return r.returncode == 0
     except Exception:
         pass
@@ -580,6 +625,7 @@ def confirm_box(text):
 
 def main():
     add_bundled_ffmpeg()
+    links_open_clean()
     if DATA != HERE:
         import shutil
         for name in ("background_removal",):
@@ -587,9 +633,9 @@ def main():
                 if os.path.isdir(src) and not os.path.isdir(os.path.join(DATA, name)):
                     shutil.copytree(src, os.path.join(DATA, name))
     os.chdir(DATA)
-    if "--gpu-check" in sys.argv or "--cutout-selftest" in sys.argv or "--ai-selftest" in sys.argv:
+    if "--gpu-check" in sys.argv or "--cutout-selftest" in sys.argv:
         import app as kiru
-        sys.exit(kiru.gpu_check_main() if "--gpu-check" in sys.argv else kiru.ai_selftest_main())
+        sys.exit(kiru.gpu_check_main() if "--gpu-check" in sys.argv else kiru.cutout_selftest_main())
     try:
         import webview
     except ImportError:

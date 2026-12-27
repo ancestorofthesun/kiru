@@ -99,7 +99,7 @@ async function imSelToText() {
 }
 async function imTplBuild(j, name) {
   imEndText(); if (IM.doc) imPush();
-  IM.doc = { w: j.width, h: j.height }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.ai = null; IM.comp = imCanvas(j.width, j.height);
+  IM.doc = { w: j.width, h: j.height }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.cutout = null; IM.comp = imCanvas(j.width, j.height);
   const add = L => { IM.layers.push(L); return L; };
   add(imNewLayer('image', { name: 'Background', cv: await imLoadCv(j.background) }));
   add(imNewLayer('image', { name: 'Reference (hidden)', cv: await imLoadCv(j.reference), visible: false }));
@@ -215,7 +215,7 @@ async function imTLibOpen() { try { await Promise.all(['Impact', 'Arial Black', 
 function imTLibUse(id) {
   const T = IM_TLIB.find(t => t.id === id); if (!T) return;
   imEndText(); if (IM.doc) imPush();
-  IM.doc = { w: T.w, h: T.h }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.ai = null; IM.tpl = null; IM.comp = imCanvas(T.w, T.h);
+  IM.doc = { w: T.w, h: T.h }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.cutout = null; IM.tpl = null; IM.comp = imCanvas(T.w, T.h);
   IM.layers = imTLayers(T); IM.act = (IM.layers[IM.layers.length - 1] || {}).id || null;
   $('#im-tpl-rep').classList.add('hidden'); $('#im-tlib').classList.add('hidden');
   imFit(); imChanged(); imSetTool('move');

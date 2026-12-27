@@ -48,7 +48,7 @@ function imChanged(panel = true) { IM.dirty = true; if (panel) imPanel(); }
 
 function imNewDoc(w, h, bg) {
   imEndText(); if (IM.doc) imPush();
-  IM.doc = { w: Math.round(w), h: Math.round(h) }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.ai = null;
+  IM.doc = { w: Math.round(w), h: Math.round(h) }; IM.layers = []; IM.sel = null; IM.prev = null; IM.act = null; IM.cutout = null;
   if (bg && bg !== 'transparent') {
     const c = imCanvas(w, h), x = c.getContext('2d'); x.fillStyle = bg; x.fillRect(0, 0, w, h);
     imAdd(imNewLayer('image', { name: 'Background', cv: c }));
@@ -308,7 +308,7 @@ function imDraw() {
 function imLoop() {
   if (!imActive()) { IM.looping = false; return; }
   IM.looping = true;
-  try { imDraw(); if (IM.editing) imPlaceTa(); } catch (err) { console.error(err); }
+  try { if (!restNow(IM, false, IM.sel || IM.drag ? 60 : 500)) { imDraw(); if (IM.editing) imPlaceTa(); } } catch (err) { console.error(err); }
   requestAnimationFrame(imLoop);
 }
 

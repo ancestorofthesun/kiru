@@ -1,6 +1,3 @@
-# Builds the Mac version and adds it to a release that is already out (Kiru-macOS.dmg).
-# build.yml starts this by itself. If GitHub has no Mac free, it waits 20 minutes and tries again, up to 30 times.
-# To start it by hand: Actions > Mac build > Run workflow, and type the tag, for example v1.3.3
 name: Mac build
 run-name: Mac build ${{ inputs.tag }}, try ${{ inputs.try }}
 on:
@@ -31,7 +28,6 @@ jobs:
     outputs:
       started: ${{ steps.mark.outputs.started }}
     steps:
-      # tells the job below that a Mac did show up, so a real build error is not retried for hours
       - id: mark
         run: echo "started=yes" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -56,7 +52,6 @@ jobs:
           gh release view "$TAG" --json body --jq .body | sed '/<!-- mac-pending -->/,/<!-- \/mac-pending -->/d' > notes.md
           gh release edit "$TAG" --notes-file notes.md
 
-  # always(): GitHub sometimes cancels the Mac job itself when none is free, and that should count as "try again" too
   try-again:
     needs: macos
     if: ${{ always() && needs.macos.result != 'success' && needs.macos.outputs.started != 'yes' }}

@@ -16,7 +16,7 @@ from .helpers import _fnum, _rm, err, NO_WINDOW
 from .transitions import validate_plan
 from .look import run_render
 from .animation import BAKE_DIR
-from .background import _video_info, ai_label, rvm_run, rvm_session
+from .background import _video_info, device_label, rvm_run, rvm_session
 from .color import LUTS
 from .render_queue import QUEUE_DIR
 
@@ -56,7 +56,7 @@ def _reframe_rvm(frames):
         x = f.transpose(2, 0, 1)[None].astype(np.float32) / 255
         sess, (_, pha, *rec) = rvm_run(sess, {"src": x, "r1i": rec[0], "r2i": rec[1], "r3i": rec[2], "r4i": rec[3], "downsample_ratio": ds})
         xs.append(_centroid((pha[0, 0] * 255).clip(0, 255)))
-    return xs, "Subject (" + (ai_label() or prov) + ")"
+    return xs, "Subject (" + (device_label() or prov) + ")"
 
 
 def _reframe_cv(frames):

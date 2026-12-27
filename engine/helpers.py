@@ -13,6 +13,19 @@ from flask import jsonify, request
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
+def system_env(**more):
+    """The environment for programs that are not part of Kiru. The packed Linux app puts its own libraries first, and the
+    system's Python, browser or file manager must not get those."""
+    env = dict(os.environ)
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        was = env.pop("LD_LIBRARY_PATH_ORIG", "")
+        env.pop("LD_LIBRARY_PATH", None)
+        if was:
+            env["LD_LIBRARY_PATH"] = was
+    env.update(more)
+    return env
+
+
 def spare_name(path, ext=".tmp"):
     """A name of its own to write to before the finished file is moved to `path`: two jobs that make the same file at the same
     moment never write into each other."""
