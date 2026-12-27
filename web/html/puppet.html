@@ -1,41 +1,21 @@
 <section id="pupapp" class="hidden">
-  <aside class="pup-side pup-left">
-    <div class="tl-ph"><b>Parts</b><span class="tl-sub" id="pup-n">0 parts</span></div>
-    <div class="pup-addrow">
-      <button class="btn sm primary" id="pup-sample" title="A ready-made character to try the bounce on: head, ears, eyes, mouth, body, arms and legs as separate parts">&#9787; Sample character</button>
-      <button class="btn sm" id="pup-add" title="Add PNG pictures as parts. Pictures exported from one canvas (every layer the same size, see-through around it) keep their places.">&#65291; Add parts</button>
-      <button class="btn sm" id="pup-fromim" title="Every visible layer of the picture open in the Image Editor becomes a part, in its place">&#8599; From Image Editor</button>
-      <input type="file" id="pup-file" accept="image/png,image/webp,image/gif,image/jpeg" multiple hidden>
-    </div>
-    <div class="pup-list" id="pup-list"></div>
-    <div class="pup-foot">
-      <button class="btn sm" id="pup-autolink" title="Attaches every part to the right parent by its role: head, arms and legs to the body; eyes, mouth and ears to the head">&#128279; Auto-attach</button>
-      <span class="sub">Drag a part&rsquo;s name onto another to attach it.</span>
-    </div>
+  <aside class="pup-side pup-left desk">
+    <div class="vtabs"><button class="on"><svg class="ph" aria-hidden="true"><use href="#ph-puzzle-piece"/></svg><span>Parts</span></button><button class="btn sm" id="pup-fromim" title="Every visible layer of the picture open in the Image Editor becomes a part, in its place"><svg class="ph" aria-hidden="true"><use href="#ph-stack"/></svg><span>From Image</span></button><button class="btn sm" id="pup-find" title="Search character art and free sprites online and put them straight in"><svg class="ph" aria-hidden="true"><use href="#ph-globe-hemisphere-west"/></svg><span>Find</span></button></div>
+    <div class="im-lpane"><span class="tl-sub" id="pup-n">0 parts</span><div class="pup-list" id="pup-list"></div>
+      <div class="tl-adds one"><button class="tile add" id="pup-add" title="Add PNG pictures as parts. Pictures exported from one canvas (every layer the same size, see-through around it) keep their places."><svg class="ph" aria-hidden="true"><use href="#ph-plus"/></svg><span>Add parts</span></button><button class="tile add" id="pup-sample" title="A ready-made character to try the bounce on: head, ears, eyes, mouth, body, arms and legs as separate parts"><svg class="ph" aria-hidden="true"><use href="#ph-smiley"/></svg><span>Sample character</span></button><input type="file" id="pup-file" accept="image/png,image/webp,image/gif,image/jpeg" multiple hidden></div><span class="spacer"></span>
+      <div class="im-lfoot"><button class="btn sm wide" id="pup-autolink" title="Attaches every part to the right parent by its role: head, arms and legs to the body; eyes, mouth and ears to the head"><svg class="ph" aria-hidden="true"><use href="#ph-link"/></svg><span>Auto-attach</span></button><span class="sub">Drag a part&rsquo;s name onto another to attach it.</span></div></div>
   </aside>
-  <div class="pup-center">
-    <div class="im-bar pup-bar">
-      <div class="seg" id="pup-mode"><button data-m="build" class="on" title="Set up: place the parts and set the joints. Nothing is animated while you build.">Set up</button><button data-m="poses" title="Poses: animate it your own way. Drag the parts into a pose, add the next pose, and Kiru makes the movement in between.">Poses</button><button data-m="anim" title="Keyframes: turn or move one part at the playhead and a keyframe is made there. For fine work, part by part.">Keyframes</button></div>
-      <div class="seg" id="pup-tool"><button data-t="move" class="on" title="Move (V): drag a part">Move</button><button data-t="turn" title="Turn (R): drag a part round its joint">Turn</button><button data-t="pin" title="Joint (P): click inside a part to set the point it turns and squashes around">Joint</button><button data-t="cut" title="Cut (C): draw a loop round an arm, a leg, the head... of the selected picture. It becomes its own part with its joint, and the gap it leaves is painted in.">Cut</button></div>
-      <span class="sep"></span>
-      <div class="seg" id="pup-shape" title="The shape of the clip"><button data-s="square" class="on">1:1</button><button data-s="landscape">16:9</button><button data-s="portrait">9:16</button></div>
-      <span class="spacer"></span>
-      <span class="pup-send"><button class="btn sm" id="pup-save" title="Save the loop as a video file">&#11015; Save</button>
-      <button class="btn sm" id="pup-totl" title="Makes the loop into a clip in the Timeline's Project panel">&#10148; Timeline</button>
-      <button class="btn sm primary" id="pup-tobs" title="Makes the loop into a clip in Beat Sync's clip bin">&#10148; Beat Sync</button></span>
+  <div class="pup-center desk darkzone">
+    <div class="strip" id="pup-tool"><button data-t="move" class="on" title="Move (V): drag a part"><svg class="ph" aria-hidden="true"><use href="#ph-cursor"/></svg></button><button data-t="turn" title="Turn (R): drag a part round its joint"><svg class="ph" aria-hidden="true"><use href="#ph-arrow-clockwise"/></svg></button><button data-t="pin" title="Joint (P): click inside a part to set the point it turns and squashes around"><svg class="ph" aria-hidden="true"><use href="#ph-crosshair-simple"/></svg></button><button data-t="cut" title="Cut (C): draw a loop round an arm, a leg, the head... of the selected picture. It becomes its own part with its joint, and the gap it leaves is painted in."><svg class="ph" aria-hidden="true"><use href="#ph-scissors"/></svg></button></div>
+    <div class="modebar"><div class="seg" id="pup-mode"><button data-m="build" class="on" title="Set up: place the parts and set the joints. Nothing is animated while you build."><svg class="ph" aria-hidden="true"><use href="#ph-wrench"/></svg><span>Set up</span></button><button data-m="poses" title="Poses: animate it your own way. Drag the parts into a pose, add the next pose, and Kiru makes the movement in between."><svg class="ph" aria-hidden="true"><use href="#ph-person-simple-walk"/></svg><span>Poses</span></button><button data-m="anim" title="Keyframes: turn or move one part at the playhead and a keyframe is made there. For fine work, part by part."><svg class="ph" aria-hidden="true"><use href="#ph-diamonds-four"/></svg><span>Keyframes</span></button></div></div>
+    <div class="pup-view" id="pup-view"><canvas id="pup-cv"></canvas><div class="pup-empty" id="pup-empty"><b>Bring a character to life</b><span>Every part moves on its own, to the beat.</span><button class="btn primary" data-does="pup-sample"><svg class="ph" aria-hidden="true"><use href="#ph-smiley"/></svg><span>Try the sample character</span></button><div class="im-ways"><button class="way" data-does="pup-add"><svg class="ph" aria-hidden="true"><use href="#ph-plus"/></svg><span>Add your own parts</span></button><button class="way" data-does="pup-fromim"><svg class="ph" aria-hidden="true"><use href="#ph-stack"/></svg><span>Take the layers from the Image Editor</span></button><button class="way" data-does="pup-find"><svg class="ph" aria-hidden="true"><use href="#ph-globe-hemisphere-west"/></svg><span>Find a character online</span></button></div></div>
+      
     </div>
-    <div class="pup-view" id="pup-view"><canvas id="pup-cv"></canvas>
-      <div class="pup-empty" id="pup-empty"><b>Bring a character to life</b><span>Start with the sample character, add your own parts as PNGs, or take the layers from the Image Editor. Each part (head, eyes, mouth, arms, legs&hellip;) moves on its own, round its joint, to the beat.</span></div>
-    </div>
-    <div class="pup-transport">
-      <button class="tl-playbtn" id="pup-play" title="Play / pause (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
-      <div class="pup-strip" id="pup-strip" title="The loop. Click to move the playhead. The diamonds are keyframes of the selected part: right-click one to remove it."><canvas id="pup-scv"></canvas></div>
-      <div class="pp-strip"><div class="pp-cards" id="pup-cards"></div><button class="btn sm primary" id="pp-add" title="Adds a copy of this pose after it (N). Then drag the parts to where they should go next.">&#65291; Pose</button><span class="pp-hint" id="pp-hint">This is the first pose. Press + Pose, then drag an arm: Kiru makes the movement in between.</span></div>
-      <span class="pup-time" id="pup-time">1.1</span>
-    </div>
+    <div class="im-foot"><div><div class="seg mini" id="pup-shape" title="The shape of the clip"><button data-s="square" class="on">1:1</button><button data-s="landscape">16:9</button><button data-s="portrait">9:16</button></div></div><div class="pup-st" id="pup-st"></div><div><button class="btn sm" id="pup-totl" title="Makes the loop into a clip in the Timeline's Project panel"><svg class="ph" aria-hidden="true"><use href="#ph-film-strip"/></svg><span>Timeline</span></button><button class="btn sm primary" id="pup-tobs" title="Makes the loop into a clip in Beat Sync's clip bin"><svg class="ph" aria-hidden="true"><use href="#ph-metronome"/></svg><span>Beat Sync</span></button></div></div>
   </div>
-  <aside class="pup-side pup-right"><div class="pup-scroll">
-    <details class="adv pp-only" open><summary>Poses <span class="tagc" id="pp-tot"></span></summary><div class="advbody">
+  <aside class="pup-side pup-right desk">
+    <div class="vtabs" id="pup-ectabs"><button data-e="part"><svg class="ph" aria-hidden="true"><use href="#ph-user"/></svg><span>Part</span></button><button data-e="poses"><svg class="ph" aria-hidden="true"><use href="#ph-person-simple-walk"/></svg><span>Poses</span></button><button data-e="bounce" class=on><svg class="ph" aria-hidden="true"><use href="#ph-heartbeat"/></svg><span>Bounce</span></button><button data-e="face"><svg class="ph" aria-hidden="true"><use href="#ph-smiley"/></svg><span>Face</span></button><button data-e="beat"><svg class="ph" aria-hidden="true"><use href="#ph-metronome"/></svg><span>Beat</span></button><button data-e="bg"><svg class="ph" aria-hidden="true"><use href="#ph-image-square"/></svg><span>Backdrop</span></button></div>
+    <div class="pup-scroll" id="pup-scroll" data-ec="bounce"><details class="adv flat" data-ec="poses" open><summary>Poses <span class="tagc" id="pp-tot"></span></summary><div class="advbody">
       <div class="sub">Drag a hand or a foot: the limb bends along. Shift+drag moves a part freely, the wheel resizes it.</div>
       <div class="lbl"><span id="pp-n">Pose 1</span></div>
       <div class="seg pp-feel" id="pp-feel"></div>
@@ -50,7 +30,7 @@
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" class="pp-feet" checked><span></span></label><span><b>Feet stay on the ground</b><br><span class="sub">when the hips move, the knees bend</span></span></div>
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pp-ghost" checked><span></span></label><span><b>Show the pose before</b><br><span class="sub">as a faint ghost, to see how far it moves</span></span></div>
     </div></details>
-    <details class="adv" open><summary>Bounce <span class="tagc" id="pup-btag">on</span></summary><div class="advbody">
+    <details class="adv flat" data-ec="bounce" open><summary>Bounce <span class="tagc" id="pup-btag">on</span></summary><div class="advbody">
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-bon" checked><span></span></label><span><b>Bounce to the beat</b><br><span class="sub">every part moves on its own, a little after the one it hangs on</span></span></div>
       <div class="presets" id="pup-pre"></div>
       <div class="srow" title="How hard every hit is: low = a soft landing, high = a snappy hit with a little dip on the way back"><span class="sl">Bounciness</span><input type="range" id="pup-bnc" min="0" max="100" value="55"><span class="val" id="pup-bnc-v">55</span></div>
@@ -61,19 +41,19 @@
       <div class="lbl">Moves every</div>
       <div class="seg" id="pup-every"><button data-v="0.5">&frac12; beat</button><button data-v="1" class="on">beat</button><button data-v="2">2 beats</button><button data-v="4">bar</button></div>
     </div></details>
-    <details class="adv" open><summary>Face</summary><div class="advbody">
+    <details class="adv flat" data-ec="face" open><summary>Face</summary><div class="advbody">
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-blink" checked><span></span></label><span><b>Blink</b><br><span class="sub">parts with the role Eye close for a moment, once a loop</span></span></div>
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-mouth" checked><span></span></label><span><b>Mouth on the beat</b><br><span class="sub">the Mouth opens on the hits (Laugh and Shock open it wide)</span></span></div>
       <div class="sub">Give an eye a closed drawing, or a mouth an open one (Selected part &rsaquo; Second drawing), and it swaps to that drawing instead of squashing.</div>
     </div></details>
-    <details class="adv" open><summary>Beat &amp; loop</summary><div class="advbody">
+    <details class="adv flat" data-ec="beat" open><summary>Beat &amp; loop</summary><div class="advbody">
       <div class="srow"><span class="sl">Tempo</span><input type="number" id="pup-bpm" min="40" max="240" step="1" value="120" class="pup-num"><span class="val">BPM</span><button class="btn sm" id="pup-tap" title="Tap along to the music a few times to set the tempo">Tap</button></div>
       <div class="bigrow vrow" id="pup-songrow"><label class="switch"><input type="checkbox" id="pup-song"><span></span></label><span><b>Play with Beat Sync&rsquo;s song</b><br><span class="sub" id="pup-songsub">uses its tempo and beats</span></span></div>
       <div class="lbl pup-lenrow">Loop length</div>
       <div class="seg pup-lenrow" id="pup-len"><button data-v="1">1 beat</button><button data-v="2">2 beats</button><button data-v="4" class="on">1 bar</button><button data-v="8">2 bars</button></div>
     </div></details>
-    <details class="adv" open id="pup-selsec"><summary>Selected part</summary><div class="advbody" id="pup-sel"></div></details>
-    <details class="adv"><summary>Background</summary><div class="advbody">
+    
+    <details class="adv flat" data-ec="bg" open><summary>Background</summary><div class="advbody">
       <div class="seg" id="pup-bgk"><button data-v="none" class="on" title="See-through: the clip goes on top of your edit">See-through</button><button data-v="color">Colour</button></div>
       <div class="colrow" id="pup-bgcrow">Colour <input type="color" id="pup-bgc" value="#2b3a8f"></div>
       <div class="lbl">Shape behind the character</div>
@@ -81,6 +61,9 @@
       <div class="colrow">Colour <input type="color" id="pup-shc" value="#5cc9bd"></div>
       <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="pup-shpop" checked><span></span></label><span><b>Pops on the beat</b></span></div>
     </div></details>
-    <div class="sub pup-st" id="pup-st"></div>
-  </div></aside>
+    
+  <details class="adv flat" data-ec="part" open id="pup-selsec"><summary>Selected part</summary><div class="advbody" id="pup-sel"></div></details></div>
+  </aside>
+  <div class="desk tray2 darkzone"><div class="pup-transport"><button class="tl-playbtn" id="pup-play" title="Play / pause (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button><div class="pup-strip" id="pup-strip" title="The loop. Click to move the playhead. The diamonds are keyframes of the selected part: right-click one to remove it."><canvas id="pup-scv"></canvas></div><div class="pp-strip"><div class="pp-cards" id="pup-cards"></div><button class="btn sm primary" id="pp-add" title="Adds a copy of this pose after it (N). Then drag the parts to where they should go next."><svg class="ph" aria-hidden="true"><use href="#ph-plus"/></svg><span>Pose</span></button><span class="pp-hint" id="pp-hint">This is the first pose. Press + Pose, then drag an arm: Kiru makes the movement in between.</span></div><span class="slot-vol"></span><span class="pup-time" id="pup-time">1.1</span></div></div>
+  <div class="hidden"><button class="btn sm" id="pup-save" title="Save the loop as a video file">&#11015; Save</button></div>
 </section>

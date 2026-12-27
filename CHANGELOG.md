@@ -1,5 +1,61 @@
 # Kiru release notes
 
+## 1.4.0
+
+### Templates
+
+- Fifty finished edits with empty spots, in Beat Sync. Pick one, put your clips in, change the words, export.
+- Every spot takes a video, a picture or a GIF. Spots with the same number show the same clip; change it everywhere or only in one place.
+- Add the song the template was made to and Kiru finds the right part, also when yours is faster, slower or the full version. Or pick free music that anyone may use; it starts where its beats fit the cuts best.
+- Your clips are silent until you say so, per clip or all at once.
+- Replace the pictures that come with a template, or look for the exact ones on the web.
+- A video or GIF can stand still on the frame you choose, and you can pick the person to cut out yourself.
+- Every spot tells you how long a clip it needs. A shorter one plays again, a longer one lets you drag to the part you want.
+- Turn, resize, move and brighten a clip, or change the font, colour and style of a text, without leaving the template. One click takes it back.
+- Save your own edit as a template, from the Timeline or from a template you changed.
+- Open any template in the Timeline to change every layer.
+
+### Watermarks
+
+- In Beat Sync and in the Timeline: 26 looks with your name on your own clip. See-through ones that take their colour from the video behind them, glows, neon, chrome, gold, glass, and one that covers the whole frame.
+- Each one can stand still, shine, breathe, wave, type itself out, flicker, go from corner to corner or float.
+
+### A new look
+
+- The whole app was redrawn: calmer, with more room for the picture, one set of icons, and a hint on everything you point at.
+- Themes, and colours for red-green and blue-yellow colour blindness.
+- The guide is shorter and shows you the real button for every step.
+
+### Timeline
+
+- Shapes, masks, groups that move together, tilt in depth, lens bend, glass, tears, colour split and light streaks, all with keyframes.
+- Motion blur that follows the movement, movement that flows through its keyframes, page curl, melting edges, an old TV screen, fewer shades, 3D depth and glitches in one band.
+- Texts can be only an outline, bend, blur, and sit in front of or behind the cut-out of a clip.
+- Eleven ready-made moves from the templates, one click each. They are normal keyframes, so you can change them afterwards.
+- The export draws exactly what you see in the preview.
+
+### Downloads
+
+- A sixth tool: paste a link and get the video, only the sound, or the pictures. YouTube, TikTok, Instagram, X, Reddit, Pinterest and hundreds of other sites.
+- Whole playlists, channels and profiles, each in a folder of its own. Run one again and it only fetches what is new.
+- Choose the quality (up to 4K), MP4, MKV, WebM or MOV, MP3, M4A, WAV, FLAC or Opus, only the newest ones, or one part of a video.
+- Everything you download can go straight to Beat Sync or the Timeline.
+
+### Find clips
+
+- Search anime clips, character pictures and YouTube scene packs from inside Beat Sync and the Timeline. Rest the pointer on a clip to play it, click it to watch it large, and add it with one click.
+- **Find pictures** in the Image Editor, Puppet and Animation: character art with a tag system (combine tags, leave tags out, see what the results have in common), by shape and size, and a library of free sprites and game art.
+- Browse by anime (with the year it came out), by animator, or by what is popular this week, this month or this year.
+
+### Clips
+
+- Rotate a clip in a cut, also each clip of a Duo, Triptych or Split on its own.
+- Position, zoom and rotation of a cut are now in one place, Effect Controls. There were two sets that behaved differently.
+- Fixed: a pane that was both mirrored and moved showed another part of the video in the export than in the preview.
+- Fixed: colours could shift a little in the export for clips that were moved, turned or on a card, for SD clips and for photos.
+- Fixed: the Recent projects box stayed open over the panel after you loaded a song.
+- Longer words in other languages no longer get cut off in the left rail and the Image tools.
+
 ## 1.3.3
 
 Cleaner exports.

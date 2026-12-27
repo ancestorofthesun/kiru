@@ -1,4 +1,3 @@
-/* ================= Image Editor (third mode) - old rules first, then the Kiru glass over them ================= */
 .im-tools{display:flex;flex-direction:column;gap:4px;padding:10px 6px;border-right:1px solid var(--line);background:var(--panel)}
 .im-tools button{display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:1px solid transparent;border-radius:8px;padding:7px 2px;color:var(--dim)}
 .im-tools button .ic{font-size:20px;line-height:22px}
@@ -6,12 +5,9 @@
 .im-tools button:hover{border-color:var(--line2);color:var(--text)}
 .im-tools button.on{background:var(--accent);color:var(--accent-ink)}
 .im-center{display:flex;flex-direction:column;min-width:0;min-height:0}
-.im-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
-.im-bar .sep{width:1px;height:24px;background:var(--line2);margin:0 4px}
 .im-zoom{font:13px var(--mono);min-width:48px;text-align:center;color:var(--dim)}
 .im-doc{font:12px var(--mono);color:var(--dim2);margin-right:6px}
 .im-opts{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);background:#141518;font-size:13px;color:var(--dim);min-height:42px;flex:none;flex-wrap:wrap;overflow:hidden}
-/* (fixed height: the canvas never jumps) */
   .im-opts .seg button{padding:4px 10px;font-size:13px}
 .im-view{position:relative;flex:1;min-height:0;overflow:hidden;background:#0b0c0e;cursor:default}
 .im-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -34,9 +30,6 @@
 .im-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .im-grid label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
 .im-grid input[type=number]{width:100%;background:#0d0e10;border:1px solid var(--line2);border-radius:6px;padding:5px 7px;color:var(--text);font:13px var(--mono)}
-.im-layers{border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;padding:10px;height:clamp(220px,38vh,360px);flex:none}
-.im-lhead{display:flex;align-items:center;gap:10px}
-.im-lhead .seqsel{flex:1;padding:5px 8px}
 .im-op .sl{min-width:60px}
 .im-llist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:3px}
 .im-lrow{display:flex;align-items:center;gap:8px;padding:5px 6px;border:1px solid var(--line2);border-radius:8px;background:#1a1b20;cursor:pointer;font-size:13px}
@@ -58,15 +51,13 @@
 .im-nl input{background:#0d0e10;border:1px solid var(--line2);border-radius:6px;padding:7px;color:var(--text);font:14px var(--mono)}
 #imgapp{grid-column:2;grid-row:2 / 4;display:grid;grid-template-columns:78px minmax(0,1fr) clamp(320px,26vw,410px);gap:12px;min-height:0;min-width:0}
 #imgapp.hidden{display:none}
-#imgapp .im-tools,#imgapp .im-center,#imgapp .im-side{background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow),var(--edge);overflow:hidden;min-height:0}
+#imgapp .im-tools,#imgapp .im-center,#imgapp .im-side{background:var(--glass);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow),var(--edge);overflow:hidden;min-height:0}
 #imgapp .im-tools{padding:10px 7px;gap:3px;overflow-y:auto;scrollbar-width:none}
 #imgapp .im-tools button{border-radius:13px;padding:8px 2px 6px;gap:3px;color:var(--dim);transition:background .18s var(--ease),color .18s}
 #imgapp .im-tools button .ic{display:grid;place-items:center;height:22px} #imgapp .im-tools button .ic .ic{width:21px;height:21px}
 #imgapp .im-tools button .lb{font-size:10.5px;font-weight:600;letter-spacing:-.01em}
 #imgapp .im-tools button:hover{border-color:transparent;background:var(--panel2);color:var(--text)}
 #imgapp .im-tools button.on{background:var(--grad);color:var(--accent-ink);box-shadow:0 8px 20px -12px var(--accent3),inset 0 1px 0 rgba(255,255,255,.35)}
-#imgapp .im-tsep{height:1px;margin:5px 8px;background:var(--line);flex:none}
-#imgapp .im-bar{background:none;border-bottom:1px solid var(--line);padding:11px 14px;gap:7px}
 #imgapp .im-opts{background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);font-size:13px;min-height:46px;gap:4px 14px;padding:6px 14px;line-height:1.35}
 #imgapp .im-opts b{color:var(--text);font-weight:650}
 #imgapp .im-opts .im-o{display:inline-flex;align-items:center;gap:7px;color:var(--dim)} #imgapp .im-opts .im-o input[type=range]{width:110px} #imgapp .im-opts .im-o b{font:600 12px var(--mono);min-width:40px;color:var(--accent-text,var(--accent))}
@@ -78,4 +69,3 @@
 #imgapp .im-side{border-left:1px solid var(--line)}
 #imgapp .im-clip{margin:6px 2px 2px;font-size:13px} #imgapp .im-clipmk{color:var(--accent);font-weight:800}
 :root[data-theme=light] #imgapp .im-view{background:#101020}
-:root.lite #imgapp .im-tools,:root.lite #imgapp .im-center,:root.lite #imgapp .im-side{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--panel)}

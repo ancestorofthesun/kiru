@@ -1,6 +1,3 @@
-/* =====================================================================================
-   TIMELINE: Tap to Sync (A1 plays, Space drops markers), beats -> markers, Auto Reframe, Proxy toggle
-   ===================================================================================== */
 TL.tap = null;
 function tlTapStart(mode) {
   mode = mode === 'cut' ? 'cut' : 'sync';
@@ -13,7 +10,7 @@ function tlTapStart(mode) {
 }
 function tlTapHit() {
   const f = tlFrame();
-  if (TL.tap.mode === 'cut') {                          // every video clip under the playhead (and its own sound) is cut in two there
+  if (TL.tap.mode === 'cut') {
     let n = 0;
     for (const c of TL.clips.slice()) {
       if (!tlIsV(c.track) || c.text || c.adj || !(f > c.start && f < c.start + c.dur) || (TL.tracks[c.track] || {}).lock) continue;
@@ -35,7 +32,6 @@ function tlTapDone() {
 function tlTapStop() { if (TL.playing) tlPause(); else if (TL.tap) tlTapDone(); }
 $('#tl-tap').onclick = () => TL.tap ? tlTapStop() : tlTapStart('sync');
 $('#tl-tapcut').onclick = () => TL.tap ? tlTapStop() : tlTapStart('cut');
-/* Beat thumps: on every marker, each video clip there punches in (fast attack, eased release), as ordinary Scale keyframes */
 $('#tl-thumps').onclick = e => {
   if (!TL.markers.length) { tlMsg('No markers yet: tap them with Tap to Sync, or press Beat markers first.'); toast('No markers yet: use <b>Tap to Sync</b> or <b>Beat markers</b> first, then Thumps on markers.', 'bad'); return; }
   const amt = e.shiftKey ? 0.16 : 0.08, rel = e.shiftKey ? 9 : 7; let n = 0;
@@ -48,10 +44,8 @@ $('#tl-thumps').onclick = e => {
   if (!n) { TL.undo.pop(); tlMsg('No video clip sits under the markers.'); return; }
   tlChanged(); toast(`<b>${n}</b> beat thump${n === 1 ? '' : 's'} added (Scale keyframes, ${Math.round(amt * 100)}% punch). Ctrl+Z takes them off.`, 'ok');
 };
-/* Slam: what a scripted edit does on a beat. One Adjustment Layer over everything (zoom, tilt, jolt as keyframes; zoom blur and colour split only
-   on the hit frames) and one white layer whose opacity jumps on every 4th hit. Both are ordinary layers: nothing below them is touched. */
-function tlSlamKeys(marks, dur, o) {          // marks = local frames -> { scale, pos, rot, hit, big }
-  const W = tlW(), H = tlH(), a = o.amt, R = tlRnd(o.seed || 41), sc = [], ps = [], ro = [], hit = [], big = [], base = 100 + 3.2 * a;      // (a little headroom, so the tilt never shows an edge)
+function tlSlamKeys(marks, dur, o) {
+  const W = tlW(), H = tlH(), a = o.amt, R = tlRnd(o.seed || 41), sc = [], ps = [], ro = [], hit = [], big = [], base = 100 + 3.2 * a;
   const at = new Map(); marks.forEach((k, i) => at.set(k, i)); let cur = null;
   for (let k = 0; k < dur; k++) {
     if (at.has(k)) { const i = at.get(k), hv = (i + (o.phase || 0)) % 4 === 0; cur = { k, p: hv ? 1 : 0.62, dir: i % 2 ? 1 : -1, x: R() * 2, y: R() * 2 }; hit.push([k, k + (hv ? 2 : 1)]); if (hv) big.push(k); }
@@ -74,7 +68,6 @@ function tlSlam(marks, o) {
   if (o.flash > 0 && K.big.length) tlFlashLayer(f0, dur, K.big, o.flash);
   tlChanged(); return marks.length;
 }
-/* a white picture over everything whose opacity jumps up on the given frames and is gone 4 frames later */
 function tlFlashLayer(start, dur, hits, op, col) {
   const name = `flash-${(col || '#ffffff').slice(1)}.png`, place = m => {
     const V = tlVRows().slice().reverse(), free = t => !TL.clips.some(q => q.track === t && q.start < start + dur && q.start + q.dur > start); let last = -1; V.forEach((t, i) => { if (!free(t)) last = i; });
@@ -97,7 +90,7 @@ $('#tl-slam').onclick = e => {
 $('#tl-autobeats').onclick = async () => {
   const c = tlSelClip(); if (!c) return; const m = tlMediaOf(c), btn = $('#tl-autobeats');
   if (!(m.kind === 'audio' || m.audio)) { tlMsg('This clip has no sound.'); return; }
-  btn.disabled = true; btn.textContent = '♫ Finding beats…';
+  btn.disabled = true; tlMsg('Finding beats…');
   try {
     const r = await fetch(m.kind === 'audio' ? `/api/audio/${m.id}/beats` : `/api/clip/${m.id}/beats`, { method: 'POST' }), j = await r.json();
     if (!r.ok) throw new Error(j.error);
@@ -125,13 +118,12 @@ $('#tl-reframe').onclick = async () => {
   btn.disabled = false; btn.innerHTML = '&#10530; Auto Reframe';
 };
 TL.proxyLvl = TL.pres > 1 ? TL.pres : 2;
-function tlProxyPaint() { const on = TL.pres > 1; for (const id of ['#tl-proxy', '#top-proxy']) { $(id).classList.toggle('on', on); $(id).textContent = on ? `Proxy: ON (${TL.pres === 2 ? '½' : '¼'})` : 'Proxy: OFF'; } }
+function tlProxyPaint() { const on = TL.pres > 1; for (const id of ['#tl-proxy', '#top-proxy']) { $(id).classList.toggle('on', on); ($(id).querySelector('span') || $(id)).textContent = on ? `Proxy: ON (${TL.pres === 2 ? '½' : '¼'})` : 'Proxy: OFF'; } }
 $('#top-proxy').onclick = () => $('#tl-proxy').click();
 $('#tl-proxy').onclick = () => { if (TL.pres > 1) { TL.proxyLvl = TL.pres; TL.pres = 1; } else TL.pres = TL.proxyLvl || 2;
   $('#tl-pres').value = String(TL.pres); try { localStorage.setItem('videoedit.tlpres', TL.pres); } catch (er) {} tlProxyPaint(); TL.dirtyTL = true; tlPaintBin(); };
 $('#tl-pres').addEventListener('change', () => { if (TL.pres > 1) TL.proxyLvl = TL.pres; tlProxyPaint(); });
 tlProxyPaint();
-/* ---------------------------------------------------------------- toolbar, transport, keys */
 function tlSetTool(t) { TL.tool = t; $('#tl-tools').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); TL.dirtyTL = true; }
 $('#tl-tools').onclick = e => { const b = e.target.closest('button'); if (b) tlSetTool(b.dataset.t); };
 function tlToggleSnap() { TL.snap = !TL.snap; $('#tl-snap').classList.toggle('on', TL.snap); }
@@ -143,14 +135,14 @@ $('#tl-beats').onclick = async () => {
   let c = tlSelClip(); const isAud = x => x && (tlMediaOf(x).kind === 'audio' || x.audioOnly);
   if (!isAud(c)) c = tlTrackClips('A1').find(isAud) || tlTrackClips('A2').find(isAud);
   if (!c) { tlMsg('Put a song on A1 (or select an audio clip) first.'); return; }
-  const m = tlMediaOf(c), btn = $('#tl-beats'); btn.disabled = true; btn.textContent = '♫ Finding beats…';
+  const m = tlMediaOf(c), btn = $('#tl-beats'); btn.disabled = true; tlMsg('Finding beats…');
   try {
     const r = await fetch(`/api/audio/${m.id}/beats`, { method: 'POST' }), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     TL.beats = j.beats.map(b => c.start / FPS + (b - c.in) / c.speed).filter(t => t >= c.start / FPS && t < (c.start + c.dur) / FPS);
     tlMsg(`${TL.beats.length} beat markers (${j.bpm} BPM) - clips now snap to them.`);
   } catch (e) { tlMsg('Beat detection failed: ' + e.message); }
-  btn.disabled = false; btn.innerHTML = '&#9835; Beat markers'; TL.dirtyTL = true;
+  btn.disabled = false; TL.dirtyTL = true;
 };
 $('#tl-undo').onclick = tlUndo; $('#tl-redo').onclick = tlRedo;
 $('#tl-zoom').addEventListener('input', e => tlSetZoom(4 * Math.pow(900 / 4, +e.target.value / 1000), tlXof(TL.t * FPS)));
@@ -165,7 +157,7 @@ $('#tl-next').onclick = () => { if (TL.playing) tlPause(); tlSeekF(tlFrame() + 1
 function tlSetOrient(o) {
   if (!ASPECTS[o] || o === TL.orient) return; tlPush();
   const W0 = tlW(), H0 = tlH(); TL.orient = o;
-  const dx = (tlW() - W0) / 2, dy = (tlH() - H0) / 2;      // keep things centred in the new shape
+  const dx = (tlW() - W0) / 2, dy = (tlH() - H0) / 2;
   for (const c of TL.clips) { c.p.pos = [c.p.pos[0] + dx, c.p.pos[1] + dy]; if (c.kf.pos) c.kf.pos.forEach(e2 => { e2[1] = [e2[1][0] + dx, e2[1][1] + dy]; }); }
   tlPaintSeq(); tlChanged();
 }
@@ -173,7 +165,6 @@ function tlPaintSeq() {
   $('#tl-seqinfo').textContent = `Sequence · ${tlW()}×${tlH()} · ${tlFps()} fps`;
   if (tlActive()) paintAspect(TL.orient);
 }
-/* ---- Timeline keyboard layout (Settings): Premiere or DaVinci keys, each action can be given another key */
 const KEY_ACTS = [['select', 'Selection tool'], ['razor', 'Razor / Blade tool'], ['split', 'Split at the playhead'], ['snap', 'Snap on / off'], ['marker', 'Add a marker'], ['text', 'Add text'],
   ['markIn', 'Mark In'], ['markOut', 'Mark Out'], ['clearMarks', 'Clear In / Out'], ['freeze', 'Freeze Frame'], ['adj', 'Add an Adjustment Layer'], ['fit', 'Fit the timeline'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom out'],
   ['full', 'Full screen preview'], ['zen', 'Zen mode'], ['nextEdit', 'Go to the next cut'], ['prevEdit', 'Go to the previous cut'], ['selAtPlayhead', 'Select the clip under the playhead']];
@@ -204,7 +195,6 @@ const TL_ACT = {
   markOut: () => { tlPush(); const f = tlFrame(); TL.markOut = f + 1; if (TL.markIn != null && TL.markIn >= f + 1) TL.markIn = null; TL.dirtyTL = true; toast(`Out mark at ${tlTC(f + 1)}`, 'ok'); },
   clearMarks: () => { if (TL.markIn != null || TL.markOut != null) { TL.markIn = TL.markOut = null; TL.dirtyTL = true; toast('In / Out marks cleared.', 'ok'); } },
 };
-/* every action a key can start has a name: the keys call tlDo(name), so a macro can record the names and play them back */
 Object.assign(TL_ACT, {
   play: () => tlPlay(), undo: () => tlUndo(), redo: () => tlRedo(), copy: () => tlClipKey('c'), cut: () => tlClipKey('x'), paste: () => tlClipKey('v'), duplicate: () => tlClipKey('d'),
   back1: () => { if (TL.playing) tlPause(); tlSeekF(tlFrame() - 1); }, fwd1: () => { if (TL.playing) tlPause(); tlSeekF(tlFrame() + 1); },
@@ -230,7 +220,6 @@ function macroStop(keep) { const steps = MACRO.rec || []; MACRO.rec = null; macr
   if (!steps.length) { toast('Nothing was recorded: a macro records the things you do <b>with keys</b> in the Timeline.', 'bad'); return; }
   SET.macros = SET.macros || []; SET.macros.push({ name: 'Macro ' + (SET.macros.length + 1), key: '', steps }); setSave(); setOpen(); SETK.waitM = SET.macros.length - 1; setPaint();
   const box = $('#set-macros'); if (box) box.scrollIntoView({ block: 'center' }); }
-/* Full Screen preview (F) and Zen mode: only the Program monitor is left; Esc brings everything back */
 function tlViewMode(mode) {
   document.body.classList.toggle('tl-full', mode === 'full'); document.body.classList.toggle('tl-zen', mode === 'zen');
   try { const b = kShell(); if (b && b.full) b.full(!!mode); } catch (e) {}
@@ -239,7 +228,7 @@ function tlViewMode(mode) {
   TL.dirtyTL = true; requestAnimationFrame(() => { TL.dirtyTL = true; });
 }
 function tlViewExit() { if (!document.body.classList.contains('tl-full') && !document.body.classList.contains('tl-zen')) return false; tlViewMode(null); return true; }
-function keysPaint() {            // the keys shown on the Timeline's own buttons follow the layout
+function keysPaint() {
   const set = (sel, act, tip) => { const b = $(sel); if (!b) return; const kb = b.querySelector('kbd'); if (kb) kb.textContent = keyLabel(act); if (tip) b.title = tip.replace('%', keyLabel(act)); };
   set('#tl-tools [data-t=select]', 'select', 'Selection tool (%): move clips, drag edges to trim'); set('#tl-tools [data-t=razor]', 'razor', 'Razor tool (%): click a clip to cut it');
   set('#tl-addtext', 'text', 'Add a text layer at the playhead (%)');
@@ -253,29 +242,27 @@ window.addEventListener('keydown', e => {
   const ae = document.activeElement, k = e.key.toLowerCase(), C = e.ctrlKey || e.metaKey;
   const typing = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && /^(text|number|search)$/i.test(ae.type)));
   if (typing || e.key === 'F1') return;
-  if (TL.tap) {                                       // Tap to Sync: Space = a marker on the beat, Esc = stop
+  if (TL.tap) {
     if (e.code === 'Space') { e.preventDefault(); if (ae && ae.blur) ae.blur(); if (!e.repeat) tlTapHit(); return; }
     if (e.key === 'Escape') { e.preventDefault(); tlTapStop(); return; }
   }
   if (e.key === 'Escape' && tlViewExit()) { e.preventDefault(); return; }
   { const mc = macroOfKey(e); if (mc) { e.preventDefault(); if (!e.repeat) macroRun(mc); return; } }
-  if (e.code === 'Space') { e.preventDefault(); if (ae && ae.blur) ae.blur(); if (!e.repeat) tlDo('play'); return; }      // one tap = one play / pause, however long the key is held
+  if (e.code === 'Space') { e.preventDefault(); if (ae && ae.blur) ae.blur(); if (!e.repeat) tlDo('play'); return; }
   if (C && k === 'z') { e.preventDefault(); tlDo(e.shiftKey ? 'redo' : 'undo'); return; }
   if (C && k === 'y') { e.preventDefault(); tlDo('redo'); return; }
   if (C && !e.shiftKey && (k === 'c' || k === 'x' || k === 'v' || k === 'd')) { e.preventDefault(); tlDo({ c: 'copy', x: 'cut', v: 'paste', d: 'duplicate' }[k]); return; }
   { const act = keyAct(e); if (act) { e.preventDefault(); if (!e.repeat || act === 'zoomIn' || act === 'zoomOut') tlDo(act); return; } }
-  { const cb = keyCombo(e); if (cb === '\\' || cb === 'shift+z') { e.preventDefault(); tlDo('fit'); return; } }          // Zoom to Fit: both keys, in every layout (unless you gave one of them to something else)
+  { const cb = keyCombo(e); if (cb === '\\' || cb === 'shift+z') { e.preventDefault(); tlDo('fit'); return; } }
   if (C || e.altKey) return;
   if (k.startsWith('arrow') && ae && ae.tagName === 'INPUT') return;
   if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); tlDo((k === 'arrowleft' ? 'back' : 'fwd') + (e.shiftKey ? '5' : '1')); return; }
   if (k === 'home') { tlDo('home'); return; } if (k === 'end') { tlDo('end'); return; }
-  if (k === 'delete' || k === 'backspace') { if (tlSelClip()) { e.preventDefault(); tlDo(e.shiftKey ? 'rippleDel' : 'liftDel'); } return; }          // Shift+Delete: Ripple Delete (closes the gap). Delete / Backspace: Lift (leaves the gap)
+  if (k === 'delete' || k === 'backspace') { if (tlSelClip()) { e.preventDefault(); tlDo(e.shiftKey ? 'rippleDel' : 'liftDel'); } return; }
   if (k === 'k') { if (TL.playing) tlPause(); return; } if (k === 'l') { if (!TL.playing) tlPlay(); return; } if (k === 'j') { if (TL.playing) tlPause(); tlSeekF(Math.max(0, tlFrame() - (e.shiftKey ? 5 : 1) * FPS)); return; }
   if (k === 'escape') { TL.sel = null; tlChanged(); return; }
 }, true);
 
-/* ---------------------------------------------------------------- render */
-/* for the render: every transition gets its frames as two short clips of their own (tail of the outgoing clip, head of the incoming one) */
 function tlTrPieces(clips) {
   const ws = clips.map(c => tlTrOf(c, clips)).filter(Boolean); if (!ws.length) return clips;
   const body = new Map(), out = [], cut = (c, f) => { const [L, R] = tlSplitAt(c, f); L.p.fadeOut = 0; R.p.fadeIn = 0; delete L.xfo; delete R.xfi; return [L, R]; };
@@ -300,7 +287,7 @@ function tlPlan(clips) {
       return { mb: mbOf(c), track: c.track, media: m.id, kind: m.kind === 'audio' ? 'audio' : 'clip', start: c.start, dur: c.dur, in: c.in, speed: c.speed, trp: c.trp || null,
         p: { ...c.p, crop: { ...c.p.crop }, ...(pB ? { bgr: pB } : {}), ...(tlIsV(c.track) && tlMutedA(c.track) ? { mute: true } : {}) }, kf: c.kf, ke: c.ke || {}, fx: c.fx || [], flow: c.flow !== false, curve: tlCurveOn(c) ? { on: true, v: c.curve.v, u: curveU(c.curve), ease: c.curve.ease !== false } : null }; }) };
 }
-function tlRangeClips() {            // the clips between the In and Out marks, moved to start at 0
+function tlRangeClips() {
   const a = TL.markIn != null ? TL.markIn : 0, b = TL.markOut != null ? TL.markOut : tlSeqEnd(); let list = JSON.parse(JSON.stringify(TL.clips));
   const cut = f => { let out = []; for (const c of list) out = out.concat(f > c.start && f < c.start + c.dur ? tlSplitAt(c, f) : [c]); list = out; };
   cut(a); cut(b); return list.filter(c => c.start >= a && c.start + c.dur <= b).map(c => { c.start -= a; return c; });
@@ -314,12 +301,12 @@ async function tlRender() {
   ov.classList.remove('hidden'); ovState('rendering'); $('#ov-eta').textContent = ''; poll.eta = null;
   $('#ov-title').textContent = 'Exporting the timeline'; $('#ov-fill').style.width = '0%'; $('#ov-pct').textContent = '0%';
   $('#ov-meta').textContent = 'starting…'; $('#ov-note').textContent = '';
-  const r = await fetch('/api/tl/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tlPlan(tlExportClips())) });
+  let plan; try { plan = mlAny(tlExportClips()) ? await tlBake(tlExportClips()) : tlPlan(tlExportClips()); } catch (e) { $('#ov-title').textContent = T(e.message === 'stop' ? 'Export stopped' : 'Can’t export'); $('#ov-note').textContent = e.message === 'stop' ? '' : e.message; ovState('error'); return; }
+  const r = await fetch('/api/tl/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) });
   const j = await r.json();
   if (!r.ok) { $('#ov-title').textContent = 'Can’t export'; $('#ov-note').textContent = j.error; ovState('error'); return; }
   job = j.id; poll();
 }
-/* ---- export dialog: the same formats, sizes and presets as Beat Sync (shared S.exp) */
 function tlExportPaint() {
   const E = S.exp, ow = Math.floor(tlW() * E.scale / 2) * 2, oh = Math.floor(tlH() * E.scale / 2) * 2, T = tlSeqEnd();
   $('#tx-sub').textContent = `${ow}×${oh} · 30 fps · ${tlTC(T)} long`;
@@ -347,29 +334,27 @@ $('#tx-q').onclick = e => { const b = e.target.closest('button'); if (b) { S.exp
 $('#tx-scale').onclick = e => { const b = e.target.closest('button'); if (b) { S.exp.scale = +b.dataset.s; tlExportPaint(); } };
 $('#tl-render').onclick = () => { tlExportClose(); tlRender(); };
 
-/* ---------------------------------------------------------------- loop */
 function tlLoop() {
   if (!tlActive()) { TL.looping = false; tlEls.forEach(r => r.el.pause()); return; }
   TL.looping = true;
   try {
     if (TL.playing) {
       TL.t = TL.t0 + (performance.now() - TL.p0) / 1000;
-      const pv = TL.prv;                                   // a preset preview: play the animation once, then go back
+      const pv = TL.prv;
       if (pv && tlFrame() >= pv.end) { tlPause(); tlSeekF(pv.back); }
       if (tlFrame() >= tlSeqEnd()) { TL.t = Math.max(0, tlSeqEnd() - 1) / FPS; tlPause(); }
-      const PX = tlXof(TL.t * FPS), w = tlArea.clientWidth;          // page along while playing
+      const PX = tlXof(TL.t * FPS), w = tlArea.clientWidth;
       if (PX > w - 40) { TL.view.x0 = clamp(TL.t - 40 / TL.view.pps, 0, tlScrollMax() + 1e9); }
       TL.dirtyTL = true;
       if ((TL.fxTick = (TL.fxTick || 0) + 1) % 6 === 0) tlPaintFx();
     }
-    tlSync(); tlDrawMonitor();
+    if (!TPLX.on) { tlSync(); tlDrawMonitor(); }
     if (TL.dirtyTL) { tlDrawTimeline(); TL.dirtyTL = false; }
   } catch (err) { console.error(err); }
   requestAnimationFrame(tlLoop);
 }
 window.addEventListener('resize', () => { TL.dirtyTL = true; });
 tlPaintBin(); tlPaintFx(); tlPaintUndo();
-/* ---------------------------------------------------------------- speed graph editor (Time Remapping) */
 const tlCg = $('#tl-cg'), tlCgx = tlCg.getContext('2d'); let tlCgDrag = null;
 const tlCgClip = () => { const c = tlSelClip(); if (!c || c.text || c.audioOnly || tlMediaOf(c).kind === 'photo' || tlMediaOf(c).kind === 'audio') return null; if (!c.curve) c.curve = { on: false, v: [1, 1, 1, 1], ease: true }; return c; };
 function tlCgGeom() { const w = tlCg.clientWidth || 300, h = tlCg.clientHeight || 132, pl = 34, pr = 14, pt = 12, pb = 18;

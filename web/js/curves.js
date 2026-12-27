@@ -1,11 +1,7 @@
-/* ---- Colour grading, part 2: RGB Curves and HSL Secondary (one colour range changed on its own), for the Timeline and Beat Sync.
-   Both live in the clip's / cut's grade: gr.cv = { m, r, g, b: [[x, y], ...] (0..1, with both ends) }, gr.hsl = { c, range, soft, h, s, l }.
-   They become one 3D LUT (33 points a side), worked out the same way here and in app.py (grade_lut): monotone cubic curves, then
-   the HSL change weighted by how close a pixel's hue is to the picked colour. Beat Sync's LUT also carries Lift / Gamma / Gain. */
 const GR_CH = [['m', 'RGB'], ['r', 'Red'], ['g', 'Green'], ['b', 'Blue']];
 const grCvOn = cv => !!cv && GR_CH.some(([k]) => Array.isArray(cv[k]) && cv[k].length >= 2 && cv[k].some(p => Math.abs(p[0] - p[1]) > 1e-4));
 const grHslOn = h => !!h && h.on !== false && (Math.abs(+h.h || 0) > 0.01 || Math.abs(+h.s || 0) > 0.01 || Math.abs(+h.l || 0) > 0.01);
-function grCurveFn(pts) {                 // Fritsch-Carlson monotone cubic through the points (= app.py _mono_curve)
+function grCurveFn(pts) {
   const P = (pts || []).map(p => [clamp(+p[0], 0, 1), clamp(+p[1], 0, 1)]).sort((a, b) => a[0] - b[0]).filter((p, i, A) => !i || p[0] - A[i - 1][0] > 1e-4);
   if (P.length < 2) return x => x;
   const n = P.length, x = P.map(p => p[0]), y = P.map(p => p[1]), d = [], m = new Array(n).fill(0);
@@ -35,7 +31,6 @@ function grHslFn(H) {
     return grHsl2rgb(h + dh * w, s2, l2);
   };
 }
-/* the grade as one LUT (null = nothing to do here). lgg: Lift / Gamma / Gain go in too (Beat Sync); the Timeline does them as a filter */
 const GR_LUTS = new Map();
 function grLut(gr, lgg) {
   if (!gr) return null;
@@ -68,7 +63,6 @@ function grLut(gr, lgg) {
   }
   hit = { size: N, data: T, name: 'grade' }; if (GR_LUTS.size > 40) GR_LUTS.clear(); GR_LUTS.set(sig, hit); return hit;
 }
-/* ---- the panel (curves editor + HSL secondary; Beat Sync also gets the three wheels) */
 const GR_CV0 = () => ({ m: [[0, 0], [1, 1]], r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]] });
 const GR_HSL0 = () => ({ on: true, c: '#e8402a', range: 25, soft: 25, h: 0, s: 0, l: 0 });
 function grHTML(pf, wheels) {
@@ -86,7 +80,6 @@ function grHTML(pf, wheels) {
     ${[['range', 'Range', 1, 90, '°'], ['soft', 'Softness', 0, 90, '°'], ['h', 'Hue', -180, 180, '°'], ['s', 'Saturation', -100, 100, ''], ['l', 'Luminance', -100, 100, '']]
       .map(([k, n, lo, hi, u]) => `<div class="srow"><span class="sl">${n}</span><input type="range" data-grh="${k}" min="${lo}" max="${hi}" step="1"><span class="val" data-grhv="${k}" data-u="${u}"></span></div>`).join('')}</div>`;
 }
-/* one set of listeners per panel: get() -> { gr (made if needed), before(), changed() } */
 function grWire(root, get) {
   const st = { ch: 'm', drag: null };
   const G = () => get(true);
@@ -162,7 +155,6 @@ function grPaint(root, o, st, keepHsl) {
   root.querySelectorAll('[data-grhv]').forEach(el => { const k = el.dataset.grhv, v = H0[k]; el.textContent = (k === 's' || k === 'l' || k === 'h') && v > 0 ? '+' + v + el.dataset.u : v + el.dataset.u; });
   const t1 = root.querySelector('[data-grt="cv"]'), t2 = root.querySelector('[data-grt="hsl"]'); if (t1) t1.classList.toggle('hidden', !grCvOn(gr.cv)); if (t2) t2.classList.toggle('hidden', !grHslOn(gr.hsl));
 }
-/* ---- Timeline: curves + HSL under the wheels of Color */
 (function () {
   const box = $('#tl-s-color .advbody'); if (!box) return;
   const div = document.createElement('div'); div.className = 'gr-root'; div.dataset.grroot = 'tl'; div.innerHTML = grHTML('tl', false);
@@ -171,9 +163,8 @@ function grPaint(root, o, st, keepHsl) {
     return { gr, before: () => { if (!grWire.pushedTl) { tlPush(); grWire.pushedTl = true; setTimeout(() => { grWire.pushedTl = false; }, 400); } },
       changed: live => { if (c.p.grade) Object.assign(c.p.grade, gradeArrays(c.p.grade.w || GRW0())); TL.dirtyTL = true; $('#tl-col-tag').classList.toggle('hidden', !tlGradeOn(c.p.grade)); } }; });
   const paint0 = tlPaintColor;
-  tlPaintColor = function (c) { paint0(c); grPaint(div, { gr: (c && c.p.grade) || {} }); };          // eslint-disable-line no-func-assign
+  tlPaintColor = function (c) { paint0(c); grPaint(div, { gr: (c && c.p.grade) || {} }); };
 })();
-/* ---- Beat Sync: a Colour section in the cut panel (wheels, curves, HSL) */
 function bsGradeOn(rec) { const gr = rec && rec.grade; return !!gr && (grCvOn(gr.cv) || grHslOn(gr.hsl) || (gr.w && ['lift', 'gamma', 'gain'].some(k => gr.w[k].x || gr.w[k].y || gr.w[k].l))); }
 (function () {
   const fxb = $('#fx-box'); if (!fxb) return;
@@ -185,6 +176,6 @@ function bsGradeOn(rec) { const gr = rec && rec.grade; return !!gr && (grCvOn(gr
   grWire(root, get);
   $('#bsgr-reset').onclick = () => { const s = selSec(), rec = s && recOf(s); if (!rec || !rec.grade) return; pushUndo(); delete rec.grade; grPaint(root, { gr: {} }); $('#bsgr-tag').classList.add('hidden'); autosaveSoon(); };
   const paint0 = paintCutCard;
-  paintCutCard = function () { paint0(); const s = selSec(), rec = s && recOf(s); grPaint(root, { gr: (rec && rec.grade) || {} }); $('#bsgr-tag').classList.toggle('hidden', !bsGradeOn(rec)); };   // eslint-disable-line no-func-assign
+  paintCutCard = function () { paint0(); const s = selSec(), rec = s && recOf(s); grPaint(root, { gr: (rec && rec.grade) || {} }); $('#bsgr-tag').classList.toggle('hidden', !bsGradeOn(rec)); };
 })();
 function bsGradeApply(cv, gr) { const L = grLut(gr, true); if (!L) return; const out = lutCanvas(cv, L, ''); const x = cv.getContext('2d'); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.globalCompositeOperation = 'copy'; x.drawImage(out, 0, 0, cv.width, cv.height); x.restore(); }

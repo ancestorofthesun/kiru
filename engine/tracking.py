@@ -12,14 +12,8 @@ from .config import app, CLIPS, UPLOAD_DIR
 from .helpers import _fnum, err, NO_WINDOW
 from .render import card_art, card_layout, card_spec
 
-# ---------------------------------------------------------------------------
-# Motion tracking (Timeline): a square on a video follows what is inside it, frame by frame (position, size, turn).
-# Pyramidal Lucas-Kanade on corner points inside the square gives a sub-pixel, steady move plus its scale / turn
-# (a similarity fitted with RANSAC); a CSRT tracker runs beside it and pulls the square back when the points slip off.
-# The result is one sample per source frame: [centre x, centre y, scale, turn (deg), ok], in the media's own pixels.
-# ---------------------------------------------------------------------------
 MTRACK_JOBS = {}
-MTRACK_WORK = 960               # the long side frames are tracked at (sub-pixel point tracking keeps it precise)
+MTRACK_WORK = 960
 
 
 class _PointTracker:
@@ -87,11 +81,11 @@ class _PointTracker:
             self.s *= lk[2]
             self.r += lk[3]
             if cs and np.hypot(cs[0] - self.cx, cs[1] - self.cy) > 0.45 * max(self.w, self.h) * self.s:
-                self.cx, self.cy = cs                # the points slid off what was tracked: the CSRT square still has it
+                self.cx, self.cy = cs
         elif cs:
             self.cx, self.cy = cs
         else:
-            ok = 0                                    # lost: hold where it was
+            ok = 0
         self.prev = cur
         return ok
 
@@ -129,7 +123,7 @@ def mtrack_run(job, path, v0, fr, iref, lo, hi, box, way):
     H, W = first.shape[:2]
     ws = min(1.0, MTRACK_WORK / max(W, H))
     fx, fy = W / max(1.0, float(job["mw"])), H / max(1.0, float(job["mh"]))
-    kx, ky = ws * fx, ws * fy                         # media px -> working px
+    kx, ky = ws * fx, ws * fy
     out = job["smp"]
     total = max(1, (hi - iref if way in ("fwd", "both") else 0) + (iref - lo if way in ("back", "both") else 0))
     done = [0]
@@ -200,7 +194,7 @@ def api_mtrack():
     if len(box) < 6 or not (1 < fr < 241) or mw <= 0 or mh <= 0 or hi < lo or hi - lo > 241 * 180:
         return err("Bad tracking request.")
     way = d.get("way") if d.get("way") in ("fwd", "back", "both") else "fwd"
-    for j in MTRACK_JOBS.values():                      # one at a time: a new one stops the old
+    for j in MTRACK_JOBS.values():
         if j.get("status") == "processing":
             j["cancel"] = True
     path = c["path"] if os.path.isabs(c["path"]) else os.path.join(UPLOAD_DIR, os.path.basename(c["path"]))

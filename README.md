@@ -11,10 +11,15 @@ Kiru is a free video and image editor for your PC. Give it a song and your clips
 ## What's inside
 
 - **Beat Sync** — load a song, drop in your clips, and Kiru lines every cut up with the music. A built-in guide walks you through your first edit.
+- **Templates** — fifty finished edits with empty spots. Put your clips in, change the words, add the song, done.
 - **Timeline** — a full multi-track editor with keyframes, effects, text, green screen and motion blur.
 - **Image Editor** — layers, cut-outs, text and layer styles for thumbnails and posters.
 - **Puppet** — cut any character into pieces and make it dance, with ready-made moves or your own poses.
 - **Animation** — whole scenes and music videos from your own pictures and sprite sheets, where everything bounces to the beat.
+- **Download** — paste a link from almost any site and get the video, the sound or the pictures. Whole playlists and profiles too.
+- **Find clips** — search anime clips, character pictures and scene packs, watch them, and add them to your edit.
+
+![Templates](docs/screenshots/templates.jpg)
 
 ![Timeline](docs/screenshots/timeline.jpg)
 

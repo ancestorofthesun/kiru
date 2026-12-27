@@ -13,18 +13,16 @@ from .background import parse_bgr
 from .color import parse_grade
 from .motion import feel_parse, txa_norm
 
-TL_TRACKS_V = tuple(f"V{i}" for i in range(1, 41))    # V1 at the bottom; the page adds / removes tracks (up to 40 + 12: a Beat Sync edit with split screens, overlays and text needs many)
+TL_TRACKS_V = tuple(f"V{i}" for i in range(1, 41))
 TL_TRACKS_A = tuple(f"A{i}" for i in range(1, 13))
 TL_MAX_CLIPS = 5000
 TL_ANCHORS = {"tl": (0, 0), "tc": (.5, 0), "tr": (1, 0), "ml": (0, .5), "mc": (.5, .5),
               "mr": (1, .5), "bl": (0, 1), "bc": (.5, 1), "br": (1, 1)}
-# Effect Controls blend mode -> FFmpeg blend mode (None = plain alpha overlay)
 TL_BLENDS = {"normal": None, "screen": "screen", "multiply": "multiply", "overlay": "overlay",
              "darken": "darken", "lighten": "lighten", "dodge": "dodge", "burn": "burn",
              "hardlight": "hardlight", "softlight": "softlight", "difference": "difference",
              "exclusion": "exclusion", "add": "addition"}
 TL_KF = ("pos", "scale", "scaleW", "scaleH", "rot", "opacity", "volume")
-
 
 
 def tl_tr_ok(t):
@@ -33,7 +31,7 @@ def tl_tr_ok(t):
     return isinstance(t, str) and (t in TR3 or t in CAM_TYPES or t in TL_CAM_X or b in SHAPE_BASE)
 
 
-TL_CAM_X = ("zsync", "punch")       # (Timeline only: Zoom Punch Sync / Zoom Punch as camera moves on a cut)
+TL_CAM_X = ("zsync", "punch")
 
 
 def tl_tr_graph(t, la, lb, n, h1, W, H, chains, key, ez, col=None):
@@ -121,7 +119,7 @@ def subframe_warp(chains, ch, warp, segs, a, tag, still=False):
     if all(K <= 1 for _, _, K in segs):
         return ch + (f",trim=end_frame=1,{still_loop(segs[-1][1])}" if still else "") + warp(f"((in-1)/{FPS})")
     tb = f"settb=1/{FPS},setpts=N"
-    if still:                                # a still picture is prepared once, whatever its layer does afterwards
+    if still:
         ch += ",trim=end_frame=1"
     chains.append(ch + f",{tb},split={len(segs)}" + "".join(f"[{tag}g{i}]" for i in range(len(segs))))
     outs = []
@@ -130,8 +128,6 @@ def subframe_warp(chains, ch, warp, segs, a, tag, still=False):
         if K <= 1:
             chains.append(base + warp(f"((in-1+{s0})/{FPS})") + f",{tb}[{tag}o{i}]")
         else:
-            # one warp runs through all K moments of every frame, then each K pictures are averaged into one. (A warp of its own for every
-            # moment would keep a full-size lookup table each: a dozen moving layers needed several gigabytes.)
             n_ = s1 - s0
             many = (f"[{tag}g{i}]{still_loop(n_ * K)}" if still else
                     base + f",{tb},tpad=stop_mode=clone:stop=1,fps={FPS * K},trim=end_frame={n_ * K},settb=1/{FPS * K},setpts=N")
@@ -159,8 +155,7 @@ def tl_validate(plan):
             raise ValueError("Unknown track.")
         off = bool((tracks.get(tr) or {}).get("off"))
         if off and tr in TL_TRACKS_A:
-            continue                                       # muted audio track
-        # (a hidden video track hides the picture only: its clips' own sound still plays)
+            continue
         mid, kind = c.get("media"), c.get("kind")
         if kind == "text":
             if tr not in TL_TRACKS_V:
@@ -270,7 +265,6 @@ def tl_validate(plan):
     fps = plan.get("fps")
     return {"W": W, "H": H, "total": total, "clips": out, "export": parse_export(plan.get("export")), "duck": duck,
             "fps": fps if fps in (24, 30, 60) else FPS}
-
 
 
 TL_CHAN = ("stereo", "mono", "left", "right")

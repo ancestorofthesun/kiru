@@ -1,32 +1,29 @@
-/* ---------------------------------------------------------------- Template from reference: a finished poster -> layers you can refill */
 const IM_TPL_FALLBACK = { condensed: 'Impact', 'bold-sans': 'Arial Black', sans: 'Arial', serif: 'Georgia', slab: 'Georgia', script: 'Comic Sans MS', marker: 'Comic Sans MS', tech: 'Verdana' };
 const imLoadCv = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => { const c = imCanvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); res(c); }; i.onerror = () => rej(new Error('picture could not be read')); i.src = src; });
-function imAlphaBox(cv) {                       // where the picture actually has pixels
+function imAlphaBox(cv) {
   const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
-function imPhCanvas(cut) {                      // the subject's outline as a grey "Drop image here" spot
+function imPhCanvas(cut) {
   const c = imCanvas(cut.width, cut.height), x = c.getContext('2d'), W = c.width, H = c.height;
   x.drawImage(cut, 0, 0); x.globalCompositeOperation = 'source-in';
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#46506a'); g.addColorStop(1, '#262c3c'); x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.globalCompositeOperation = 'source-atop'; x.globalAlpha = 0.09; x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, W / 50);
   for (let k = -H; k < W; k += Math.max(14, W / 10)) { x.beginPath(); x.moveTo(k, H); x.lineTo(k + H, 0); x.stroke(); }
   x.globalAlpha = 1;
-  const d = cut.getContext('2d').getImageData(0, 0, W, H).data; let best = [0, Math.round(H * 0.6), 0];        // the widest row: the words go there
+  const d = cut.getContext('2d').getImageData(0, 0, W, H).data; let best = [0, Math.round(H * 0.6), 0];
   for (let y = Math.round(H * 0.3); y < H * 0.88; y += Math.max(1, Math.round(H / 60))) { let a = -1, b = -1; for (let px = 0; px < W; px += 2) if (d[(y * W + px) * 4 + 3] > 128) { if (a < 0) a = px; b = px; } if (b - a > best[0]) best = [b - a, y, (a + b) / 2]; }
   const fs = Math.max(14, Math.min(W / 9, best[0] / 8.5)); x.font = `700 ${fs}px "Segoe UI", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillStyle = '#7df0c8'; x.fillText(T('Drop image here'), best[2] || W / 2, best[1]);
   x.font = `500 ${fs * 0.5}px "Segoe UI", Arial, sans-serif`; x.fillStyle = 'rgba(255,255,255,.72)'; x.fillText(T('or double-click'), best[2] || W / 2, best[1] + fs * 0.95);
   return c;
 }
-function imTplPlace(L) {                        // put the letters (not the box around them) exactly where the reference had them
+function imTplPlace(L) {
   const g = L.tpl, b = imAlphaBox(L.cv); if (!g || !b) return;
   const ox = (b.x + b.w / 2 - L.cv.width / 2) * L.sx, oy = (b.y + b.h / 2 - L.cv.height / 2) * L.sy, a = (L.rot || 0) * Math.PI / 180;
-  L.x = g.x - (ox * Math.cos(a) - oy * Math.sin(a)); L.y = g.y - (ox * Math.sin(a) + oy * Math.cos(a));         // (a slanted line: the offset turns with it)
+  L.x = g.x - (ox * Math.cos(a) - oy * Math.sin(a)); L.y = g.y - (ox * Math.sin(a) + oy * Math.cos(a));
 }
-/* The reference's treatment of its subject, applied to YOUR picture: its print colours (a gradient map laid over your picture's
-   light and dark, with the same share of each colour), its stipple / dither, its grain. lk comes from the analysis. */
 function imTplLook(cv, lk) {
   if (!lk || !(lk.palette || lk.grain > 0.05)) return cv;
   const o = imClone(cv), x = o.getContext('2d'), id = x.getImageData(0, 0, o.width, o.height), d = id.data, n = d.length / 4;
@@ -36,10 +33,10 @@ function imTplLook(cv, lk) {
     for (let i = 0; i < n; i++) if (d[i * 4 + 3] > 8) { hist[Math.round(d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114)]++; tot++; }
     const cdf = new Float64Array(256); let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; cdf[v] = (acc - hist[v] / 2) / Math.max(1, tot); }
     const P = lk.palette.map(q => hexRGB(q.color)), sh = lk.palette.map(q => q.share), sum = sh.reduce((a, b) => a + b, 0), pos = []; let c0 = 0;
-    for (const w of sh) { pos.push((c0 + w / 2) / sum); c0 += w; }                       // where each colour sits along dark -> light
+    for (const w of sh) { pos.push((c0 + w / 2) / sum); c0 += w; }
     for (let i = 0; i < n; i++) { const j = i * 4; if (d[j + 3] <= 8) continue;
       let r = cdf[Math.round(d[j] * 0.299 + d[j + 1] * 0.587 + d[j + 2] * 0.114)], k = 0;
-      if (lk.dither) r += (rnd() - 0.5) * 0.3;                                             // stipple: neighbouring colours sprinkle into each other
+      if (lk.dither) r += (rnd() - 0.5) * 0.3;
       while (k < pos.length - 2 && r > pos[k + 1]) k++;
       let t = clamp((r - pos[k]) / Math.max(1e-6, pos[k + 1] - pos[k]), 0, 1); if (lk.dither) t = t < 0.5 ? 0 : 1;
       d[j] = P[k][0] + (P[k + 1][0] - P[k][0]) * t; d[j + 1] = P[k][1] + (P[k + 1][1] - P[k][1]) * t; d[j + 2] = P[k][2] + (P[k + 1][2] - P[k][2]) * t; }
@@ -48,21 +45,19 @@ function imTplLook(cv, lk) {
   x.putImageData(id, 0, 0); return o;
 }
 const imTplLookText = lk => !lk ? '' : [lk.palette ? `${lk.palette.length}-colour print palette` : '', lk.dither ? 'stipple / dither' : '', lk.grain > 0.05 ? `grain ${Math.round(lk.grain * 100)}%` : ''].filter(Boolean).join(' \u00b7 ');
-function imTplFit(L) {                          // size the font so the words are as wide as they were in the reference
+function imTplFit(L) {
   const g = L.tpl; if (!g) return;
-  // the letters get the reference's HEIGHT from the font size, then its WIDTH by squeezing / stretching the layer a little
-  // (so a line set in a narrower or wider font than yours still fills exactly the same box)
   L.sx = L.sy = 1;
-  const fxKeep = [L.t.ol.on, L.t.sh.on, L.t.gl.on]; L.t.ol.on = L.t.sh.on = L.t.gl.on = false;        // measure the bare letters, not their outline / shadow
+  const fxKeep = [L.t.ol.on, L.t.sh.on, L.t.gl.on]; L.t.ol.on = L.t.sh.on = L.t.gl.on = false;
   for (let pass = 0; pass < 2; pass++) { L.tP = null; imRefresh(L); const b = imAlphaBox(L.cv); if (!b) return; L.t.size = clamp(Math.round(L.t.size * g.h / b.h), 6, 2000); }
   L.t.ls = 0; L.tP = null; imRefresh(L);
-  { const b1 = imAlphaBox(L.cv), nch = (L.t.text.split('\n')[0] || '').length;                 // widely spaced type: letter-spacing, not stretched letters
+  { const b1 = imAlphaBox(L.cv), nch = (L.t.text.split('\n')[0] || '').length;
     if (b1 && nch > 2 && g.w > b1.w * 1.08) { L.t.ls = Math.round(clamp((g.w - b1.w) / (nch - 1), 0, L.t.size * 1.2) * 10) / 10; L.tP = null; imRefresh(L); } }
   const b2 = imAlphaBox(L.cv); if (b2) { const kx = g.w / b2.w; if (kx < 0.5 || kx > 2) { L.t.size = clamp(Math.round(L.t.size * kx / clamp(kx, 0.5, 2)), 6, 2000); L.tP = null; imRefresh(L); } L.sx = clamp(g.w / (imAlphaBox(L.cv) || b2).w, 0.5, 2); }
   imTplPlace(L);
-  if (fxKeep.some(Boolean)) { const cx = L.x, cy = L.y; [L.t.ol.on, L.t.sh.on, L.t.gl.on] = fxKeep; L.tP = null; imRefresh(L); L.x = cx; L.y = cy; }       // effects back on, the letters stay put
+  if (fxKeep.some(Boolean)) { const cx = L.x, cy = L.y; [L.t.ol.on, L.t.sh.on, L.t.gl.on] = fxKeep; L.tP = null; imRefresh(L); L.x = cx; L.y = cy; }
 }
-function imTplTextLayer(q, i) {                  // one line of the picture -> an ordinary text layer (font, size, colour, outline, shadow, glow, slant)
+function imTplTextLayer(q, i) {
   const t = imTextDefaults(), m = q.match && q.match[0];
   t.text = q.text; t.font = q.font || IM_TPL_FALLBACK[q.look] || 'Arial'; t.bold = q.font ? /bold|black|heavy/i.test(m.style || '') || (q.bold && !/regular|book|light/i.test(m.style || '')) : !!q.bold;
   t.color = q.color; t.align = 'center'; t.size = Math.max(10, Math.round(q.h * 1.3));
@@ -73,15 +68,13 @@ function imTplTextLayer(q, i) {                  // one line of the picture -> a
   const L = imNewLayer('text', { t, x: q.x, y: q.y, rot: q.rot || 0, name: 'Text \u00b7 ' + q.text.slice(0, 20), tpl: { ref: q.text, x: q.x, y: q.y, w: q.w, h: q.h, i } });
   imTplFit(L); return L;
 }
-/* Lettering that is really a logo (no font comes close, or it is slanted display type) stays a picture unless you say otherwise */
-const imTplLogoLike = (q, H) => { const sc = q.match && q.match[0] ? q.match[0].score : 0; return sc < 0.36 || (q.ink_std > 20 && q.h >= 16 && sc < 0.66) ||          // (letters filled with a gradient, chrome or a texture are artwork)
+const imTplLogoLike = (q, H) => { const sc = q.match && q.match[0] ? q.match[0].score : 0; return sc < 0.36 || (q.ink_std > 20 && q.h >= 16 && sc < 0.66) ||
   (sc < 0.42 && q.h > 0.04 * H) || (Math.abs(q.rot || 0) > 8 && sc < 0.5); };
-/* "This IS text": select it (Marquee, Lasso, Selection Brush - a rough circle is enough) and every line inside becomes an editable text layer */
 async function imSelToText() {
   if (!IM.sel) return imMsg('First select the words: Marquee (M) for a box, Lasso (L) to circle them roughly.');
   let L = imLayer(); if (!L || L.type !== 'image' || L.ph) L = IM.layers.find(z => z.type === 'image' && z.visible && !z.ph) || null;
   if (!L) return imMsg('There is no picture layer to read.');
-  { const T0 = IM.tpl, bx = IM.sel.bbox; let n = 0;                 // lettering Kiru had left as a picture ("logo") inside the selection: you say it is text, so it becomes text
+  { const T0 = IM.tpl, bx = IM.sel.bbox; let n = 0;
     if (T0 && T0.keep) for (const i of Object.keys(T0.keep)) { const q = T0.texts[i]; if (q && q.x >= bx.x && q.x <= bx.x + bx.w && q.y >= bx.y && q.y <= bx.y + bx.h) { if (!n) imPush();
       const P = IM.layers.find(z => z.id === T0.keep[i]), Lt = IM.layers.find(z => z.id === T0.ids[i]); if (P) IM.layers.splice(IM.layers.indexOf(P), 1); delete T0.keep[i]; if (Lt) { Lt.visible = true; IM.act = Lt.id; } T0.msg[i] = ''; n++; } }
     if (n) { imDeselect(); imChanged(); imSetTool('move'); imTplReport(); imMsg(`${n} line${n === 1 ? '' : 's'} you marked ${n === 1 ? 'is' : 'are'} now editable text.`); return; } }
@@ -116,11 +109,11 @@ async function imTplBuild(j, name) {
     const cut = await imLoadCv(j.subject.png);
     add(imNewLayer('image', { name: 'Subject (from reference)', cv: cut, x: j.subject.x, y: j.subject.y, visible: false }));
     ph = add(imNewLayer('image', { name: 'Subject · drop image here', cv: imPhCanvas(cut), x: j.subject.x, y: j.subject.y, ph: { w: j.subject.w, h: j.subject.h, x: j.subject.x, y: j.subject.y, look: j.subject.look || null, mode: j.subject.mode || 'cut', shape: cut } }));
-    const si = IM.layers.findIndex(L => L.type === 'shape');          // a banner that lay over the subject goes back on top of it
+    const si = IM.layers.findIndex(L => L.type === 'shape');
     (j.shapes || []).forEach(q => { if (q.y > j.subject.y && Math.abs(q.x - j.subject.x) < (q.w + j.subject.w) / 2 && Math.abs(q.y - j.subject.y) < (q.h + j.subject.h) / 2 + 16) {
       const L = IM.layers.find(z => z.type === 'shape' && z.x === q.x && z.y === q.y); if (L && si >= 0) { IM.layers.splice(IM.layers.indexOf(L), 1); IM.layers.push(L); } } });
   }
-  for (const [i, q] of (j.logos || []).entries()) add(imNewLayer('image', { name: 'Logo ' + (i + 1), cv: await imLoadCv(q.png), x: q.x, y: q.y }));       // Logo marks: pictures of their own, cut exactly as marked
+  for (const [i, q] of (j.logos || []).entries()) add(imNewLayer('image', { name: 'Logo ' + (i + 1), cv: await imLoadCv(q.png), x: q.x, y: q.y }));
   const tl = [];
   (j.texts || []).forEach((q, i) => { const L = imTplTextLayer(q, i); add(L); tl.push(L.id); });
   IM.act = (IM.layers[IM.layers.length - 1] || {}).id || null;
@@ -130,8 +123,7 @@ async function imTplBuild(j, name) {
   (j.texts || []).forEach((q, i) => { if (imTplLogoLike(q, j.height)) imTplKeep(i, true); });
   imFit(); imChanged(); imSetTool('move'); imTplReport();
 }
-/* ---------------------------------------------------------------- Templates library: ready-made layouts built from ordinary layers */
-function imKit(w, h) {            // the little kit the layouts below are written with; every call makes one layer
+function imKit(w, h) {
   const out = [], add = L => { out.push(L); return L; };
   const B = { w, h, out,
     bg(stops, ang) { const c = imCanvas(w, h), x = c.getContext('2d'), a = (ang == null ? 135 : ang) * Math.PI / 180, r = Math.hypot(w, h) / 2;
@@ -199,7 +191,7 @@ const IM_TLIB = [
       B.text('One short line that says what you do.', 114, 440, 36, '#475467', { align: 'left', font: 'Arial', bold: false });
       B.rect('Button', 260, 525, 300, 70, '#3b6cff', { r: 12 }); B.text('LEARN MORE', 260, 525, 30, '#ffffff', { font: 'Arial Black' }); } },
 ];
-function imTLayers(T) {            // the layers of a template (IM.doc is only borrowed while they are made)
+function imTLayers(T) {
   const keep = IM.doc; IM.doc = { w: T.w, h: T.h }; let B;
   try { B = imKit(T.w, T.h); T.make(B); } finally { IM.doc = keep; }
   return B.out;
@@ -233,7 +225,6 @@ $('#im-tlib-btn').onclick = $('#im-empty-tlib').onclick = imTLibOpen; $('#im-tl-
 $('#im-tlib').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) $('#im-tlib').classList.add('hidden'); });
 $('#im-tl-cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; IM.tlibCat = b.dataset.c; imTLibPaint(); };
 $('#im-tl-grid').onclick = e => { const b = e.target.closest('[data-t]'); if (b) imTLibUse(b.dataset.t); };
-/* ---------------------------------------------------------------- Manga Cutout + Parallax */
 async function imMangaCut() {
   if (!IM.doc) { imMsg('Open a manga panel first.'); return; }
   let L = imLayer(); if (!L || L.type !== 'image' || L.ph) L = [...IM.layers].reverse().find(z => z.type === 'image' && z.visible && !z.ph) || null;
@@ -263,7 +254,7 @@ async function imParallax() {
   const t0 = performance.now(); let mb, mc;
   while (performance.now() - t0 < 60000) { mb = TL.media.find(m => m.name === fb.name); mc = TL.media.find(m => m.name === fc.name); if (mb && mc && mb.status === 'ready' && mc.status === 'ready') break; await new Promise(r => setTimeout(r, 150)); }
   if (!mb || !mc || mb.status !== 'ready' || mc.status !== 'ready') { toast('The two layers could not be added to the Timeline.', 'bad'); return; }
-  tlPush(); const D = 4 * FPS, s = tlFrame(), W = tlW(), H = tlH(), V = tlVRows().slice().reverse();          // V: bottom track first
+  tlPush(); const D = 4 * FPS, s = tlFrame(), W = tlW(), H = tlH(), V = tlVRows().slice().reverse();
   const free = tr => !TL.clips.some(c => c.track === tr && c.start < s + D && c.start + c.dur > s);
   let k = V.findIndex((tr, i) => i + 1 < V.length && free(tr) && free(V[i + 1])), trB, trC;
   if (k < 0) { tlSetRows(V.length + 2, TL_ROWS.filter(tr => !tlIsV(tr)).length); const V2 = tlVRows().slice().reverse(); trB = V2[V2.length - 2]; trC = V2[V2.length - 1]; } else { trB = V[k]; trC = V[k + 1]; }
@@ -275,7 +266,7 @@ async function imParallax() {
 }
 $('#im-manga').onclick = imMangaCut; $('#im-parallax').onclick = imParallax;
 async function imTplFromFile(f, mode, labels) {
-  if (!f) return; if (labels === undefined && IM.tplFile === f) labels = IM.tplLabels || null;        // (building it again, e.g. after installing fonts: the same marks)
+  if (!f) return; if (labels === undefined && IM.tplFile === f) labels = IM.tplLabels || null;
   IM.tplFile = f; IM.tplLabels = labels || null; mode = mode || IM.tplMode || 'full'; IM.tplMode = mode;
   imBusy(labels ? 'Building the template from your marks: reading the text, cutting the logo and the subject… (10-30 s)' : 'Taking the picture apart: words, fonts, shapes, subject… (10-30 s)');
   try {
@@ -320,7 +311,6 @@ function imTplReport() {
   $('#im-tplrep').classList.remove('hidden');
 }
 function imTplContrast(hex) { const c = hexRGB(hex); return (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) > 140 ? '#1c1f2a' : '#f2f3f7'; }
-/* a line that is really a logo / hand lettering: the original pixels go back (as their own small layer), the rebuilt text is hidden */
 function imTplKeep(i, auto) {
   const T2 = IM.tpl, q = T2.texts[i], Lt = IM.layers.find(z => z.id === T2.ids[i]), ref = IM.layers.find(z => z.name === 'Reference (hidden)');
   if (!q || !Lt || !ref || (T2.keep = T2.keep || {})[i]) return;
@@ -355,7 +345,7 @@ $('#im-tp-body').onclick = async e => {
     const r = await fetch('/api/fonts/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ family: fam }) }), j = await r.json();
     if (!r.ok) throw new Error(j.error || 'failed');
     await imFontAdd(j.fonts); T.msg[i] = `${fam} is now in the fonts folder and in every font list.`;
-    try { const q = T.texts[i], r2 = await fetch('/api/img/rematch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ink: q.ink, text: q.text }) }), j2 = await r2.json(); if (r2.ok && j2.match.length) q.match = j2.match; } catch (e2) { /* keep the old ranking */ }
+    try { const q = T.texts[i], r2 = await fetch('/api/img/rematch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ink: q.ink, text: q.text }) }), j2 = await r2.json(); if (r2.ok && j2.match.length) q.match = j2.match; } catch (e2) {  }
     imTplSetFont(i, fam);
   } catch (err) { T.msg[i] = String(err.message || err); imTplReport(); }
 };

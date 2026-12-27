@@ -4,6 +4,11 @@ They were converted to ONNX from these two open-source projects:
   track_*.onnx   Cutie          https://github.com/hkchengrex/Cutie         MIT License
   pick_*.onnx    EfficientSAM   https://github.com/yformer/EfficientSAM     Apache License 2.0
 
+The pictures' models in background_removal/ come from rembg (https://github.com/danielgatis/rembg, MIT License):
+
+  isnet-general-use.onnx   DIS            https://github.com/xuebinqin/DIS                  Apache License 2.0
+  isnet-anime.onnx         anime-seg      https://github.com/SkyTNT/anime-segmentation      Apache License 2.0
+
 ======================================================================
 Cutie
 ======================================================================

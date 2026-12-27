@@ -1,7 +1,3 @@
-/* =====================================================================================
-   TIMELINE COLOR: Lift / Gamma / Gain wheels + a .cube LUT. Preview = an SVG filter with the render's exact maths:
-   x' = (lift + x * (gain - lift)) ^ (1 / gamma)  (FFmpeg lutrgb), then the LUT (trilinear here, lut3d in the render).
-   ===================================================================================== */
 TL.luts = {};
 const GRW0 = () => ({ lift: { x: 0, y: 0, l: 0 }, gamma: { x: 0, y: 0, l: 0 }, gain: { x: 0, y: 0, l: 0 } });
 function gradeArrays(w) {
@@ -12,7 +8,7 @@ function gradeArrays(w) {
            gain: r3(c => clamp(Math.pow(2, 0.8 * w.gain.l / 100 + 0.4 * comp(w.gain, c)), 0, 4)) };
 }
 function tlGradeOn(gr) { return !!gr && (gr.lut || grCvOn(gr.cv) || grHslOn(gr.hsl) || Object.values(gr.adj || {}).some(v => Math.abs(+v || 0) > 0.01) || !!gr.auto || ['lift', 'gamma', 'gain'].some(k => gr.w && (gr.w[k].x || gr.w[k].y || gr.w[k].l))); }
-function tlGradeFilter(c) {             // one SVG filter per clip, updated when the grade changes
+function tlGradeFilter(c) {
   const gr = c.p.grade, id = 'tlgr_' + c.id, a = gradeArrays(gr.w || GRW0()), key = JSON.stringify(a);
   let f = document.getElementById(id);
   if (!f) { const ns = 'http://www.w3.org/2000/svg'; f = document.createElementNS(ns, 'filter'); f.setAttribute('id', id); f.setAttribute('color-interpolation-filters', 'sRGB');
@@ -28,7 +24,7 @@ function tlGradeFilter(c) {             // one SVG filter per clip, updated when
   return `url(#${id})`;
 }
 const LUTC = document.createElement('canvas');
-function lutCanvas(src, lut, filt, fullResolution = false) {     // the colour steps, then the 3D LUT (trilinear)
+function lutCanvas(src, lut, filt, fullResolution = false) {
   const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
   const w = Math.min(fullResolution ? sw : 640, sw), h = Math.max(2, Math.round(w * sh / sw));
   if (LUTC.width !== w || LUTC.height !== h) { LUTC.width = w; LUTC.height = h; }

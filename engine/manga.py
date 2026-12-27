@@ -20,11 +20,6 @@ from .render_queue import QUEUE_DIR
 from .timeline import chan_filter, TL_CHAN, tl_validate
 from .effects import run_timeline_render
 
-# ---------------------------------------------------------------------------
-# Manga Layout Studio: export. The page draws every page at print size (PNG) and sends them one by one; here they become
-#   webtoon: one long PNG / JPG, or WEBTOON Canvas slices (800 px wide, at most 1280 px tall, JPG, in a ZIP)
-#   manga (B5) / comic (A4): a PDF of single pages at 300 DPI, a CBZ (sequential JPGs + ComicInfo.xml), or a 300 DPI TIFF
-# ---------------------------------------------------------------------------
 MS_OUT = os.path.join(QUEUE_DIR, "Manga")
 MS_SLICE_W, MS_SLICE_H = 800, 1280
 
@@ -133,7 +128,7 @@ def api_ms_finish():
             detail = f"{len(ims)} page{'s' if len(ims) != 1 else ''}, {dpi} DPI, lossless"
         else:
             return err("Unknown export kind.")
-    except Exception as e:                                  # noqa: BLE001
+    except Exception as e:
         return err("Could not build the file: " + str(e), 500)
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -220,8 +215,8 @@ def api_disk():
     secs = _fnum(request.args.get("secs"), 10, 0, 86400)
     fmt = request.args.get("fmt") or "h264"
     scale = _fnum(request.args.get("scale"), 1, 0.1, 4)
-    per_s = {"prores": 22e6, "hevc": 2.0e6, "vp9": 2.0e6}.get(fmt, 2.6e6) * scale * scale      # bytes per second of video, on the generous side
-    need = secs * (2.6e6 + (per_s if fmt != "h264" else 0)) + secs * 0.4e6 + 150e6                # the H.264 master + the chosen format + work files
+    per_s = {"prores": 22e6, "hevc": 2.0e6, "vp9": 2.0e6}.get(fmt, 2.6e6) * scale * scale
+    need = secs * (2.6e6 + (per_s if fmt != "h264" else 0)) + secs * 0.4e6 + 150e6
     try:
         os.makedirs(EXPORT_DIR, exist_ok=True)
         free = shutil.disk_usage(EXPORT_DIR).free
@@ -231,7 +226,7 @@ def api_disk():
     return jsonify(ok=free > max(need * 1.5, 1.0e9), free=free, need=int(need), drive=drive)
 
 
-ASSET_DIR = os.path.join(BASE_DIR, "project_assets")      # the pictures of saved projects (Image Editor layers, overlay pictures): one file each, named by its content
+ASSET_DIR = os.path.join(BASE_DIR, "project_assets")
 _ASSET_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
 
 
@@ -266,7 +261,7 @@ def api_asset_get(aid):
     return send_file(p, max_age=0)
 
 
-CLIPBOARD_FILE = os.path.join(BASE_DIR, "clipboard.kiru_clip")     # what was last copied (a Timeline clip or an Image Editor layer): readable by any Kiru window
+CLIPBOARD_FILE = os.path.join(BASE_DIR, "clipboard.kiru_clip")
 
 
 @app.route("/api/clipboard", methods=["GET", "POST"])
@@ -320,7 +315,7 @@ def api_autosave():
             tmp = spare_name(AUTOSAVE_FILE)
             with open(tmp, "wb") as fh:
                 fh.write(raw)
-            os.replace(tmp, AUTOSAVE_FILE)                 # never a half-written file
+            os.replace(tmp, AUTOSAVE_FILE)
         except OSError as e:
             return err("Auto-save could not write its file: " + str(e), 500)
         return jsonify(ok=True, saved=time.time())
@@ -377,7 +372,7 @@ def api_tl_loudness():
     af = "aformat=sample_rates=48000:channel_layouts=stereo" + chan_filter(d.get("chan") if d.get("chan") in TL_CHAN else "stereo", _fnum(d.get("pan"), 0, -100, 100)) + ",ebur128=peak=none"
     try:
         out = run(["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{t0:.6f}", "-t", f"{dur:.6f}", "-i", m["path"], "-vn", "-af", af, "-f", "null", "-"], timeout=180)
-    except Exception as e:                                  # noqa: BLE001
+    except Exception as e:
         return err("Could not measure the loudness: " + str(e))
     tail = out.stderr[out.stderr.rfind("Summary:"):] if "Summary:" in out.stderr else ""
     mm = re.search(r"I:\s*(-?[0-9.]+|-inf)\s*LUFS", tail)

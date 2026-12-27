@@ -1,4 +1,3 @@
-/* ------------------------------------------------------------- Track object (OpenCV CSRT, on this PC) */
 const trackSig = s => { const rec = s && recOf(s); return rec ? JSON.stringify([rec.b, rec.layout || 'single', s.clipStart, s.speed, s.L, (rec.panes || []).map(p => p && [p.b, p.start])]) : ''; };
 const TRK = { box: null, drag: null, job: null, s: null, k0: 0, scale: 1 };
 const trkCv = $('#trk-cv'), trkX = trkCv.getContext('2d');
@@ -16,7 +15,6 @@ $('#cz-track').onclick = () => {
   pause();
   const g = Math.floor((S.t - S.a) * FPS + 1e-6), kf = clamp(g - s.clipF0, 0, s.L - 1), i = S.sections.indexOf(s);
   TRK.s = s; TRK.k0 = kf; TRK.job = null;
-  // the cut exactly as it looks, without its effects (what the tracker will see)
   const fr = document.createElement('canvas'); fr.width = W; fr.height = H;
   withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); sctx.translate(W / 2, H / 2);
     sctx.save(); applyTransform(s, g); drawLayout(i, r, g); sctx.restore(); drawOverlays(s, g); }, fr);

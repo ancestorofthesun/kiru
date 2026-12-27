@@ -18,11 +18,6 @@ from .render import fill_filter, loop_from
 from .clips import GIF_SMOOTH
 from .cutouts import _REMBG, _still_mask
 
-# ---------------------------------------------------------------------------
-# background removal: Robust Video Matting (RVM, ONNX) on this PC. CUDA (RTX) when onnxruntime-gpu is
-# installed, else the CPU. One grayscale matte video per clip (same frames as the clip), cached; the
-# Expand / Edge clean refinements (OpenCV) are cached per setting; Feather + Threshold are done in FFmpeg.
-# ---------------------------------------------------------------------------
 AI_DIR = MODEL_DIR
 RVM_FILE = "rvm_mobilenetv3_fp32.onnx"
 RVM_URL = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/" + RVM_FILE
@@ -36,7 +31,7 @@ def rvm_model():
     p = os.path.join(AI_DIR, RVM_FILE)
     if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
         return p
-    b = _bundled("background_removal", RVM_FILE)                 # (shipped inside a read-only app bundle)
+    b = _bundled("background_removal", RVM_FILE)
     if b:
         return os.path.join(b, RVM_FILE)
     os.makedirs(AI_DIR, exist_ok=True)
@@ -62,8 +57,6 @@ def _nvidia_dirs():
     import glob
     import site
     roots = list(getattr(site, "getsitepackages", lambda: [])()) + [site.getusersitepackages()]
-    # PyInstaller's one-folder build stores collected CUDA DLLs under
-    # _internal/nvidia/<package>/bin, not under a normal site-packages directory.
     roots += [os.path.join(getattr(sys, "_MEIPASS", ""), "site-packages"),
               getattr(sys, "_MEIPASS", ""), BASE_DIR]
     roots += [p for p in sys.path if p.endswith("site-packages")]
@@ -98,7 +91,7 @@ def setup_gpu_libs():
 def _import_ort(verbose=False):
     setup_gpu_libs()
     import onnxruntime as ort
-    if hasattr(ort, "preload_dlls"):                       # ORT >= 1.21: loads CUDA / cuDNN from the pip nvidia-* packages
+    if hasattr(ort, "preload_dlls"):
         try:
             ort.preload_dlls(cuda=True, cudnn=True, msvc=True, verbose=verbose)
         except TypeError:
@@ -120,7 +113,6 @@ def _probe_model():
     return None
 
 
-# Windows crash codes -> what they mean for the GPU stack
 _CRASH = {3221225501: "0xC000001D illegal instruction - a DLL built for something else was loaded (CUDA 13 ONNX Runtime with CUDA 12 libraries, or two cuDNN copies)",
           3221225477: "0xC0000005 access violation - mismatched CUDA / cuDNN / driver versions",
           3221225781: "0xC0000135 a required DLL was not found",
@@ -131,8 +123,6 @@ _CU12_DLLS = ["cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cufft6
 
 
 GPU_OPTS_FILE = os.path.join(AI_DIR, "gpu_options.json")
-# CUDA provider settings tried in order when the first inference crashes. The default (EXHAUSTIVE) makes cuDNN
-# benchmark every convolution kernel on the first run - the most code that runs exactly where the crash happens.
 GPU_VARIANTS = [{}, {"cudnn_conv_algo_search": "HEURISTIC"}, {"cudnn_conv_algo_search": "DEFAULT"},
                 {"cudnn_conv_algo_search": "DEFAULT", "cudnn_conv_use_max_workspace": "0", "use_tf32": "0",
                  "arena_extend_strategy": "kSameAsRequested"}]
@@ -216,7 +206,7 @@ def _gpu_stages(model=None):
     P("        providers built in:", ", ".join(ort.get_available_providers()))
     if sys.platform == "win32":
         P("        onnxruntime_providers_cuda.dll:", "found" if os.path.isfile(os.path.join(capi, "onnxruntime_providers_cuda.dll")) else "MISSING (this is not the GPU build)")
-    if os.environ.get("VE_TEST_GPU_CRASH") == "1":           # test hook: simulate a native crash in a DLL
+    if os.environ.get("VE_TEST_GPU_CRASH") == "1":
         faulthandler._sigsegv()
     P("[6/8] preload_dlls (CUDA + cuDNN) ...")
     if hasattr(ort, "preload_dlls"):
@@ -230,7 +220,7 @@ def _gpu_stages(model=None):
     model = model or _probe_model()
     if not model:
         raise RuntimeError("no cut-out model downloaded yet (background_removal\\rvm_mobilenetv3_fp32.onnx)")
-    fake = os.environ.get("VE_TEST_FAKE_CUDA") == "1"          # test hook: CPU stands in for CUDA
+    fake = os.environ.get("VE_TEST_FAKE_CUDA") == "1"
     if "CUDAExecutionProvider" not in ort.get_available_providers() and not fake:
         raise RuntimeError("this onnxruntime has no CUDA provider (CPU build installed)")
     P(f"[7/8] CUDA session on {os.path.basename(model)} ...")
@@ -279,9 +269,6 @@ def gpu_check_main():
     hard-crash the process that loads it). Exit 0 = the GPU works. --verbose prints the whole step-by-step report;
     the report is always saved to background_removal\\gpu_check.log."""
     def emit(message):
-        # A windowed PyInstaller process can have an invalid stdout handle.
-        # The model check and its log are authoritative; console reporting must
-        # not turn a successful CUDA test into an unhandled startup exception.
         try:
             print(message, flush=True)
         except (OSError, ValueError):
@@ -312,7 +299,7 @@ def gpu_check_main():
         tries.append((opts, out, rc))
         if rc == 0 and "GPU OK" in out:
             break
-        if "[8/8]" not in out:                  # it didn't even reach the inference: other settings won't help
+        if "[8/8]" not in out:
             break
     ok = rc == 0 and "GPU OK" in out
     if ok:
@@ -327,7 +314,7 @@ def gpu_check_main():
                 json.dump({"ort": ver, "options": opts}, fh)
         except OSError:
             pass
-    if len(tries) > 1:                          # report every attempt, the last one in full
+    if len(tries) > 1:
         head = []
         for o, ot, rcx in tries[:-1]:
             fat = next((l.strip() for l in ot.splitlines() if l.startswith(("Windows fatal exception", "Fatal Python error"))), "")
@@ -390,7 +377,7 @@ def ai_provider():
             _cpu_fallback("VE_FORCE_CPU=1 (testing)")
             return AI_STATE["provider"]
         fc = os.path.join(AI_DIR, "gpu_force_cpu.txt")
-        if os.path.isfile(fc):                              # Start_Tool.bat switched the GPU off after its test crashed
+        if os.path.isfile(fc):
             AI_STATE.update(provider="CPUExecutionProvider", fallback=True, forced=True,
                             reason="GPU switched off by Start_Tool.bat after the GPU test crashed (background_removal\\gpu_force_cpu.txt)")
             log.info("  [i] background removal runs on the CPU: the GPU was switched off after its test crashed with every ONNX Runtime version.")
@@ -506,7 +493,7 @@ def ai_boot():
             print("  [i] background removal is switched off for this run: its self-test failed (" + why[:160] + ").", flush=True)
             print("      Everything else works. Start_Tool.bat --repair-gpu reinstalls the background-removal parts.", flush=True)
         else:
-            ai_provider()                                 # GPU test (child process) -> GPU or a quiet CPU fallback
+            ai_provider()
             print(f"  [ok] background removal self-test passed - running on {ai_label() or 'CPU'}", flush=True)
     except subprocess.TimeoutExpired:
         AI_STATE.update(dead=True, reason="the self-test timed out")
@@ -552,12 +539,9 @@ def _video_info(path):
         f"{num}/{den or 1}" if 1 < fps < 241 else "30"
 
 
-# ----- Cut-out engine: pick the subject once per shot, then FOLLOW it (instead of guessing again on every frame) ---------------
-# "pick" = EfficientSAM (click a thing -> its outline), "track" = Cutie (keeps the subject whole through the shot, limbs included);
-# both are small ONNX files that come with Kiru (models/cutout), run on the GPU when it works, else on the CPU.
 CUT_NETS = {}
 CUT_LOCK = threading.RLock()
-CUT_SEG = 900                                  # frames kept in memory at a time (a longer shot is carried on from its last cut-out)
+CUT_SEG = 900
 
 
 def cut_model_bytes(name):
@@ -592,7 +576,7 @@ def cut_run(name, feeds):
                 if s is None:
                     ort = _import_ort()
                     so = ort.SessionOptions()
-                    so.enable_cpu_mem_arena = False    # (give the memory back between frames)
+                    so.enable_cpu_mem_arena = False
                     so.log_severity_level = 3
                     if ai_provider() == "DmlExecutionProvider":
                         so.enable_mem_pattern = False
@@ -699,7 +683,7 @@ def cut_pick(rgb, model):
         m = b.copy()
         n, lab = cv2.connectedComponents((a > 0.5).astype(np.uint8))
         hit = 0
-        for k in range(1, n):                          # a person the picture model saw only a part of is taken whole; bystanders it left out stay out
+        for k in range(1, n):
             z = lab == k
             if z.sum() > 0.002 * z.size and float((b[z] > 0.5).mean()) > 0.25:
                 m[z] = np.maximum(m[z], a[z])
@@ -727,7 +711,7 @@ def cut_check(rgb, m):
             continue
         d = cv2.distanceTransform(np.pad(z.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
         dd, pts = d.copy(), []
-        for _ in range(6):                             # points well inside it, spread out
+        for _ in range(6):
             y, x = np.unravel_index(int(dd.argmax()), dd.shape)
             if dd[y, x] < max(3, 0.25 * d.max()):
                 break
@@ -817,7 +801,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
                     break
                 if same:
                     got.append(fr[:, :, 0])
-            if same and len(got) == n:                 # (nothing changed in this shot)
+            if same and len(got) == n:
                 for k, a in enumerate(got):
                     peak = max(peak, int(a.max()))
                     write(np.ascontiguousarray(a).tobytes(), f0 + k)
@@ -831,7 +815,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
         fit = lambda m: cv2.resize(m.astype(np.float32), (tw, th), interpolation=cv2.INTER_AREA)
         mine = {k - f0: fit(m) for k, m in keys.items() if f0 <= k < f0 + n}
         if not new and carry is not None and not mine:
-            seeds = {0: carry}                         # (a very long shot goes on from where the last piece ended)
+            seeds = {0: carry}
         elif mine:
             seeds = mine
         else:
@@ -866,7 +850,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
                     if st.get("cancel"):
                         return
                     nxt = k + 1 if order.step < 0 else k
-                    if not js[nxt][1]:                 # (the same drawing held for another frame: the same cut-out)
+                    if not js[nxt][1]:
                         prev = tr.step(small(k))
                     store(k, prev)
                     st["pct"] = min(99, int(100 * (done + sum(q is not None for q in out)) / max(1, total)))
@@ -874,7 +858,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
                 out[k0] = seeds[k0]
 
             def tracker(near):
-                tr = CutTracker()                      # it knows the subject from every mark of this shot, the nearest one last
+                tr = CutTracker()
                 for k in sorted(ks, key=lambda q: -abs(q - near))[-5:]:
                     if k != near:
                         tr.step(small(k), seeds[k])
@@ -885,7 +869,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
             for a, k0 in enumerate(ks):
                 k1 = ks[a + 1] if a + 1 < len(ks) else n
                 run(range(k0 + 1, k1), k0, tracker(k0), lambda k, m: out.__setitem__(k, m))
-                if k1 < n and k1 - k0 > 1:             # between two marks: also from the next one backwards, melted together
+                if k1 < n and k1 - k0 > 1:
                     def mix(k, m, k0=k0, k1=k1):
                         q = (k - k0) / (k1 - k0)
                         out[k] = out[k] * (1 - q) + m * q if out[k] is not None else m
@@ -893,7 +877,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
             return out
         if seeds:
             res = follow(seeds)
-            if not mine and new:                       # someone else came in, or it was lost: the other look at this shot joins in
+            if not mine and new:
                 add = {k: m for s_, k, m in others if res[k] is not None and float((m > 0.5).sum()) > 0 and float(((m > 0.5) & (res[k] > 0.5)).sum()) < 0.35 * float((m > 0.5).sum())}
                 if add and not st.get("cancel"):
                     for k, m in add.items():
@@ -909,6 +893,7 @@ def cut_clip(c, src, w, h, model, keys, write, st, total, prev=None):
                 a = cut_edges(full(k), res[k]) if res[k] is not None else np.zeros((h, w), np.uint8)
             last = a
             peak = max(peak, int(a.max()))
+            st.setdefault("cover", []).append(float((a[::4, ::4] > 127).mean()))
             write(a.tobytes(), f0 + k)
             done += 1
         carry = res[-1]
@@ -931,7 +916,7 @@ def cut_click(rgb, pts):
     res = []
     for k in range(m.shape[0]):
         b = (m[k] > 0).astype(np.uint8)
-        nb, lab, stat, _ = cv2.connectedComponentsWithStats(b)     # only the piece that was clicked, without crumbs, with its holes closed
+        nb, lab, stat, _ = cv2.connectedComponentsWithStats(b)
         good = {int(lab[min(rgb.shape[0] - 1, max(0, int(y))), min(rgb.shape[1] - 1, max(0, int(x)))]) for x, y, q in pts if q} - {0}
         b = np.isin(lab, list(good)).astype(np.uint8) if good else b * 0
         inv, lab2, st2, _ = cv2.connectedComponentsWithStats(1 - b)
@@ -964,7 +949,7 @@ def cut_marks(c):
 def cut_matte(c, src, pw, ph, rate, fps, model, out, st):
     """The whole cut-out of a clip into a lossless grey video -> number of frames."""
     keys = cut_marks(c)
-    st.update(stage="Loading the cut-out models", pct=0)
+    st.update(stage="Loading the cut-out models", pct=0, cover=[])
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{pw}x{ph}", "-r", rate, "-i", "-",
                             "-c:v", "ffv1", "-level", "3", "-g", "1", "-pix_fmt", "gray", out], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     st["proc2"] = enc
@@ -990,6 +975,9 @@ def cut_matte(c, src, pw, ph, rate, fps, model, out, st):
         raise RuntimeError("Couldn't write the cut-out of this clip.")
     if peak < 40 and not keys:
         raise RuntimeError("Kiru found nothing to keep in this clip, so nothing was removed. Press Fix the cut-out and click what should stay.")
+    cov = st.pop("cover", None) or []
+    if not keys and len(cov) == n and max(cov) < 0.1 and sum(v < 0.004 for v in cov) > 0.4 * n:
+        raise RuntimeError("Kiru found nothing to keep in this clip, so nothing was removed. Press Fix the cut-out and click what should stay.")
     st.update(used="marks" if keys else "track", wh=[pw, ph])
     return n
 
@@ -1008,14 +996,14 @@ def gif_matte(c, src, pw, ph, rate, out, st):
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p", "-g", "30", out],
                            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     own = bool(gif and os.path.exists(gif) and c.get("gif_alpha"))
-    if c.get("kind") == "photo":                        # a picture: the picture model once (sharp edges), the same cut-out on every frame
+    if c.get("kind") == "photo":
         from PIL import Image
         st.update(stage="Finding the subject", pct=1)
         img_p = c.get("image") if c.get("image") and os.path.exists(c.get("image")) else None
         if img_p:
             with Image.open(img_p) as im0:
                 im0 = im0.convert("RGBA")
-                if im0.getchannel("A").getextrema()[0] < 200:          # a PNG that is already cut out: its own transparency
+                if im0.getchannel("A").getextrema()[0] < 200:
                     fm = np.asarray(im0.getchannel("A").resize((pw, ph), Image.BILINEAR), np.uint8)
                 else:
                     with _REMBG["lock"]:
@@ -1145,7 +1133,7 @@ def make_matte(cid):
     st = c["matte"]
     dec = enc = None
     try:
-        while not MATTE_SEM.acquire(timeout=0.3):          # (one cut-out at a time)
+        while not MATTE_SEM.acquire(timeout=0.3):
             if st.get("cancel") or cid not in CLIPS:
                 return
             st["stage"] = "Waiting for another cut-out to finish"
@@ -1172,13 +1160,13 @@ def make_matte(cid):
                     preview = matte_browser_copy(cid, out, "base" + (c.get("marks_sig") or ""))
                     st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done")
                     return
-                except Exception as e:                     # (marks need these models; without marks the older way still does it)
+                except Exception as e:
                     if st.get("cancel") or c.get("marks") or "nothing to keep" in str(e):
                         raise
                     log.info("cut-out: following the subject failed (%s), using the frame by frame models", e)
                     _rm(out)
                     out = os.path.join(UPLOAD_DIR, f"{cid}_matte_{uuid.uuid4().hex[:6]}.mkv")
-            if c.get("alpha_video"):                       # its own transparency is the cut-out, exactly
+            if c.get("alpha_video"):
                 st.update(stage="Reading the clip's own transparency", pct=5)
                 dec_ = ["-c:v", "libvpx-vp9"] if c.get("codec") == "vp9" else ["-c:v", "libvpx"] if c.get("codec") == "vp8" else []
                 r_ = subprocess.run(["ffmpeg", "-v", "error", "-y", *dec_, "-i", src, "-map", "0:v:0", "-vf", f"alphaextract,scale={pw}:{ph}:flags=bilinear,format=gray",
@@ -1202,11 +1190,8 @@ def make_matte(cid):
                     return
                 preview = matte_browser_copy(cid, out)
                 st.update(status="ready", path=out, preview_path=preview, pct=100, vd=vd, w=pw, h=ph, frames=n, stage="Done",
-                          provider=ai_label() or st.get("provider"))          # (which processor made it: shown in the panel, like the video model's)
+                          provider=ai_label() or st.get("provider"))
                 return
-            # Stills and GIFs use Kiru's existing image/GIF mask pipeline above;
-            # loading the recurrent video model first only delayed those jobs and
-            # left their progress reporting at 0 while CUDA initialized.
             st.update(stage="Loading the video cut-out model", pct=0)
             sess, prov = rvm_session()
             st["provider"] = prov
@@ -1246,7 +1231,7 @@ def make_matte(cid):
                 raise RuntimeError("Couldn't decode the source video for background removal: " + dec_error[-400:])
             if enc.returncode != 0 or n == 0:
                 raise RuntimeError("Couldn't write the lossless matte: " + enc_error[-400:])
-            if peak < 40:                                  # nothing found in any frame: never cut the whole clip away
+            if peak < 40:
                 _rm(out)
                 raise RuntimeError("Kiru found no person in this clip, so nothing was removed. Set Find to Any subject (drawn and anime "
                                    "characters, objects, logos) or Auto.")
@@ -1259,8 +1244,6 @@ def make_matte(cid):
             _rm(out)
         st.update(status="error", error=str(e))
     finally:
-        # Always reap both FFmpeg children and close every pipe. A failed
-        # encoder used to leave the decoder running and keep source files locked.
         for proc in (enc, dec):
             if not proc:
                 continue
@@ -1308,7 +1291,7 @@ def refine_matte(cid, expand, clean):
     try:
         out = os.path.join(UPLOAD_DIR, f"{cid}_matte_{key}.mkv")
         w, h, fps, _, rate = _video_info(m["path"])
-        k = w / max(1, c.get("width") or w)                        # settings are in clip pixels; the matte may be smaller
+        k = w / max(1, c.get("width") or w)
         cap = cv2.VideoCapture(m["path"])
         if not cap.isOpened():
             raise RuntimeError("Couldn't read the cached matte for edge refinement.")

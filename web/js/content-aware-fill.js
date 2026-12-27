@@ -1,5 +1,3 @@
-/* ---- Image Editor: Content-Aware Fill (Shift + Delete). The selected area is painted out of the picture layer and filled from what
-   surrounds it (OpenCV inpaint: Telea = fast marching, good for small things; Navier-Stokes = follows edges and lines in). */
 const CAF = { method: 'telea', radius: 6, expand: 3, feather: 2 };
 try { Object.assign(CAF, JSON.parse(localStorage.getItem('kiru.caf') || '{}')); } catch (e) {}
 function cafOpen() {

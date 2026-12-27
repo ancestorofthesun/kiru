@@ -1,15 +1,9 @@
-/* =====================================================================================
-   STEP 3 - OVERLAYS: song-wide Text / PNG layers. Same text engine + animation maths as the Timeline
-   (imRenderText + txaMotion / txaLook), drawn after the cuts + transitions and before the thumps.
-   ===================================================================================== */
 S.govs = []; S.govSel = 0; S.vo = [];
 const GO_ANIM = { in: [['none', 'None', '&#10672;'], ['fade', 'Fade', '&#9680;'], ['slideup', 'Slide Up', '&#8673;'], ['pop', 'Bounce', '&#10042;']],
   out: [['none', 'None', '&#10672;'], ['fadeout', 'Fade', '&#9681;'], ['slidedown', 'Slide Down', '&#8675;']],
   loop: [['none', 'None', '&#10672;'], ['pulse', 'Pulse', '&#9825;'], ['flicker', 'Flicker', '&#9889;']] };
 const GOPIC = new Map();
 const goTotal = () => S.sections.length ? S.sections[S.sections.length - 1].f1 : 0;
-/* a VIDEO from the bin as a layer over the whole edit (a nested project imported as an overlay): its own muted player,
-   kept on the layer's clock, drawn into a canvas that the layer code then treats like a picture */
 const GOVID = new Map();
 const goIsVid = o => { const e = !o.t && S.binById[o.lid]; return !!(e && ready(e) && (e.kind === 'video' || e.kind === 'gif')); };
 function goVid(o) {
@@ -27,7 +21,7 @@ function goVidSync(o, g) {
   else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > 0.4 / FPS && !v.seeking) v.currentTime = Math.max(0, want); }
   if (v.readyState >= 2) { try { p.cv.getContext('2d').drawImage(v, 0, 0, p.cv.width, p.cv.height); p.ok = true; } catch (er) {} }
 }
-function goPic(o) {               // a picture layer's image, drawn once into a canvas (capped at 2048 px)
+function goPic(o) {
   if (goIsVid(o)) return goVid(o);
   const e = S.binById[o.lid]; if (!e || !e.full || !e.full.complete || !e.full.naturalWidth) return null;
   const key = o.lid + ':' + e.full.naturalWidth;
@@ -40,13 +34,12 @@ function goPic(o) {               // a picture layer's image, drawn once into a 
   }
   return p;
 }
-function goClip(o, plan) {        // the layer as a Timeline-style clip, so the Timeline's text drawing + maths apply as is
+function goClip(o, plan) {
   const c = { anim: o.anim, dur: Math.max(2, o.f1 - o.f0), p: { pos: [o.x, o.y], scale: o.scale, rot: 0, opacity: o.op, blend: 'normal' }, kf: {} };
   if (o.t) c.text = o.t; else { c.pic = goPic(o); if (!c.pic || (c.pic.vid && !c.pic.ok && !plan)) return null; }
   if (moOn(o.mo)) { c.mo = o.mo; return moClip(c, OW, OH, o); }
   return c;
 }
-/* Depth: the layers set "behind the subject", drawn on their own picture (the cut's cut-out puts it between its background and subject) */
 function goBehindPic(g) {
   const L = S.govs.filter(o => o.behind && !o.hide && g >= o.f0 && g < o.f1); if (!L.length) return null;
   const cv = cardSize(cardCv('gobeh'), W, H).canvas, x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
@@ -103,23 +96,22 @@ stageOn('pointermove', ev => {
   paintGoCard(true);
 }, true);
 stageOn('pointerup', () => { if (S.goDrag) { S.goDrag = null; renderOverlaysPanel(); } }, true);
-/* strip bars: when each layer is on screen */
 let goStripRects = [];
 function drawGovStrip(X, w, top, bh) {
   goStripRects = [];
-  const lanes = Math.max(1, Math.min(6, S.govs.length)), lh = Math.min(14, (bh - top - 6) / lanes);
+  const ends = [], rows = S.govs.map(o => { let r = ends.findIndex(e => e <= o.f0); if (r < 0) r = ends.length; ends[r] = o.f1; return r; });
+  const lanes = Math.max(1, Math.min(4, ends.length)), lh = (bh - top) / lanes;
   S.govs.forEach((o, j) => {
     const a = X(S.a + o.f0 / FPS), b = X(S.a + o.f1 / FPS); if (b < 0 || a > w) return;
-    const y = bh - 4 - (j % lanes + 1) * lh, on = j === S.govSel;
-    dctx.fillStyle = on ? ACC : o.t ? 'rgba(255,255,255,.75)' : 'rgba(140,200,255,.8)'; dctx.globalAlpha = o.hide ? .35 : 1;
-    dctx.fillRect(a, y, Math.max(3, b - a), lh - 2); dctx.globalAlpha = 1;
-    if (b - a > 40) { dctx.fillStyle = '#111'; dctx.font = '600 10px Segoe UI, sans-serif'; dctx.textAlign = 'left';
-      dctx.save(); dctx.beginPath(); dctx.rect(a, y, b - a, lh); dctx.clip(); dctx.fillText((o.t ? 'T ' : '▣ ') + goName(o), a + 4, y + lh - 4); dctx.restore(); }
+    const y = top + (rows[j] % lanes) * lh, on = j === S.govSel && S.phase === 'overlays', bw = Math.max(4, b - a);
+    dctx.fillStyle = o.t ? '#c9c1f5' : '#a9cdf5'; dctx.globalAlpha = o.hide ? .35 : 1; dctx.beginPath(); dctx.roundRect(a, y, bw, lh - 2, Math.min(7, lh / 3)); dctx.fill();
+    if (on) { dctx.strokeStyle = '#f1f0f8'; dctx.lineWidth = 2; dctx.stroke(); dctx.lineWidth = 1; } dctx.globalAlpha = 1;
+    if (bw > 30 && lh > 10) { const fs = Math.min(13, lh * .62); dctx.save(); dctx.beginPath(); dctx.rect(a, y, bw - 4, lh); dctx.clip(); if (lh > 18) kiDraw(dctx, o.t ? 'type' : 'image', a + 7, y + (lh - 2) / 2 - 7, 14, '#231c48');
+      dctx.fillStyle = '#231c48'; dctx.font = `600 ${fs}px Onest, sans-serif`; dctx.textAlign = 'left'; dctx.textBaseline = 'middle'; dctx.fillText(goName(o), a + (lh > 18 ? 26 : 6), y + (lh - 2) / 2 + .5); dctx.textBaseline = 'alphabetic'; dctx.restore(); }
     goStripRects.push({ j, x0: a, x1: Math.max(a + 3, b), y0: y, y1: y + lh - 2 });
   });
 }
 function govStripHit(x, y) { for (let i = goStripRects.length - 1; i >= 0; i--) { const r = goStripRects[i]; if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return r.j; } return null; }
-/* --- panel */
 function goDefaultsText() {
   return { text: 'Your text', font: 'Arial Black', size: Math.round(Math.min(OW, OH) / 9), bold: true, italic: false, color: '#ffffff', align: 'center', lh: 1.15,
     ol: { on: false, w: 6, color: '#000000', pos: 'outside' }, sh: { on: true, x: 0, y: 6, blur: 14, color: '#000000', op: 55 }, gl: { on: false, size: 28, str: 3, color: '#3cf0ff' } };
@@ -219,8 +211,6 @@ function goTx(sel, ev, fn) {
 }
 function renderOverlaysListOnly() { const o = goSel(); const row = $('#go-list').querySelector(`[data-j="${S.govSel}"] .nm`); if (row && o) row.innerHTML = `${o.t ? '<b style="font-family:Georgia,serif">T</b>' : '&#9635;'} ${esc(goName(o))}`; $('#go-name').textContent = (o && o.t ? 'Text: ' : 'Picture: ') + (o ? goName(o) : ''); }
 
-/* Depth: a layer behind the subject needs the cut-out (the subject on its own layer) on every cut it covers - turned on here
-   with "The shot" behind it, so the cut looks exactly as before, only now the layer can slip in between */
 function goDepthCuts(o) {
   let n = 0, miss = 0;
   for (const s of S.sections) { if (s.f1 <= o.f0 || s.f0 >= o.f1) continue; const rec = recOf(s); if (!rec || !rec.b) { miss++; continue; }
@@ -235,7 +225,6 @@ $('#go-depth').addEventListener('click', e => { const b = e.target.closest('butt
   $('#go-depth-note').innerHTML = note; $('#go-depth-note').classList.toggle('hidden', !note);
   paintGoCard(); renderOverlaysListOnly(); if (!S.playing) renderActive && renderActive(); autosaveSoon(); });
 
-/* the pro text controls (fill, outlines, extrude, curve, bubble) - one set of wiring for Beat Sync layers and Timeline text */
 const TXPRO_D = { fill: { type: 'solid', c2: '#ffcc00', c3: null, ang: 90, tex: 'none', texc: '#000000', texo: 70, texs: 1 }, ol2: { on: false, w: 10, color: '#000000' }, ol3: { on: false, w: 8, color: '#ffffff' },
   ex: { on: false, d: 18, ang: 60, c: '#7a1020', shade: 45 }, plate: { style: 'none', color: '#ffffff', op: 100, olc: '#000000', olw: 6, pad: null, sh: 10, shc: '#000000', seed: 7 } };
 const txpEns = (t, k) => (t[k] = Object.assign({}, TXPRO_D[k], t[k] || {}));
@@ -329,18 +318,15 @@ $('#go-anim').addEventListener('click', e => {
 $('#go-anim').addEventListener('input', e => { const el = e.target.closest('[data-dur]'), o = goSel(); if (!el || !o) return;
   o.anim[el.dataset.dur].dur = clamp(Math.round(+el.value * 100) / 100, 0.1, 2); el.nextElementSibling.textContent = o.anim[el.dataset.dur].dur.toFixed(2) + 's'; });
 $('#go-anim').addEventListener('change', e => { const el = e.target.closest('[data-dur]'), o = goSel(); if (!el || !o) return; paintGoCard(); goPreviewAnim(o, el.dataset.dur); });
-/* render plan: the layer pictures exactly as the preview draws them */
 function govPlan(total) {
   return S.govs.filter(o => !o.hide && o.f1 - o.f0 >= 2).map(o => {
     const c = goClip(o, true); if (!c) return null;
-    const e = tlTxEnt(c), hi = c.text && !e.vid ? tlTextPlan(c).text : null;      // (a text is sent at twice its size, like the Timeline's: finer edges)
+    const e = tlTxEnt(c), hi = c.text && !e.vid ? tlTextPlan(c).text : null;
     return { ...(e.vid ? { clip: S.binById[o.lid].id } : { img: hi ? hi.img : e.cv.toDataURL('image/png') }), ss: hi ? hi.ss : undefined, w: e.cv.width, h: e.cv.height, f0: clamp(o.f0, 0, total), f1: clamp(o.f1, 0, total),
       x: o.x, y: o.y, scale: o.scale, opacity: o.op, size: o.t ? o.t.size : 100, box: [e.tw, e.th], anim: JSON.parse(JSON.stringify(o.anim)), kf: c._baked ? c.kf : undefined, mb: mbOf(c),
       tw: hi ? hi.tw : [], two: hi ? hi.two : [], n: c.anim && TXA_PICS_IN.includes(c.anim.in.type) ? TXA_SCATTER : e.n || 0, behind: !!o.behind };
   }).filter(Boolean);
 }
-/* ------------------------------------------------------------------ render */
-/* one cut as the render plan sees it (also used by Track object, without its effects) */
 function planSection(s, noFx) {
   const r = readyOf(s), rec = recOf(s);
   const o = { f0: s.f0, f1: s.f1, clip: r.e.id, clipStart: r.c.start, fill: r.c.fill, speed: r.c.speed || 1, beats: s.beatsK };
@@ -368,7 +354,7 @@ function planSection(s, noFx) {
   if (r.tri && rec.layout === 'split') { o.layout = 'split'; o.splitH = rec.splitH || 50; }
   if (r.tri) { o.layout = o.layout || 'tri'; o.triFit = rec.triFit || 'all';
     o.panes = r.tri.map(pp => pp && { clip: pp.e.id, fill: pp.fill, mirror: pp.mirror, clipStart: pp.start, vol: pp.vol, mute: pp.mute,
-      tf: tfOn(pp.tf) ? { ...TF0(), ...pp.tf } : undefined, off: tfOff(pp.tf) || undefined,
+      tf: tfOn(pp.tf) ? { ...TF0(), ...pp.tf } : undefined, off: tfOff(pp.tf) || undefined, turn: paneTurn(pp.tf) || undefined,
       ...(pp.ts !== s ? { speed: pp.speed, curve: pp.ts.curve ? { on: true, v: pp.ts.curve.v.slice(), u: curveU(pp.ts.curve).slice(), ease: pp.ts.curve.ease } : undefined } : {}) });
     if (o.triFit === 'custom') o.triW = (rec.triW || [33.3, 33.4, 33.3]).slice(); }
   const fx = !noFx && cutFxOn(rec);
@@ -384,7 +370,7 @@ const ov = $('#overlay');
 let job = null, pollTimer = null;
 const fmtLeft = s => { s = Math.max(1, Math.round(s)); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s' : Math.floor(s / 3600) + ' h ' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ' min'; };
 const fmtGB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
-async function diskOk(secs) {            // before an export: is the drive nearly full? Then say so and let the user decide
+async function diskOk(secs) {
   let d = null; try { d = await fetch(`/api/disk?secs=${Math.round(secs)}&fmt=${encodeURIComponent((S.exp || {}).fmt || 'h264')}&scale=${(S.exp || {}).scale || 1}`).then(r => r.json()); } catch (e) {}
   if (!d || d.ok || d.free == null) return true;
   return kChoice('The drive is nearly full', `Only <b>${fmtGB(d.free)}</b> is free on <b>${esc(d.drive)}</b>, where Kiru writes the export. This video needs about <b>${fmtGB(d.need)}</b> while it renders. If the drive fills up, the export stops with an error.<br><br>Free some space first, or export anyway?`, 'Export anyway', 'Cancel');
@@ -410,7 +396,6 @@ $('#btn-render').onclick = async () => {
   if (!r.ok) { $('#ov-title').textContent = 'Can’t render'; $('#ov-note').textContent = j.error; ovState('error'); return; }
   job = j.id; poll();
 };
-/* the Beat Sync render plan (the Render button and the Export queue) */
 function bsPlan() {
   const plan = {
     song: S.song.id, start: S.a, totalFrames: S.sections[S.sections.length - 1].f1,
@@ -424,8 +409,9 @@ function bsPlan() {
   plan.cutflash = ((S.vel || {}).cam || {}).flash || 'none';
   plan.vo = (S.vo || []).filter(o => o.aid && !o.missing).map(o => ({ audio: o.aid, f: o.f, vol: o.vol == null ? 100 : o.vol })).concat(ovSoundPlan());
   { const O = S.polish.ov, oe = O.on && S.binById[O.lid]; plan.polish.ov = oe && ready(oe) ? { ...O, clip: oe.id } : { on: false }; }
+  { const art = wmExport(S.polish.wm); if (art) plan.polish.wm.art = art; }
   plan.orient = S.orient; plan.smoothSlow = S.smoothSlow; plan.slowMode = S.slowMode || 'flow'; plan.feel = S.feel;
-  if (introActive()) {      // Intro Sequence: its cuts go first, the main edit moves along by N frames
+  if (introActive()) {
     const N = introFrames(), cuts = introCuts();
     plan.overlays = plan.overlays.map(o => ({ ...o, f0: o.f0 + N, f1: o.f1 + N })); plan.vo = plan.vo.map(o => ({ ...o, f: o.f + N }));
     plan.sections = cuts.map(c => ({ f0: c.f0, f1: c.f1, clip: c.e.id, clipStart: c.clipStart, fill: c.fill || 'crop', speed: 1, beats: [], vol: 0, mute: true }))
@@ -443,8 +429,6 @@ async function poll() {
   if (!job) return;
   const j = await fetch('/api/render/' + job).then(r => r.json()).catch(() => null);
   if (!j) { pollTimer = setTimeout(poll, 1000); return; }
-  /* FFmpeg reports in steps (an encoder holds frames back, and every part of a long render starts with a pause), so between
-     two reports the bar glides on at the speed measured so far, by at most 1.5 %: it never sits still and never jumps back */
   const liveJ = j.status === 'rendering' || j.status === 'queued', nowP = performance.now();
   if (!liveJ || j.elapsed < 1.5 || poll.job !== job) { poll.shown = 0; poll.lastP = -1; poll.job = job; }
   if (j.progress !== poll.lastP) { poll.lastP = j.progress; poll.lastT = nowP; }
@@ -452,7 +436,7 @@ async function poll() {
   const shown = poll.shown = liveJ ? Math.max(poll.shown || 0, Math.min(0.995, j.progress + Math.min(0.015, rateP * (nowP - poll.lastT) / 1000))) : j.progress;
   const longJob = j.elapsed > 90 || (poll.eta || 0) > 180, pct = longJob && shown < 1 ? (Math.floor(shown * 1000) / 10).toFixed(1) : Math.round(shown * 100);
   $('#ov-fill').style.width = (shown * 100).toFixed(2) + '%'; $('#ov-pct').textContent = pct + '%';
-  { const live = j.status === 'rendering' || j.status === 'queued', el = $('#ov-eta');            // Estimated time remaining: from how fast the bar really moves (smoothed)
+  { const live = j.status === 'rendering' || j.status === 'queued', el = $('#ov-eta');
     if (!live) { el.textContent = ''; poll.eta = null; }
     else if (j.progress > 0.02 && j.elapsed > 1.5) { const raw = j.elapsed / j.progress - j.elapsed; poll.eta = poll.eta == null ? raw : poll.eta * 0.7 + raw * 0.3; el.textContent = 'Estimated time remaining: ' + fmtLeft(poll.eta); }
     else el.textContent = 'Estimated time remaining: working it out…'; }
@@ -469,7 +453,7 @@ async function poll() {
   else if (j.status === 'saved') { $('#ov-title').textContent = 'Saved'; }
   else if (j.status === 'expired') { $('#ov-title').textContent = 'Export expired'; $('#ov-note').textContent = 'The temp file was deleted. Export again.'; }
 }
-$('#ov-cancel').onclick = () => job && fetch('/api/render/' + job + '/cancel', { method: 'POST' });
+$('#ov-cancel').onclick = () => TPLX.on ? (TPLX.stop = true) : job && fetch('/api/render/' + job + '/cancel', { method: 'POST' });
 $('#ov-close').onclick = () => { ov.classList.add('hidden'); job = null; };
 $('#ov-discard').onclick = async () => { if (job) await fetch('/api/render/' + job, { method: 'DELETE' }); ov.classList.add('hidden'); job = null; };
 $('#ov-copy').onclick = async () => {

@@ -1,0 +1,21 @@
+<div id="finder" class="overlay hidden">
+  <div class="modal fd" role="dialog" aria-labelledby="fd-title">
+    <div class="fd-top">
+      <h2 id="fd-title">Find clips</h2>
+      <div class="seg" id="fd-src"><button data-s="sakuga" class="on" title="Hand-picked anime cuts, short and without subtitles (sakugabooru.com)">Anime clips</button><button data-s="pics" title="Character art and scenes, with tags (danbooru.donmai.us and safebooru.org)">Pictures</button><button data-s="sprites" title="Free sprites, tiles and game art, yours to use for anything (opengameart.org)">Sprites</button><button data-s="youtube" title="Scene packs and raw clips on YouTube">YouTube</button></div>
+      <span class="spacer"></span><button id="fd-close" class="btn">Close &#10005;</button>
+    </div>
+    <form class="fd-ask" id="fd-form">
+      <div class="fd-q"><input type="text" id="fd-q" autocomplete="off" spellcheck="false" aria-label="Search"><div class="fd-sug hidden" id="fd-sug"></div></div>
+      <select id="fd-year" aria-label="Year" title="The year the anime came out"></select>
+      <select id="fd-order" aria-label="Order"></select>
+      <button class="btn primary">Search</button>
+    </form>
+    <div class="fd-row"><div class="seg mini" id="fd-by"><button type="button" data-b="clips">Clips</button><button type="button" data-b="anime">By anime</button><button type="button" data-b="animator">By animator</button></div><div class="fd-chips" id="fd-chips"></div>
+      <div class="fd-size" id="fd-size"><select id="fd-shape" aria-label="Shape"><option value="">Any shape</option><option value="wide">Wide</option><option value="tall">Tall</option><option value="square">Square</option></select><label class="chk"><input type="checkbox" id="fd-big"> <span>Large only</span></label></div></div>
+    <div class="fd-main">
+      <div class="fd-scroll" id="fd-scroll"><div class="fd-grid" id="fd-grid"></div><div class="fd-note" id="fd-note"></div></div>
+      <aside class="fd-view" id="fd-view"></aside>
+    </div>
+  </div>
+</div>

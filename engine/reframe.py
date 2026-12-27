@@ -20,11 +20,6 @@ from .background import _video_info, ai_label, rvm_run, rvm_session
 from .color import LUTS
 from .render_queue import QUEUE_DIR
 
-# ---------------------------------------------------------------------------
-# Auto Reframe (Timeline, 9:16): where is the subject across the used part of a wide clip?
-# RVM matte centroid (already made, or run on samples), else OpenCV face / person / motion.
-# Returns Position X keyframes as [clip frame, centre x 0..1 of the source width].
-# ---------------------------------------------------------------------------
 def _reframe_frames(src, t0, span, sw, sh, sfps=4.0):
     """Small RGB frames (numpy) sampled at sfps from t0 for span seconds."""
     import numpy as np
@@ -122,7 +117,7 @@ def reframe_points(cid, t_in, dur_f, speed):
     if xs is None:
         fr, _, _ = _reframe_frames(c["path"], t_in, span, w, h, sfps)
         try:
-            import onnxruntime  # noqa: F401
+            import onnxruntime
             xs, method = _reframe_rvm(fr)
         except Exception:
             xs = None
@@ -135,13 +130,12 @@ def reframe_points(cid, t_in, dur_f, speed):
         method += " - no subject found, centred"
     else:
         arr = np.interp(np.arange(n), known, [xs[i] for i in known])
-    # smooth: median then a moving average (~1 s) so the frame glides rather than jitters
     k = 2
     med = np.array([np.median(arr[max(0, i - k):i + k + 1]) for i in range(n)])
     sm = np.convolve(np.pad(med, (2, 2), mode="edge"), np.ones(5) / 5, mode="valid")
     pts, step = [], max(1, int(round(FPS * 0.5)))
     for kf in list(range(0, max(1, int(dur_f)), step)) + [max(0, int(dur_f) - 1)]:
-        ts = kf / FPS * speed                       # source seconds from in
+        ts = kf / FPS * speed
         i = min(n - 1, max(0, ts * sfps))
         lo = int(i)
         hi = min(n - 1, lo + 1)
@@ -169,7 +163,6 @@ def api_tl_reframe():
         return err(str(e))
     except Exception as e:
         return err(f"Auto Reframe failed: {e}")
-
 
 
 @app.post("/api/tl/color-match")
@@ -298,7 +291,7 @@ def api_render_adopt(jid):
         return err("This render is no longer available.", 404)
     d = request.get_json(silent=True) or {}
     name = re.sub(r"[^A-Za-z0-9 _.()\-]+", "_", str(d.get("name") or "Nested project")).strip(" .")[:60] or "Nested project"
-    folder = BAKE_DIR if d.get("kind") == "baked" else NEST_DIR      # Send to Timeline (baked): project_assets/baked
+    folder = BAKE_DIR if d.get("kind") == "baked" else NEST_DIR
     try:
         os.makedirs(folder, exist_ok=True)
         dst = os.path.join(folder, f"{name} {time.strftime('%Y%m%d_%H%M%S')}{os.path.splitext(j['path'])[1]}")
@@ -374,8 +367,6 @@ def api_render_download(jid):
     path = j["path"]
 
     def stream():
-        # Stream it ourselves so we know when the LAST byte went out.
-        # Only then is the temp copy deleted - an aborted download keeps it.
         complete = False
         try:
             with open(path, "rb") as fh:

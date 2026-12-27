@@ -12,14 +12,16 @@ from .config import (
     BASE_DIR, CLIPS, EXPORT_DIR, EXPORT_MAX_AGE_SEC, HOST, JANITOR_INTERVAL_SEC, JOBS, log, PORT, TEMP_DIR,
     UPLOAD_DIR, WORK_DIR)
 
-# ---------------------------------------------------------------------------
-# Temp folder management
-# ---------------------------------------------------------------------------
 def wipe_temp():
     """Delete the whole temp folder (best effort - files may be locked)."""
     from .voice import voice_free
     try:
-        voice_free()                                       # the voice engine Kiru started (Qwen3-TTS) ends with it
+        voice_free()
+    except Exception:
+        pass
+    try:
+        from .downloads import stop_all
+        stop_all()
     except Exception:
         pass
     if os.path.isdir(TEMP_DIR):
@@ -55,7 +57,7 @@ def _port_open(port):
         pass
     finally:
         sk.close()
-    with _s.socket(_s.AF_INET, _s.SOCK_STREAM) as ck:      # the port could not be taken: is somebody really listening (or is it only just closed)?
+    with _s.socket(_s.AF_INET, _s.SOCK_STREAM) as ck:
         ck.settimeout(0.3)
         return ck.connect_ex((HOST, port)) == 0
 
@@ -78,7 +80,7 @@ def purge_old_exports(max_age=EXPORT_MAX_AGE_SEC):
                 os.remove(path)
                 removed += 1
         except OSError:
-            pass  # locked / already gone - try again next pass
+            pass
     return removed
 
 
@@ -98,11 +100,11 @@ def mem_sweep(max_age=EXPORT_MAX_AGE_SEC):
     Returns how many things were dropped."""
     from .cut_tracking import TRACK_JOBS
     now, n = time.time(), 0
-    for jid, j in list(JOBS.items()):                      # renders that ended more than 2 hours ago (their file is purged then, too)
+    for jid, j in list(JOBS.items()):
         if j.get("status") in ("done", "error", "cancelled") and now - j.get("ended", j.get("finished", j.get("started", now))) > max_age and not j.get("queue"):
             JOBS.pop(jid, None)
             n += 1
-    for store in (TRACK_JOBS,):     # template analyses / object tracking that ended long ago
+    for store in (TRACK_JOBS,):
         for jid, j in list(store.items()):
             if j.get("status") != "running" and now - j.get("t0", j.setdefault("t_seen", now)) > max_age:
                 store.pop(jid, None)
@@ -143,12 +145,12 @@ def ai_idle_free(idle=600):
         finally:
             CUT_LOCK.release()
     R = _REMBG
-    if (R.get("session") is None and R.get("fine") is None):
+    if (R.get("session") is None and R.get("fine") is None and R.get("drawn") is None):
         return freed
     if time.time() - R.get("used", 0) < idle or not R["lock"].acquire(blocking=False):
         return False
     try:
-        R["session"], R["fine"] = None, None
+        R["session"], R["fine"], R["drawn"] = None, None, None
     finally:
         R["lock"].release()
     import gc
@@ -168,7 +170,7 @@ def shutdown_cleanup():
     if _cleaned_up:
         return
     _cleaned_up = True
-    for job in list(JOBS.values()):          # stop any running render first
+    for job in list(JOBS.values()):
         proc = job.get("proc")
         if proc and proc.poll() is None:
             try:
@@ -183,7 +185,7 @@ def shutdown_cleanup():
             procs.append({"proc": mj["proc2"]})
     for q in QUEUE:
         q["cancel"] = True
-    for c in procs:            # and any preview conversion / scrub copy
+    for c in procs:
         proc = c.get("proc")
         if proc and proc.poll() is None:
             try:
@@ -192,7 +194,7 @@ def shutdown_cleanup():
                 pass
     log.info("\n[cleanup] Wiping temp folder...")
     wipe_temp()
-    autosave_clear()                                       # a normal exit: there is nothing to recover
+    autosave_clear()
     log.info("[cleanup] Done.")
 
 
@@ -211,8 +213,6 @@ def install_close_handlers():
             except (ValueError, OSError):
                 pass
 
-    # Windows: clicking the X on the console window sends CTRL_CLOSE_EVENT,
-    # which kills Python before atexit runs. Catch it directly.
     if sys.platform == "win32":
         try:
             import ctypes
@@ -221,13 +221,12 @@ def install_close_handlers():
             HandlerRoutine = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
 
             def _console_handler(ctrl_type):
-                # 0=Ctrl+C 1=Ctrl+Break 2=Close 5=Logoff 6=Shutdown
                 if ctrl_type in (2, 5, 6):
                     shutdown_cleanup()
-                return False  # let Windows continue closing
+                return False
 
             install_close_handlers._win_handler = HandlerRoutine(_console_handler)
             ctypes.windll.kernel32.SetConsoleCtrlHandler(
                 install_close_handlers._win_handler, True)
-        except Exception as e:  # never block startup over this
+        except Exception as e:
             log.info(f"[warn] Could not hook console close event: {e}")

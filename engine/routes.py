@@ -10,14 +10,11 @@ from flask import request
 from .config import BASE_DIR, INSTANCE, ROOT
 from .helpers import _rm
 
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
-SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")       # theme, language, devices...: survives a cleared browser store
+SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
 
 
-AUTOSAVE_FILE = os.path.join(BASE_DIR, "project.kiru_autosave" + INSTANCE)   # the whole session, every 2 minutes while there are unsaved changes
-RECENT_DIR = os.path.join(BASE_DIR, "recent_projects")              # Kiru's own copy of the last 5 projects saved / opened (for the start screen)
+AUTOSAVE_FILE = os.path.join(BASE_DIR, "project.kiru_autosave" + INSTANCE)
+RECENT_DIR = os.path.join(BASE_DIR, "recent_projects")
 RECENT_MAX = 5
 
 

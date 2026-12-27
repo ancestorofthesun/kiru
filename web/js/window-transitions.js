@@ -1,14 +1,8 @@
-/* =====================================================================================
-   WINDOW TRANSITIONS & SHAPE WIPES: your own picture as the transition.
-   Window: a picture with a see-through hole (its own transparency, a box / circle you draw, a magic-wand area, or after Kiru
-   removed its background) arrives over the old shot, the next shot shows through the hole, the camera flies through it.
-   Shape wipe: the next shot grows inside a silhouette (heart, circle, star... or any picture's shape), with an optional outline.
-   ===================================================================================== */
 var WINIMG = {};
 function winEntry(id) { return (S.wins || []).find(w => w.id === id) || null; }
 function winImgs(e) { if (!e) return null; let c = WINIMG[e.id]; if (!c) { c = WINIMG[e.id] = { L: new Image(), M: new Image() }; c.L.src = e.layer; c.M.src = e.mask; }
   if (!(c.L.complete && c.M.complete && c.L.naturalWidth)) return null;
-  if (!c.MA) {                                  // the mask's brightness as alpha (= the render, which uses it as a grey matte)
+  if (!c.MA) {
     const w = c.L.naturalWidth, h = c.L.naturalHeight, m = imCanvas(w, h), x = m.getContext('2d'); x.drawImage(c.M, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h); for (let i = 0; i < d.data.length; i += 4) { d.data[i + 3] = d.data[i]; d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; } x.putImageData(d, 0, 0); c.MA = m; }
   return c; }
@@ -16,7 +10,7 @@ const WIN0 = () => ({ id: null, st: 'rise', sz: 0.7, tilt: 0, spin: 180, ox: 0.5
 const winSpec = sp => { const s0 = Object.assign(WIN0(), sp || {}), e = winEntry(s0.id); return e ? Object.assign(s0, { mode: e.mode, bb: e.bb, _e: e }) : null; };
 function winPlan(sp) { const w = winSpec(sp); if (!w) return null; return { layer: w._e.layer, mask: w._e.mask, mode: w.mode, bb: w.bb, st: w.st, sz: w.sz, tilt: w.tilt, spin: w.spin, ox: w.ox, oy: w.oy }; }
 const winOver = q => { const k = 1.70158 * 1.3, u = q - 1; return 1 + (k + 1) * u * u * u + k * u * u; };
-function winXf(w, u, W, H, pw, ph) {           // = app.py win_xf
+function winXf(w, u, W, H, pw, ph) {
   const s0 = w.sz * Math.min(W / pw, H / ph), [hx, hy, hw, hh] = w.bb, ox = (hx - 0.5) * pw, oy = (hy - 0.5) * ph, R = d => d * Math.PI / 180;
   if (w.mode === 'shape') { const e = feelCurve('snappy', 'io', 50, Math.min(1, u)), cover = 1.5 * Math.max(W / Math.max(1, hw * pw), H / Math.max(1, hh * ph)), s = 0.001 * (1 - e) + cover * e;
     const cx = w.ox * W + (W / 2 - w.ox * W) * e, cy = w.oy * H + (H / 2 - w.oy * H) * e, r = w.tilt + w.spin * (1 - e), a = R(r);
@@ -35,7 +29,7 @@ function winXf(w, u, W, H, pw, ph) {           // = app.py win_xf
 function winComposite(x, w, j, T, A, B, W, H, OW, OH) {
   x.drawImage(A, 0, 0, W, H); const im = w && winImgs(w._e);
   if (!im || j >= T - 1) { if (j >= T - 1 || !im) { if (j >= T / 2 || j >= T - 1) x.drawImage(B, 0, 0, W, H); } return; }
-  const pw = im.L.naturalWidth, ph = im.L.naturalHeight, k = W / OW, u = (j + 0.5) / T, Ks = (w.mode === 'window' && u <= 0.38) ? 1 : 16;     // = win_blur_n
+  const pw = im.L.naturalWidth, ph = im.L.naturalHeight, k = W / OW, u = (j + 0.5) / T, Ks = (w.mode === 'window' && u <= 0.38) ? 1 : 16;
   const XF = q => winXf(w, Ks > 1 ? clamp(u + 0.7 * (q / (Ks - 1) - 0.5) / T, 0, 1) : u, OW, OH, pw, ph);
   const place = (c, [cx, cy, s, r]) => { c.setTransform(k, 0, 0, k, 0, 0); c.translate(cx, cy); c.rotate(r * Math.PI / 180); c.scale(s, s); };
   const g = trxScratch('w', W, H); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
@@ -46,7 +40,6 @@ function winComposite(x, w, j, T, A, B, W, H, OW, OH) {
   for (let q = 0; q < Ks; q++) { l2.globalAlpha = 1 / Ks; l2.globalCompositeOperation = 'lighter'; place(l2, XF(q)); l2.drawImage(im.L, -pw / 2, -ph / 2, pw, ph); l2.setTransform(1, 0, 0, 1, 0, 0); }
   l2.globalAlpha = 1; l2.globalCompositeOperation = 'source-over'; x.drawImage(l2.canvas, 0, 0);
 }
-/* ---- the window maker */
 var WM = { src: null, cv: null, hole: null, mode: 'window', tool: 'wand', tol: 40, ring: 10, ringc: '#ffffff', name: '', target: null, drag: null };
 const WM_SHAPES = { heart: 'Heart', circle: 'Circle', star: 'Star', box: 'Rounded box', diamond: 'Diamond', burst: 'Burst' };
 function wmOpen(target) {
@@ -61,13 +54,13 @@ function wmLoadImage(img, name) {
   WM.cv = imCanvas(w, h); WM.cv.getContext('2d').drawImage(img, 0, 0, w, h); WM.hole = imCanvas(w, h); WM.name = name || 'Window'; WM.mode = WM.mode || 'window';
   if (WM.mode === 'window') wmAutoHole(); wmPaint();
 }
-function wmShape(kind) {                          // a built-in shape, drawn white on transparent (for shape wipes)
+function wmShape(kind) {
   const S2 = 900, c = imCanvas(S2, S2), x = c.getContext('2d'); x.fillStyle = '#fff'; x.translate(S2 / 2, S2 / 2);
   if (kind === 'box') { x.beginPath(); x.roundRect ? x.roundRect(-380, -300, 760, 600, 90) : x.rect(-380, -300, 760, 600); x.fill(); }
   else { const map = { heart: 'heart', circle: 'circle', star: 'star', diamond: 'diamond', burst: 'sparkle' }; bgbShape(x, map[kind] || 'circle', 400); x.fill(); }
   WM.mode = 'shape'; WM.cv = c; WM.hole = imCanvas(S2, S2); WM.name = WM_SHAPES[kind]; wmPaint();
 }
-function wmAutoHole() {                           // the see-through parts NOT touching the edge are the hole (the outside stays outside)
+function wmAutoHole() {
   const w = WM.cv.width, h = WM.cv.height, d = WM.cv.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(w * h), st = [];
   const tr = i => d[i * 4 + 3] < 128;
   for (let x = 0; x < w; x++) { st.push(x, (h - 1) * w + x); } for (let y = 0; y < h; y++) { st.push(y * w, y * w + w - 1); }
@@ -76,7 +69,7 @@ function wmAutoHole() {                           // the see-through parts NOT t
   for (let i = 0; i < w * h; i++) if (tr(i) && !out[i]) { hd.data[i * 4 + 3] = 255; hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = 255; n++; }
   hx.putImageData(hd, 0, 0); return n;
 }
-function wmWand(px, py) {                          // magic wand: the connected area of similar colour becomes part of the hole
+function wmWand(px, py) {
   const w = WM.cv.width, h = WM.cv.height, d = WM.cv.getContext('2d').getImageData(0, 0, w, h).data, i0 = py * w + px, T2 = (WM.tol * 2.55) ** 2 * 3;
   const r0 = d[i0 * 4], g0 = d[i0 * 4 + 1], b0 = d[i0 * 4 + 2], seen = new Uint8Array(w * h), st = [i0], hx = WM.hole.getContext('2d'), hd = hx.getImageData(0, 0, w, h);
   while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; const dr = d[i * 4] - r0, dg = d[i * 4 + 1] - g0, db = d[i * 4 + 2] - b0;
@@ -97,13 +90,13 @@ function wmPaint() {
   if (WM.mode === 'window') { const t = imCanvas(WM.cv.width, WM.cv.height), tx = t.getContext('2d'); tx.drawImage(WM.hole, 0, 0); tx.globalCompositeOperation = 'source-in'; tx.fillStyle = 'rgba(126,240,200,0.45)'; tx.fillRect(0, 0, t.width, t.height); x.drawImage(t, ox, oy, w, h); }
   if (WM.drag && WM.drag.b) { const b = WM.drag.b; x.strokeStyle = '#7ef0c8'; x.lineWidth = 2; x.setLineDash([6, 4]); x.beginPath(); if (WM.tool === 'ellipse') x.ellipse(ox + (b[0] + b[2] / 2) * k, oy + (b[1] + b[3] / 2) * k, Math.abs(b[2]) * k / 2, Math.abs(b[3]) * k / 2, 0, 0, 7); else x.rect(ox + b[0] * k, oy + b[1] * k, b[2] * k, b[3] * k); x.stroke(); x.setLineDash([]); }
 }
-function wmLayer() {                               // what is drawn ON TOP during the transition
+function wmLayer() {
   const w = WM.cv.width, h = WM.cv.height, c = imCanvas(w, h), x = c.getContext('2d');
   if (WM.mode === 'shape') { if (WM.ring > 0) { const r = WM.ring; x.drawImage(WM.cv, 0, 0); for (let a = 0; a < 16; a++) x.drawImage(WM.cv, Math.cos(a * Math.PI / 8) * r, Math.sin(a * Math.PI / 8) * r);
       x.globalCompositeOperation = 'source-in'; x.fillStyle = WM.ringc; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'destination-out'; x.drawImage(WM.cv, 0, 0); } return c; }
   x.drawImage(WM.cv, 0, 0); x.globalCompositeOperation = 'destination-out'; x.drawImage(WM.hole, 0, 0); return c;
 }
-function wmMask() {                                // where the next shot shows: the hole (window) or the silhouette (shape)
+function wmMask() {
   const w = WM.cv.width, h = WM.cv.height, c = imCanvas(w, h), x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
   const s2 = imCanvas(w, h), sx = s2.getContext('2d'); sx.drawImage(WM.mode === 'shape' ? WM.cv : WM.hole, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, w, h);
   x.drawImage(s2, 0, 0); return c;
@@ -146,7 +139,6 @@ function wmInit() {
     if (WM.tool === 'ellipse') hx.ellipse(b[0] + b[2] / 2, b[1] + b[3] / 2, Math.max(1, b[2] / 2), Math.max(1, b[3] / 2), 0, 0, 7); else hx.rect(b[0], b[1], b[2], b[3]); hx.fill(); WM.drag = null; wmPaint(); });
 }
 wmInit();
-/* the options (Beat Sync: one setting for every Window cut of the edit; Timeline: per transition) */
 const WINOPT_HTML = p => `<div class="winopt hidden" id="${p}-win">
   <div class="srow"><span class="sl">Picture</span><select class="seqsel" id="${p}-wsel" style="flex:1;min-width:0"></select><button class="btn sm" id="${p}-wmk" title="Make a window or a shape from a picture">Make&hellip;</button></div>
   <div class="srow"><span class="sl">Arrives</span><div class="seg mini" id="${p}-wst" style="flex-wrap:wrap"><button data-v="rise">Rises</button><button data-v="drop">Drops</button><button data-v="left">From left</button><button data-v="right">From right</button><button data-v="pop">Pops</button><button data-v="spin">Spins in</button><button data-v="none">Already there</button></div></div>
@@ -193,7 +185,6 @@ function tlLibOk(c, lib) { if (!c || !lib) return false; const [kind, k] = lib.s
   if (kind === 'tr3') return (!c.adj || tlTrCam(k)) && !c.audioOnly && tlIsV(c.track);
   if (kind === 'fx') return tlFxOk(c); if (kind === 'sfx' || kind === 'tx' || kind === 'gfx') return true; if (c.audioOnly || (tlMediaOf(c) || {}).kind === 'audio') return false;
   return !(kind === 'pre' && k === 'poptext' && !c.text) && !(kind === 'pre' && k === 'camshake' && c.text); }
-/* apply a library item to a clip (drop / double-click) */
 function tlLibApply(c, lib, at) {
   const [kind, k] = lib.split(':');
   if (kind === 'sfx') return tlSfxAdd(k, at && at.tr, at && at.f);
@@ -244,7 +235,7 @@ function tlGfxAdd(k) {
   const A = document.createElement('canvas'), B = document.createElement('canvas'); A.width = A.height = B.width = B.height = 512;
   const ga = A.getContext('2d'), gb = B.getContext('2d'); ga.lineCap = 'round'; ga.lineJoin = 'round'; ga.strokeStyle = ga.fillStyle = d[2] || '#ffe14a'; d[1](ga);
   gb.drawImage(A, 0, 0); gb.globalCompositeOperation = 'source-in'; gb.fillStyle = '#15151a'; gb.fillRect(0, 0, 512, 512);
-  g.translate(256, 256); g.scale(0.9, 0.9); g.translate(-256, -256);                 // room for the outline
+  g.translate(256, 256); g.scale(0.9, 0.9); g.translate(-256, -256);
   g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 16; g.shadowOffsetY = 8;
   for (let i = 0; i < 20; i++) { const an = i / 20 * Math.PI * 2; g.drawImage(B, 13 * Math.cos(an), 13 * Math.sin(an)); if (!i) { g.shadowColor = 'transparent'; } }
   g.drawImage(A, 0, 0);
@@ -257,8 +248,6 @@ function tlGfxAdd(k) {
 $('#tl-fxlib').addEventListener('dragstart', e => { const b = e.target.closest('.fxchip'); if (!b) return; TL.dragFx = b.dataset.lib; e.dataTransfer.setData('text/tl-fx', b.dataset.lib); e.dataTransfer.effectAllowed = 'copy'; });
 $('#tl-fxlib').addEventListener('dragend', () => { TL.dragFx = null; if (TL.fxOver) { TL.fxOver = null; TL.dirtyTL = true; } });
 $('#tl-fxlib').addEventListener('dblclick', e => { const b = e.target.closest('.fxchip'); if (!b) return; tlLibApply(tlSelClip(), b.dataset.lib); });
-/* ---- Animation panel: how a clip (PNG, text, video) arrives and leaves. Type + length + easing -> ordinary keyframes at its two ends.
-   c.mg = { in: { t, n, e }, out: { t, n, e } } remembers the choice so changing it rewrites just those keyframes. ---- */
 const tlTxDirty = c => { if (c.text) c.text = JSON.parse(JSON.stringify(c.text)); };
 const TL_MGT = [['none', 'None'], ['pop', 'Pop'], ['slidel', 'Slide from left'], ['slider', 'Slide from right'], ['slideu', 'Slide from below'], ['slided', 'Slide from above'], ['drop', 'Drop'], ['spin', 'Spin'], ['zoom', 'Zoom'], ['fade', 'Fade']];
 const TL_MGE = [['auto', 'Auto'], ['punch', 'Punch (slams in, hard stop)'], ['glide', 'Glide (fast in, glides to a stop)'], ['smooth', 'Smooth'], ['snappy', 'Snappy'], ['overshoot', 'Overshoot'], ['spring', 'Springy'], ['bounce', 'Bounce'], ['linear', 'Linear']];
@@ -267,16 +256,16 @@ const tlMgEase = (t, e) => ({ punch: q => 1 - Math.pow(1 - q, 3), glide: q => Ma
 const TL_MGPROPS = c => ['pos', 'rot', 'opacity', ...new Set(tlScaleProps(c))];
 function tlMgApply(c) {
   const mg = c.mg || (c.mg = {}), D = c.dur - 1;
-  for (const [side, o] of [['in', mg._in], ['out', mg._out]]) if (o) for (const pr of TL_MGPROPS(c)) {      // take the old move out again
+  for (const [side, o] of [['in', mg._in], ['out', mg._out]]) if (o) for (const pr of TL_MGPROPS(c)) {
     if (!c.kf[pr]) continue; const [a, b] = side === 'in' ? [0, o] : [D - o, D + 2], base = side === 'in' ? tlVal(c, pr, o + 1) : tlVal(c, pr, Math.max(0, D - o - 1));
     c.kf[pr] = c.kf[pr].filter(e => e[0] < a || e[0] > b); if (!c.kf[pr].length || c.kf[pr].every(e => JSON.stringify(e[1]) === JSON.stringify(c.kf[pr][0][1]))) { c.p[pr] = c.kf[pr].length ? c.kf[pr][0][1] : base; delete c.kf[pr]; } }
   mg._in = mg._out = 0;
   for (const side of ['in', 'out']) {
     const o = mg[side]; if (!o || !o.t || o.t === 'none' || !TL_MGDEF[o.t]) continue;
     const n = clamp(Math.round(o.n || TL_MGDEF[o.t][1]), 2, Math.max(2, Math.floor(c.dur / 2) - 1)), E = tlMgEase(o.t, o.e), W = tlW(), H = tlH();
-    const d = clamp(Math.round(o.d || 0), 0, Math.max(0, Math.floor(c.dur / 2) - 1 - n));          // Delay: the same move, later (before it the clip holds its "away" pose, so it is out of sight)
-    const k0 = side === 'in' ? d : D - d - n, k1 = side === 'in' ? d + n : D - d, P = q => side === 'in' ? E(q) : E(1 - q), lin = q => side === 'in' ? q : 1 - q;       // P: 0 = away, 1 = in place
-    const far = tlVal(c, 'pos', side === 'in' ? d + n : D - d - n), qd = tlQuad(c, side === 'in' ? d + n : D - d - n);        // how far is "off screen" for this clip
+    const d = clamp(Math.round(o.d || 0), 0, Math.max(0, Math.floor(c.dur / 2) - 1 - n));
+    const k0 = side === 'in' ? d : D - d - n, k1 = side === 'in' ? d + n : D - d, P = q => side === 'in' ? E(q) : E(1 - q), lin = q => side === 'in' ? q : 1 - q;
+    const far = tlVal(c, 'pos', side === 'in' ? d + n : D - d - n), qd = tlQuad(c, side === 'in' ? d + n : D - d - n);
     const bx = (Math.max(...qd.map(v => v[0])) - Math.min(...qd.map(v => v[0]))) / 2 + 24, by = (Math.max(...qd.map(v => v[1])) - Math.min(...qd.map(v => v[1]))) / 2 + 24;
     const fadeN = Math.min(n, 4), fk0 = side === 'in' ? d : D - d - fadeN, fk1 = side === 'in' ? d + fadeN : D - d;
     if (o.t === 'pop') { tlScaleKeys(c, k0, k1, q => Math.max(0.02, P(q))); tlNumKeys(c, 'opacity', fk0, fk1, (q, b) => b * lin(q)); }

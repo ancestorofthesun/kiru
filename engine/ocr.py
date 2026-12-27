@@ -7,9 +7,6 @@ import shutil
 from .config import BASE_DIR
 from .fonts import _poster_ocr, _poster_spaces
 
-# ---------------------------------------------------------------------------
-# OCR helpers (Image Editor: poster templates)
-# ---------------------------------------------------------------------------
 def _tess_setup(pytesseract):
     """Windows: Tesseract's installer doesn't add itself to PATH - look in its usual folders."""
     if shutil.which("tesseract"):
@@ -33,10 +30,10 @@ def _tpl_read_crop(img, x, y, w, h):
     y0, y1 = int(max(0, (y - h / 2) * H - py)), int(min(H, (y + h / 2) * H + py))
     if x1 - x0 < 8 or y1 - y0 < 6:
         return "", 0.0
-    k_up = max(1.0, min(3.0, 96.0 / max(1.0, h * H)))             # letters about 100 px tall read best
+    k_up = max(1.0, min(3.0, 96.0 / max(1.0, h * H)))
     big_ = cv2.resize(img[y0:y1, x0:x1], None, fx=k_up, fy=k_up, interpolation=cv2.INTER_CUBIC)
     rr_ = _poster_ocr(big_)
-    if rr_:                                               # the ONNX reader first: its lines, top to bottom
+    if rr_:
         rr_ = sorted([e_ for e_ in rr_ if e_["conf"] >= 60], key=lambda e_: min(p_[1] for p_ in e_["quad"]))
         if rr_:
             outl = []

@@ -3,15 +3,15 @@
 import math as _math
 
 TXA_IN = ("none", "typewriter", "fade", "slideup", "pop", "blurin", "flipup", "bounce", "glitch", "scatter", "letterpop", "wordpop", "rise", "slam")
-TXA_PICS_IN = ("scatter", "letterpop", "wordpop", "rise", "slam")          # In animations made of pictures, spread over the In time
+TXA_PICS_IN = ("scatter", "letterpop", "wordpop", "rise", "slam")
 TXA_OUT = ("none", "fadeout", "slidedown", "shrink", "blurout", "scatterout")
 TXA_LOOP = ("none", "pulse", "flicker", "wave", "glitch", "neon")
-TXA_SLIDE = 160.0          # Slide Up / Slide Down travel (px)
-TXA_BLUR = 24.0            # Blur In / Blur Out: starting / ending blur (sigma, px)
-TXA_PERSP = 1400.0         # Flip Up: camera distance for the 3D tilt (px)
-TXA_SIGMAX = 30.0          # blur cap in the text picture's own pixels
-TXA_EO = 1 - _math.exp(-6)                       # ease-out 1-exp(-6t), scaled to land exactly on 1
-TXA_S0, TXA_S1 = 1 / (1 + _math.exp(5)), 1 / (1 + _math.exp(-5))   # sigmoid ends (ease-in-out)
+TXA_SLIDE = 160.0
+TXA_BLUR = 24.0
+TXA_PERSP = 1400.0
+TXA_SIGMAX = 30.0
+TXA_EO = 1 - _math.exp(-6)
+TXA_S0, TXA_S1 = 1 / (1 + _math.exp(5)), 1 / (1 + _math.exp(-5))
 
 
 class FX:

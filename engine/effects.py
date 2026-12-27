@@ -9,6 +9,7 @@ import uuid
 
 from flask import jsonify, request, send_file
 
+from .video_colors import fix_inputs, read_as
 from .config import _env_num, app, BASE_DIR, EXPORT_DIR, FPS, JOBS, log, UPLOAD_DIR, WORK_DIR
 from .files import job_release
 from .helpers import spare_name, _fnum, _rm, err, filter_script_args, media_upload, ORIGIN, probe, run, save_upload
@@ -26,12 +27,6 @@ from .motion import tl_text_layer
 from .timeline import (
     chan_filter, mb_segments, still_loop, subframe_warp, TL_ANCHORS, TL_BLENDS, tl_tr_graph, TL_TRACKS_V)
 
-# ---------------------------------------------------------------------------
-# Effects Library, second wave: glitch, flicker, light, texture, lens and Looks.
-# Every effect is written twice from the same numbers: here as FFmpeg filters (so it works on clips, Adjustment Layers and Beat Sync
-# cuts alike) and in the page (tlFx2Geo / tlFx2Post). Random choices come from fxh(seed, frame, slot), the same integer hash on both
-# sides; textures (grain, dust, rays, halftone screens) are made here once and the page loads the very same files.
-# ---------------------------------------------------------------------------
 FX2_GEO = ("kaleido", "mtile", "swirl", "bulge", "wave", "slice", "stretch", "drip")
 FX2_LOOKS = ("duotone", "keepcol", "hkbw", "noir", "coldfade", "bluemono", "warmfilm", "tealorange", "bleach", "neon", "pastel", "night", "thresh")
 FX2_POST = ("depix", "defocus", "dirblur", "rgbsmear") + FX2_LOOKS + ("glowedge", "streak", "rays", "flicker", "expo", "invflash", "strobe",
@@ -66,7 +61,7 @@ def _fx2_cmd(tag, name, N, k0, fn):
     last = {}
     with open(path, "w", encoding="utf-8") as fh:
         for k in range(N + 1):
-            ups = [(t, p, v) for t, p, v in fn(k + k0) if last.get((t, p)) != v]      # (k0: frames of the clip / cut before this render piece)
+            ups = [(t, p, v) for t, p, v in fn(k + k0) if last.get((t, p)) != v]
             if ups or k == 0:
                 fh.write(f"{k / FPS:.6f} " + ", ".join(f"{t} {p} {v}" for t, p, v in ups) + ";\n" if ups else "")
                 for t, p, v in ups:
@@ -94,9 +89,9 @@ def _fx2_png(name, make):
 def fx2_tex(kind, **kw):
     """The shared textures (also served to the page by /api/fxtex/<kind>)."""
     import numpy as np
-    if kind == "grain":                       # 256 x 256 grey noise, fixed seed
+    if kind == "grain":
         return _fx2_png("grain256.png", lambda: np.clip(np.random.default_rng(7).normal(128, 42, (256, 256)), 0, 255).astype(np.uint8))
-    if kind == "rays":                        # white spokes with a soft fall-off from the centre (RGBA), n spokes
+    if kind == "rays":
         n = int(kw.get("n", 8))
 
         def mk():
@@ -112,21 +107,21 @@ def fx2_tex(kind, **kw):
             out[..., 3] = np.clip(a * 255, 0, 255).astype(np.uint8)
             return out
         return _fx2_png(f"rays{n}.png", mk)
-    if kind == "dust":                        # 8 frames of dust, hairs and scratches stacked (960 x 4320, RGBA)
+    if kind == "dust":
         def mk():
             import cv2
             rng = np.random.default_rng(11)
             out = np.zeros((540 * 8, 960, 4), np.uint8)
             for f_ in range(8):
                 fr = np.zeros((540, 960, 4), np.uint8)
-                for _ in range(int(rng.integers(10, 26))):          # specks
+                for _ in range(int(rng.integers(10, 26))):
                     c = (0, 0, 0, int(rng.integers(120, 230))) if rng.random() < 0.7 else (235, 235, 225, int(rng.integers(90, 200)))
                     cv2.circle(fr, (int(rng.integers(0, 960)), int(rng.integers(0, 540))), int(rng.integers(1, 4)), c, -1, cv2.LINE_AA)
-                for _ in range(int(rng.integers(0, 3))):            # hairs
+                for _ in range(int(rng.integers(0, 3))):
                     p0 = np.array([rng.integers(0, 960), rng.integers(0, 540)], np.float32)
                     pts = [p0 + np.array([np.sin(t * 0.7 + f_) * 9, t * 2.2], np.float32) for t in range(int(rng.integers(12, 40)))]
                     cv2.polylines(fr, [np.int32(pts)], False, (10, 10, 10, 170), 1, cv2.LINE_AA)
-                for _ in range(int(rng.integers(0, 3))):            # vertical scratches
+                for _ in range(int(rng.integers(0, 3))):
                     x0 = int(rng.integers(0, 960))
                     cv2.line(fr, (x0, 0), (x0 + int(rng.integers(-6, 7)), 540), (240, 240, 230, int(rng.integers(60, 140))), 1, cv2.LINE_AA)
                 out[f_ * 540:(f_ + 1) * 540] = fr
@@ -192,7 +187,7 @@ def fx2_warp(kind, X, Y, mw, mh, a, s, m, np):
         th = a * 2.5 * np.pi * (1 - q) ** 2
         c, sn = np.cos(th), np.sin(th)
         return cx + dx * c - dy * sn, cy + dx * sn + dy * c
-    p = 1 + a * 0.9 if m != "pinch" else 1 - a * 0.6      # (above 1 samples nearer the middle = magnifies)
+    p = 1 + a * 0.9 if m != "pinch" else 1 - a * 0.6
     f = np.where(r < R, np.power(np.maximum(q, 1e-9), p - 1), 1.0)
     return cx + dx * f, cy + dy * f
 
@@ -205,7 +200,7 @@ def fx2_look_fn(key, f, np):
     cl = lambda v: np.clip(v, 0, 1)
     sst = lambda e0, e1, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - e0) / (e1 - e0), 0, 1))
 
-    def hue_w(r, g, b, hk, width):            # how close to the hue hk (and colourful enough) a pixel is: 0..1
+    def hue_w(r, g, b, hk, width):
         mx, mn = np.maximum(np.maximum(r, g), b), np.minimum(np.minimum(r, g), b)
         d = mx - mn
         S = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0)
@@ -313,7 +308,7 @@ def fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
         if not f or (key not in ("kaleido",) and f["a"] <= 0):
             continue
         L = f"{key}{li}"
-        if key == "kaleido":                          # 4-way: the top-left quarter mirrored into all four; v: the top half mirrored down
+        if key == "kaleido":
             hw, hh = max(1, mw // 2), max(1, mh // 2)
             if f.get("m") == "v":
                 chains.append(ch + f",crop={mw}:{hh}:0:0,split[{L}t][{L}u]")
@@ -327,7 +322,7 @@ def fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                 chains.append(f"[{L}1][{L}2f]hstack=inputs=2[{L}top]")
                 chains.append(f"[{L}3f][{L}4f]hstack=inputs=2[{L}bot]")
                 ch = f"[{L}top][{L}bot]vstack=inputs=2,scale={mw}:{mh}:flags=bilinear,setsar=1,format=rgba"
-        elif key == "mtile":                          # the picture shrunk n x n, every other tile mirrored
+        elif key == "mtile":
             n = 2 if f["a"] < 0.34 else 3 if f["a"] < 0.67 else 4
             tw, th = -(-mw // n), -(-mh // n)
             chains.append(ch + f",scale={tw}:{th}:flags=area,split=4[{L}o][{L}h][{L}v][{L}hv]")
@@ -364,7 +359,7 @@ def fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             chains.append(f"{ix},format=gray16le[{L}x]")
             chains.append(f"{iy},format=gray16le[{L}y]")
             ch = f"[{L}s][{L}x][{L}y]remap=fill=black@0,scale={mw}:{mh}:flags=area,format=rgba"
-        elif key == "wave":                           # every row slides sideways along two moving sine waves (the page: fx2WaveRow)
+        elif key == "wave":
             mp = f"{tag}_{L}_wave.raw"
             import numpy as np
             rows = np.arange(mh, dtype=np.float64)
@@ -389,7 +384,7 @@ def fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             chains.append(f"[{L}cc][{L}xg][{L}yg]displace=edge=smear[{L}dc]")
             chains.append(f"[{L}aa][{L}x2][{L}y2]displace=edge=smear[{L}da]")
             ch = f"[{L}dc][{L}da]alphamerge,format=rgba"
-        elif key == "slice":                          # bands of rows pushed sideways (wrapping round), on glitch frames
+        elif key == "slice":
             n = 1 + round(f["sp"] * 5)
             hs = [max(2, round((0.03 + 0.14 * fxh(f["seed"], 0, 30 + j)) * mh)) for j in range(n)]
 
@@ -410,7 +405,7 @@ def fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                 chains.append(f"{cur}[{L}b{j}]overlay@{L}o{j}=x=0:y=-{hs[j] + 8}:eval=frame:format=auto[{L}v{j}]")
                 cur = f"[{L}v{j}]"
             ch = f"{cur}format=rgba"
-        elif key in ("stretch", "drip"):              # one row (column) of pixels smeared across a band
+        elif key in ("stretch", "drip"):
             vert = key == "drip" or f.get("m") == "v"
             if key == "drip":
                 n = 4 + round(f["sp"] * 12)
@@ -459,7 +454,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
         if not f or f["a"] <= 0:
             continue
         L = f"{key}{li}"
-        if key == "depix":                           # big blocks + blur that resolve to sharp over the first part of the clip
+        if key == "depix":
             D = max(2, round((0.2 + 1.8 * f["s"]) * FPS))
             levels = [(max(0, a_ - k0), b_ - k0, nw_, nh_, sg_) for a_, b_, nw_, nh_, sg_ in fx2_depix_levels(f, mw, mh, D) if b_ >= k0]
             if levels:
@@ -471,14 +466,14 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                     chains.append(f"{cur}[{L}q{j}]overlay=0:0:format=auto:eof_action=pass[{L}v{j}]")
                     cur = f"[{L}v{j}]"
                 ch = f"{cur}format=rgba"
-        elif key == "defocus":                        # Gaussian blur; with Pulse it hits and clears again and again
+        elif key == "defocus":
             s0 = f["a"] * 0.025 * mh
             if f["s"] > 0.01:
                 P = round(6 + (1 - f["s"]) * 30)
                 ch += "," + _fx2_cmd(tag, L, N, k0, lambda k: [(f"gblur@{L}", "sigma", f"{max(0.01, s0 * math.exp(-5 * (k % P) / P)):.3f}")]) + f",gblur@{L}=sigma={max(0.01, s0):.3f}"
             else:
                 ch += f",gblur=sigma={max(0.01, s0):.3f}"
-        elif key == "dirblur":                        # 9 copies along a line, averaged
+        elif key == "dirblur":
             K = 9
             Lp = f["a"] * 0.06 * mw
             th = f["sp"] * math.pi
@@ -488,7 +483,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             for i, (ox, oy) in enumerate(offs):
                 chains.append(f"[{L}{i}]crop={mw}:{mh}:{P - ox}:{P - oy}[{L}c{i}]")
             ch = "".join(f"[{L}c{i}]" for i in range(K)) + f"mix=inputs={K},format=rgba"
-        elif key == "rgbsmear":                       # red pulled one way, blue the other, then smeared sideways
+        elif key == "rgbsmear":
             d = max(1, round(f["a"] * 0.02 * mw))
             sig = max(0.5, f["a"] * 0.012 * mw)
             chains.append(ch + f",format=gbrap,rgbashift=rh={-d}:bh={d},split[{L}a][{L}b]")
@@ -496,7 +491,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             ch = f"[{L}a][{L}c]lut2=c0='(x+y)/2':c1='(x+y)/2':c2='(x+y)/2':c3='x',format=rgba"
         elif key in FX2_LOOKS:
             ch += f",format=rgba,lut3d=file='{fx2_look_lut(key, f)}':interp=trilinear"
-        elif key in ("glowedge", "streak"):           # worked out on a small copy (480 px wide), then laid back on, coloured
+        elif key in ("glowedge", "streak"):
             WW = 480
             WH = max(2, int(round(WW * mh / mw / 2) * 2))
             cr, cg, cb = (v / 255 for v in _fx2_hex(f.get("col") or FX2_COLS[key][0]))
@@ -511,7 +506,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             chains.append(f"[{L}b]scale={WW}:{WH}:flags=area,{luma},format=gbrp,extractplanes=r,format=gray,{proc},scale={mw}:{mh}:flags=bilinear,format=gbrp,"
                           f"colorchannelmixer=rr={cr * gain:.4f}:rg=0:rb=0:gr=0:gg={cg * gain:.4f}:gb=0:br=0:bg=0:bb={cb * gain:.4f}[{L}c]")
             ch = f"[{L}a][{L}c]blend=all_mode=addition,format=rgba"
-        elif key == "rays":                           # spinning spokes of light (or beams from the top), laid over
+        elif key == "rays":
             n = 4 + round(f["sp"] * 12)
             D = int(math.ceil(math.hypot(mw, mh) / 2) * 2)
             cr, cg, cb = (v / 255 for v in _fx2_hex(f.get("col") or "#ffffff"))
@@ -524,16 +519,16 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             else:
                 ang = f"(n+{k0})/{FPS}*{0.2 + 2.8 * f['s']:.4f}"
                 ox, oy, Dsz = (mw - D) // 2, (mh - D) // 2, D
-            def _rays_sized(n=n, D_=Dsz):               # the texture at its final size, made once (not rescaled on every frame)
+            def _rays_sized(n=n, D_=Dsz):
                 import cv2
                 return cv2.resize(cv2.imread(fx2_tex("rays", n=n), cv2.IMREAD_UNCHANGED), (D_, D_), interpolation=cv2.INTER_LINEAR)
-            Dh = max(2, Dsz // 2)                       # (turned at half size - the rays are soft - then enlarged: 4 times less work)
+            Dh = max(2, Dsz // 2)
             rsrc = fx2_input_png(_fx2_png(f"rays{n}_{Dh}.png", lambda: _rays_sized(n, Dh)), N, inputs, n_in)
             chains.append(f"{rsrc},format=rgba,rotate=a='{ang}':ow={Dh}:oh={Dh}:c=black@0,scale={Dsz}:{Dsz}:flags=bilinear,"
                           f"colorchannelmixer=rr={cr:.4f}:gg={cg:.4f}:bb={cb:.4f}:aa={min(1.0, f['a']):.4f}[{L}r]")
             chains.append(ch + f",format=rgba[{L}b]")
             ch = f"[{L}b][{L}r]overlay={ox}:{oy}:format=auto,format=rgba"
-        elif key in ("flicker", "expo"):              # the picture's brightness, frame by frame
+        elif key in ("flicker", "expo"):
             if key == "flicker":
                 bfn = lambda k: (1 - f["a"] * 0.85) if fxh(f["seed"], k, 0) < 0.08 + 0.6 * f["s"] else 1.0
             else:
@@ -541,7 +536,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                 bfn = lambda k: 1 + f["a"] * 1.2 * math.exp(-6 * (k % P) / P)
             ch += "," + _fx2_cmd(tag, L, N, k0, lambda k: [(f"colorchannelmixer@{L}", p_, f"{bfn(k):.4f}") for p_ in ("rr", "gg", "bb")]) + \
                   f",format=rgba,colorchannelmixer@{L}=rr={bfn(0):.4f}:gg={bfn(0):.4f}:bb={bfn(0):.4f}"
-        elif key in ("invflash", "strobe"):          # an inverted copy / a flat colour, laid over on some frames
+        elif key in ("invflash", "strobe"):
             if key == "invflash":
                 afn = lambda k: f["a"] if fx2_hit(f, k, 2, 0.05, 0.5)[0] else 0.0
                 chains.append(ch + f",format=rgba,split[{L}a][{L}b]")
@@ -554,7 +549,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                 src = f"color=c=0x{cr:02x}{cg:02x}{cb:02x}:s={mw}x{mh}:r={FPS},trim=end_frame={N + 1},format=rgba"
             chains.append(src + "," + _fx2_cmd(tag, L, N, k0, lambda k: [(f"colorchannelmixer@{L}", "aa", f"{afn(k):.4f}")]) + f",colorchannelmixer@{L}=aa={afn(0):.4f}[{L}c]")
             ch = f"[{L}a][{L}c]overlay=0:0:format=auto,format=rgba"
-        elif key == "blocks":                         # rectangles turn negative / white / bleached on glitch frames
+        elif key == "blocks":
             n = 1 + round(f["sp"] * 3)
             md = f.get("m") or "neg"
 
@@ -577,7 +572,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             chains.append(f"color=c=black:s={mw}x{mh}:r={FPS},trim=end_frame={N + 1},format=rgba," + _fx2_cmd(tag, L, N, k0, cmd) + f",{boxes},format=gbrp,extractplanes=r[{L}k]")
             chains.append(f"[{L}p][{L}k]alphamerge,format=rgba[{L}q]")
             ch = f"[{L}a][{L}q]overlay=0:0:format=auto,format=rgba"
-        elif key == "squares":                        # small squares flicker in
+        elif key == "squares":
             n = 2 + round(f["sp"] * 10)
             szs = [max(2, round((0.01 + 0.035 * fxh(f["seed"], 0, 200 + j)) * mw)) for j in range(n)]
             cr, cg, cb = _fx2_hex(f.get("col") or "#ffffff")
@@ -593,7 +588,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                 return out
             ch += ",format=rgba," + _fx2_cmd(tag, L, N, k0, cmd) + "," + ",".join(
                 f"drawbox@{L}{j}=x=-{szs[j] + 20}:y=0:w={szs[j]}:h={szs[j]}:color=0x{cr:02x}{cg:02x}{cb:02x}@{min(1.0, f['a']):.4f}:t=fill" for j in range(n))
-        elif key == "halftone":                       # ink dots sized by brightness (black and white, or one screen per colour)
+        elif key == "halftone":
             cell = fx2_halftone_cell(f["s"], mh)
             hsrc = fx2_input_png(fx2_halftone_pattern(mw, mh, cell), N, inputs, n_in)
             chains.append(ch + f",format=gbrp,split[{L}a][{L}b]")
@@ -603,17 +598,17 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             chains.append(f"[{L}l][{L}p]lut2=c0='clip((x-y)*6+128,0,255)':c1='clip((x-y)*6+128,0,255)':c2='clip((x-y)*6+128,0,255)'[{L}h]")
             mx_ = f"x*{1 - f['a']:.5f}+y*{f['a']:.5f}"
             ch = f"[{L}a][{L}h]lut2=c0='{mx_}':c1='{mx_}':c2='{mx_}',format=rgba"
-        elif key == "grain":                          # the shared noise tile, moved every frame, blended in Overlay mode
+        elif key == "grain":
             g = 1 + 2 * f["s"]
             gp, T = fx2_grain_big(mw, mh, g)
             gsrc = fx2_input_png(gp, N, inputs, n_in)
             cmd = _fx2_cmd(tag, L, N, k0, lambda k: [(f"crop@{L}", "x", str(math.floor(fxh(f["seed"], k, 1) * T))), (f"crop@{L}", "y", str(math.floor(fxh(f["seed"], k, 2) * T)))])
             chains.append(f"{gsrc},format=gray,{cmd},crop@{L}=w={mw}:h={mh}:x=0:y=0,format=gbrp[{L}g]")
             chains.append(ch + f",format=gbrp[{L}a]")
-            op = min(1.0, f["a"] * 0.6)                  # Overlay blend (as a lookup table: the same sum as blend's overlay mode, much faster)
+            op = min(1.0, f["a"] * 0.6)
             ov = f"x+(if(lt(x,128),2*x*y/255,255-2*(255-x)*(255-y)/255)-x)*{op:.4f}"
             ch = f"[{L}a][{L}g]lut2=c0='{ov}':c1='{ov}':c2='{ov}',format=rgba"
-        elif key == "dust":                           # one of 8 frames of dust / hairs / scratches, on some frames
+        elif key == "dust":
             dsrc = fx2_input_png(fx2_tex("dust"), N, inputs, n_in)
 
             def cmd(k):
@@ -624,7 +619,7 @@ def fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                           f",crop@{L}=w=960:h=540:x=0:y=0,scale={mw}:{mh}:flags=bilinear,colorchannelmixer@{L}=aa=0[{L}d]")
             chains.append(ch + f",format=rgba[{L}a]")
             ch = f"[{L}a][{L}d]overlay=0:0:format=auto,format=rgba"
-        elif key == "scan":                           # dark lines every few pixels; Roll moves them down
+        elif key == "scan":
             per = max(2, round((2 + 10 * f["s"]) * mh / 1080))
             th = max(1, round(per * 0.45))
             col = f"black@{min(1.0, f['a']):.4f}"
@@ -648,7 +643,7 @@ def fx2_depix_levels(f, mw, mh, D):
         e = round(math.log(b / B0) / math.log(0.72))
         q = B0 * 0.72 ** e
         nw, nh = max(1, int(mw / q)), max(1, int(mh / q))
-        sig = round(f["a"] * 0.01 * mh * (q / B0) * 4) / 4      # (the blur steps with the blocks)
+        sig = round(f["a"] * 0.01 * mh * (q / B0) * 4) / 4
         if out and out[-1][2:] == (nw, nh, sig):
             out[-1] = (out[-1][0], k, nw, nh, sig)
         else:
@@ -656,7 +651,7 @@ def fx2_depix_levels(f, mw, mh, D):
     return out
 
 
-TL_FX = ("mirror", "flipv", "gkey", "kmirror", "mosaic", "zblur", "sharp", "rgb", "chroma", "glitch", "vhs", "bloom", "leak", "vig", "bars", "mblur", "shake", "pulse", "wiggle", "posterize") + FX2_ALL     # also the order they are applied in
+TL_FX = ("mirror", "flipv", "gkey", "kmirror", "mosaic", "zblur", "sharp", "rgb", "chroma", "glitch", "vhs", "bloom", "leak", "vig", "bars", "mblur", "shake", "pulse", "wiggle", "posterize") + FX2_ALL
 
 
 def tl_parse_fx(fx):
@@ -665,7 +660,7 @@ def tl_parse_fx(fx):
     for e in (fx if isinstance(fx, list) else [])[:20]:
         if isinstance(e, dict) and e.get("t") in TL_FX and e.get("on", True):
             out[e["t"]] = {"a": _fnum(e.get("a"), 50, 0, 100) / 100, "s": _fnum(e.get("s"), 50, 0, 100) / 100}
-            if e["t"] in FX2_ALL:                         # the second wave: third slider, random seed, mode, colours
+            if e["t"] in FX2_ALL:
                 q = out[e["t"]]
                 q["sp"] = _fnum(e.get("sp"), 50, 0, 100) / 100
                 q["seed"] = int(_fnum(e.get("seed"), 1, 0, 10 ** 9))
@@ -679,13 +674,13 @@ def tl_parse_fx(fx):
                 out[e["t"]]["fps"] = int(_fnum(e.get("fps"), 12, 1, FPS))
             if e["t"] == "mosaic":
                 out[e["t"]]["block"] = _fnum(e.get("block"), 12, 2, 96)
-            if isinstance(e.get("win"), list):               # only for these local frames (a transition's motion blur)
+            if isinstance(e.get("win"), list):
                 out[e["t"]]["win"] = [(int(_fnum(w[0], 0, 0, 10 ** 7)), int(_fnum(w[1], 0, 0, 10 ** 7))) for w in e["win"][:96]
                                       if isinstance(w, (list, tuple)) and len(w) == 2]
-            if e["t"] == "gkey":                           # Green Screen: the colour to remove
+            if e["t"] == "gkey":
                 col = str(e.get("col") or "")
                 out["gkey"]["col"] = col[1:] if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "00ff00"
-                out["gkey"]["sp"] = _fnum(e.get("sp"), 0, 0, 100) / 100      # Spill Suppression
+                out["gkey"]["sp"] = _fnum(e.get("sp"), 0, 0, 100) / 100
     return out
 
 
@@ -699,10 +694,6 @@ def tl_posterize_filter(fps, frames):
     """
     rate = int(_fnum(fps, 12, 1, FPS))
     count = max(1, int(frames))
-    # Keep input frames at their original 30 fps timestamps.  Select exactly
-    # source frame floor(j * FPS / rate) for each low-rate sample j, then give
-    # those selected pictures evenly-spaced timestamps before holding them at
-    # the timeline rate.  ceil/floor are FFmpeg expression functions.
     sample = f"floor(ceil(n*{rate}/{FPS})*{FPS}/{rate})"
     return (f"select='eq(n,{sample})',settb=expr=1/{rate},setpts=N,"
             f"tpad=stop_mode=clone:stop_duration=5,fps=fps={FPS}:start_time=0:round=up,"
@@ -724,7 +715,7 @@ def tl_style_pngs(w, h, st, rad_on, tag, li):
     """(mask png or None, ring png or None) for a w x h picture: white rounded box on black; the outline ring on transparent."""
     from PIL import Image, ImageDraw
     m = min(w, h)
-    K = 2 if max(w, h) <= 2400 else 1                    # drawn at 2x, shrunk: smooth edges
+    K = 2 if max(w, h) <= 2400 else 1
     r = st["rad"] / 100 * m * K if rad_on else 0
     ow = st["ow"] / 100 * m * K
     out = [None, None]
@@ -833,10 +824,7 @@ def tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag):
     elif p["opacity"] < 99.99:
         ch += f",format=rgba,colorchannelmixer=aa={p['opacity'] / 100:.5f}"
     if lead:
-        # The layer's copy of the picture only starts at frame s. Without anything before it, the overlay below would wait for that
-        # first frame and hold EVERY earlier frame of the film in memory meanwhile (gigabytes on a long edit). So the copy is given
-        # s clear frames in front: the two streams run side by side from frame 0 and nothing queues up.
-        chains.append(ch + f",tpad=start={s}:start_mode=add:color=black@0[ajC{li}]")       # (tpad hands out its clear frames at once and moves the real ones s frames later)
+        chains.append(ch + f",tpad=start={s}:start_mode=add:color=black@0[ajC{li}]")
     else:
         chains.append(ch + f",setpts='PTS+floor({s / FPS:.9f}/TB+0.5)'[ajC{li}]")
     chains.append(f"[ajA{li}][ajC{li}]overlay=x='{xo}':y='{yo}':eval=frame:eof_action=pass:format=gbrp:"
@@ -844,7 +832,7 @@ def tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag):
     return f"[v{li}]"
 
 
-_TL_FX_RUN = ("mirror", "flipv", "gkey", "kmirror") + FX2_GEO + ("mosaic", "zblur", "sharp", "rgb", "chroma", "glitch", "vhs", "bloom", "leak") + FX2_POST + ("vig", "bars")   # the order they are drawn in
+_TL_FX_RUN = ("mirror", "flipv", "gkey", "kmirror") + FX2_GEO + ("mosaic", "zblur", "sharp", "rgb", "chroma", "glitch", "vhs", "bloom", "leak") + FX2_POST + ("vig", "bars")
 
 
 def tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
@@ -884,41 +872,34 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
     if "flipv" in fx:
         ch += ",vflip"
     f = fx.get("gkey")
-    if f:                                              # Green Screen (chroma key): every pixel close to that colour turns see-through.
-        sim, bl = gkey_numbers(f)                      # (the page uses the same two numbers and the same distance formula)
+    if f:
+        sim, bl = gkey_numbers(f)
         ch += f",colorkey=0x{f.get('col', '00ff00')}:{sim:.4f}:{bl:.4f}"
         sp, kc = f.get("sp") or 0, f.get("col", "00ff00")
         kr_, kg_, kb_ = int(kc[0:2], 16), int(kc[2:4], 16), int(kc[4:6], 16)
-        if sp > 0 and max(kg_, kb_) > kr_:             # Spill Suppression: the key colour's glow on skin / hair is pulled back to neutral
-            ty = "green" if kg_ >= kb_ else "blue"     # (what the green has more of than the average of the other two is taken out)
+        if sp > 0 and max(kg_, kb_) > kr_:
+            ty = "green" if kg_ >= kb_ else "blue"
             ch += f",despill=type={ty}:mix=0.5:expand=0:red=0:green={-sp if ty == 'green' else 0:.4f}:blue={-sp if ty == 'blue' else 0:.4f}:brightness=0:alpha=0,format=rgba"
-    if "kmirror" in fx:                                # Mirror: the left half reflected onto the right
+    if "kmirror" in fx:
         hw = max(1, mw // 2)
         chains.append(ch + f",split[kmA{li}][kmB{li}]")
         chains.append(f"[kmB{li}]crop={hw}:{mh}:0:0,hflip[kmR{li}]")
         chains.append(f"[kmA{li}]crop={hw}:{mh}:0:0[kmL{li}]")
         ch = f"[kmL{li}][kmR{li}]hstack=inputs=2,scale={mw}:{mh}:flags=bilinear,setsar=1,format=rgba"
-    if any(k in fx for k in FX2_GEO):                 # Slice / Stretch / Drip / Wave / Swirl / Bulge / Kaleidoscope / Mirror Tile (the matte moves with them)
+    if any(k in fx for k in FX2_GEO):
         ch = fx2_geo(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0)
-    # Save the post-key/mirror matte before any colour or pixel effects. Mosaic
-    # is intentionally applied to colour; restoring this alpha keeps soft
-    # source/matte edges from changing as a side effect of resampling.
     alpha_mask = f"tlfxalpha{li}"
     chains.append(ch + f",split=2[tlfxsrc{li}][tlfxwork{li}]")
     chains.append(f"[tlfxsrc{li}]alphaextract[{alpha_mask}]")
     ch = f"[tlfxwork{li}]null"
     f = fx.get("mosaic")
     if f and f["a"] > 0:
-        # Down/up-scale with nearest-neighbour sampling. Blend in RGBA so a
-        # transparent cut-out keeps the same block structure on its edge.
         block = max(2, min(96, int(round(f.get("block", 12)))))
         bw, bh = max(1, (mw + block - 1) // block), max(1, (mh + block - 1) // block)
         chains.append(ch + f",split=2[moA{li}][moB{li}]")
         chains.append(f"[moB{li}]scale={bw}:{bh}:flags=area,scale={mw}:{mh}:flags=neighbor[moP{li}]")
         mix = f["a"]
         ch = (f"[moA{li}][moP{li}]blend=all_expr='A*(1-{mix:.6f})+B*{mix:.6f}':shortest=1,format=rgba")
-    # Start with a pass-through filter so subsequent comma-prefixed filters
-    # always attach to a real filter rather than an empty chain.
     f = fx.get("zblur")
     if f and f["a"] > 0:
         chains.append(ch + f",split=4[tzA{li}][tzB{li}][tzC{li}][tzD{li}]")
@@ -929,7 +910,7 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
             labs.append(f"[tz{lab}c{li}]")
         ch = "".join(labs) + "mix=inputs=4:weights='4 3 2 1',format=rgba"
     f = fx.get("sharp")
-    if f and f["a"] > 0:                               # Sharpen: a 3x3 unsharp kernel (the page runs the same numbers: tlSharpK)
+    if f and f["a"] > 0:
         K = max(1, round(30 * f["a"]))
         m = f"0 -{K} 0 -{K} {20 + 4 * K} -{K} 0 -{K} 0"
         ch += f",format=gbrap,convolution=0m='{m}':1m='{m}':2m='{m}':0rdiv=0.05:1rdiv=0.05:2rdiv=0.05,format=rgba"
@@ -938,7 +919,7 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
         A = max(1, round(f["a"] * 0.02 * mw))
         ch += f",format=gbrap,rgbashift=rh={-A}:bh={A},format=rgba"
     f = fx.get("chroma")
-    if f and f["a"] > 0:                               # Chromatic aberration: red and green magnified a touch more than blue, from the centre
+    if f and f["a"] > 0:
         e = f["a"] * 0.012
         chains.append(ch + f",split=3[caB{li}][caG{li}][caR{li}]")
         for lab, k, keep in (("G", 1 + e, "rr=0:gg=1:bb=0"), ("R", 1 + 2 * e, "rr=1:gg=0:bb=0")):
@@ -961,7 +942,7 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
                + tl_color_matrix(0, -30 * f["a"], 0) +
                f",drawgrid=x=-4:y=0:w=iw+8:h={per}:t={max(1, per // 4)}:color=black@{0.32 * f['a']:.3f}")
     f = fx.get("bloom")
-    if f and f["a"] > 0:                               # Bloom / glow: a blurred copy screened back over the picture
+    if f and f["a"] > 0:
         chains.append(ch + f",format=gbrap,split[blA{li}][blB{li}]")
         chains.append(f"[blB{li}]gblur=sigma={0.02 * mw:.3f}:steps=2[blC{li}]")
         ch = (f"[blA{li}][blC{li}]blend=c0_mode=screen:c1_mode=screen:c2_mode=screen:c3_mode=normal:"
@@ -990,7 +971,7 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
     if any(k in fx for k in FX2_POST):
         ch = fx2_post(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0)
     f = fx.get("vig")
-    if f and f["a"] > 0:                               # Vignette: black, strongest in the corners (same curve as the page: a^2 * d^2.2)
+    if f and f["a"] > 0:
         vw, vh = 192, max(2, int(round(192 * mh / mw / 2) * 2))
         chains.append(ch + f"[vgS{li}]")
         chains.append(f"color=c=black:s={vw}x{vh}:r={FPS},format=rgba,trim=end_frame=1,"
@@ -1003,7 +984,7 @@ def _tl_fx_source(fx, ch, mw, mh, N, inputs, n_in, chains, li, tag, k0=0):
         ch += f",drawbox=x=0:y=0:w=iw:h={B}:color=black:t=fill,drawbox=x=0:y=ih-{B}:w=iw:h={B}:color=black:t=fill"
     chains.append(ch + f"[tlfxcolor{li}]")
     chains.append(f"[tlfxcolor{li}][{alpha_mask}]alphamerge,format=rgba[tlfxout{li}]")
-    ch = f"[tlfxout{li}]null"            # (a real filter, so callers can go on with ",...")
+    ch = f"[tlfxout{li}]null"
     return ch
 
 
@@ -1053,7 +1034,7 @@ def tl_color_matrix(hue, sat, bri):
           [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s]]
     b = 1 + bri / 100.0
     mul = lambda A, B: [[sum(A[i][k] * B[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
-    M = mul(Sm, Hm)                                   # CSS order: hue-rotate, then saturate, then brightness
+    M = mul(Sm, Hm)
     M = [[v * b for v in row] for row in M]
     n = "rgb"
     return "colorchannelmixer=" + ":".join(f"{n[i]}{n[j]}={M[i][j]:.6f}" for i in range(3) for j in range(3))
@@ -1073,7 +1054,6 @@ def tl_source(c, inputs, n_in):
     cshift = None
     slowed = sp < 0.99 or bool(c.get("curve") and min(c["curve"]["v"]) < 0.99)
     if c.get("flow", True) and slowed and m["kind"] == "video":
-        # Optical flow slow motion (as in Beat Sync): frames built along the motion, then played 1:1
         O = curve_table(c["curve"], N + 1)[1] if c.get("curve") else [k * sp / FPS for k in range(N + 2)]
         v0 = m.get("v0", 0)
         if cs + O[N] < (m.get("duration") or 0) - 0.02:
@@ -1084,17 +1064,17 @@ def tl_source(c, inputs, n_in):
                 n_in[0] += 1
                 return idx, (f"[{idx}:v]setpts=PTS-STARTPTS,fps={FPS},tpad=stop_mode=clone:stop_duration=5,"
                              f"trim=end_frame={N + 1},setpts=PTS-STARTPTS")
-    if c.get("curve"):                       # speed graph: the frames follow the graph's own time map
+    if c.get("curve"):
         cshift, need = tl_curve_pts(c["curve"], N, cs - s0 + 0.001)
     loop = ["-stream_loop", "-1"] if m["kind"] == "gif" else []
     inputs.extend(["-threads", DECODER_THREADS, "-ss", f"{s0 + m.get('v0', 0):.6f}"] + loop +
                   ["-t", f"{cs - s0 + need + 1.0:.6f}", "-i", os.path.basename(m["path"])])
     idx = n_in[0]
     n_in[0] += 1
-    off = cs - s0 + 0.001          # frame k shows the latest source frame at or before in + k*speed/30
+    off = cs - s0 + 0.001
     shift = cshift or (f"setpts=PTS-{off:.6f}/TB" if sp == 1 else f"setpts=(PTS-{off:.6f}/TB)/{sp:.6f}")
     return idx, (f"[{idx}:v]{shift},fps={FPS}:round=up,trim=start=0,setpts=PTS-STARTPTS,"
-                 f"tpad=stop_mode=clone:stop_duration=5,trim=end_frame={N + 1},setpts=PTS-STARTPTS")   # (+1: the overlay never runs dry on the last frame)
+                 f"tpad=stop_mode=clone:stop_duration=5,trim=end_frame={N + 1},setpts=PTS-STARTPTS")
 
 
 def tl_mblur_sigma(c, k, a, k0, sp_):
@@ -1104,7 +1084,7 @@ def tl_mblur_sigma(c, k, a, k0, sp_):
         p0, p1 = c["p"]["pos"], c["p"]["pos"]
     s0, s1 = kf_value(c, sp_, k), kf_value(c, sp_, k + 1)
     m = c["media"]
-    zoom = abs(s1 - s0) / 100 * k0 * max(m["w"], m["h"]) / 2 * 0.3   # a zoom smears too (a share of the edge speed)
+    zoom = abs(s1 - s0) / 100 * k0 * max(m["w"], m["h"]) / 2 * 0.3
     den = max(0.05, k0 * max(1.0, s0) / 100)
     return (min(120.0, a * 1.2 * (abs(p1[0] - p0[0]) + zoom) / den), min(120.0, a * 1.2 * (abs(p1[1] - p0[1]) + zoom) / den))
 
@@ -1120,7 +1100,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     m, p, N = c["media"], c["p"], c["dur"]
     idx, ch = tl_source(c, inputs, n_in)
     mw, mh = max(2, int(m["w"])), max(2, int(m["h"]))
-    k0 = min(W / mw, H / mh)                                  # Scale 100 % = the clip fitted to the frame
+    k0 = min(W / mw, H / mh)
     bw, bh = mw * k0, mh * k0
     cl, cr, ct, cb = p["crop"]
     px0, px1 = round(mw * cl / 100), mw - round(mw * cr / 100)
@@ -1128,9 +1108,6 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     px1, py1 = max(px0 + 2, px1), max(py0 + 2, py1)
     fx0, fx1, fy0, fy1 = px0 / mw, px1 / mw, py0 / mh, py1 / mh
     ax, ay = TL_ANCHORS[p["anchor"]]
-    # A plain clip (nothing done to its own picture, nothing moving, no tilt, no crop): it is resized on the way in, in ONE pass together
-    # with the change to RGBA. Otherwise a 4K clip on a 1080p timeline would first become a 4K RGBA picture (33 MB a frame) and only then
-    # be made smaller: about three times the work for the same result.
     _sw, _sh = tl_scale_props(c)
     _st = p.get("style")
     direct = (m.get("kind") in ("video", "photo") and not p.get("bgr") and not (p.get("fx") or {}) and not (_st and (_st["ow"] > 0 or _st["rad"] > 0))
@@ -1143,11 +1120,9 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
         ch += f",scale={_dw}:{_dh}:flags={'lanczos' if _dw < mw else 'bicubic'},setsar=1,format=rgba"
     else:
         ch += f",scale={mw}:{mh},setsar=1,format=rgba"
-    if p.get("bgr"):                                   # background removal: the matte becomes the alpha
+    if p.get("bgr"):
         mc = dict(c, media=dict(m, **bgr_matte_clip(m["cid"], p["bgr"], m.get("name") or "a clip")))
         _, mch = tl_source(mc, inputs, n_in)
-        # A removal matte is another alpha factor. Keep any alpha already in
-        # the source (for example ProRes 4444) and multiply the two together.
         chains.append(ch + f"[tla{li}rgba]")
         chains.append(f"[tla{li}rgba]split=2[tla{li}src][tla{li}asrc]")
         chains.append(f"[tla{li}asrc]alphaextract[tla{li}sourcealpha]")
@@ -1161,17 +1136,14 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     fxm = p.get("fx") or {}
     still = (m.get("kind") == "photo" and not any(k_ in _TL_MOVING_FX or f_.get("win") for k_, f_ in fxm.items() if k_ != "mblur")
              and not (isinstance(p.get("bgr"), dict) and p["bgr"].get("on") and p["bgr"].get("bg", "transparent") not in ("transparent", "color")))
-    if fxm:                                            # Effects Library: on the clip's own picture, before crop / scale
+    if fxm:
         ch = tl_fx_source(fxm, ch, mw, mh, N, inputs, n_in, chains, li, tag)
     pt = fxm.get("posterize")
     if pt:
-        # Sample the already-retimed clip picture, then hold those samples at the timeline rate.
-        # This leaves clip duration, speed curves, and the separately-rendered audio stream alone.
         ch += "," + tl_posterize_filter(pt.get("fps"), N)
-    if not c.get("mb") and fxm.get("mblur") and fxm["mblur"]["a"] > 0:       # the Motion Blur effect = sampled motion blur (below)
+    if not c.get("mb") and fxm.get("mblur") and fxm["mblur"]["a"] > 0:
         c["mb"] = {"a": min(1.0, fxm["mblur"]["a"]), "win": [tuple(w_) for w_ in fxm["mblur"]["win"]] if fxm["mblur"].get("win") else None}
     if False:
-        # Motion blur: every frame is smeared along the way the clip is moving right then (speed from its keyframes)
         cmd = f"{tag}_mb{li}.txt"
         sp_ = tl_scale_props(c)[0]
         with open(cmd, "w", encoding="utf-8") as fh:
@@ -1185,13 +1157,13 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
                     last = v
         ch += f",sendcmd=f='{os.path.relpath(cmd, UPLOAD_DIR).replace(chr(92), '/')}',gblur@mb{li}=sigma=0.01:sigmaV=0.01:steps=2"
     if (px0, py0, px1, py1) != (0, 0, mw, mh):
-        ch += f",crop={px1 - px0}:{py1 - py0}:{px0}:{py0}"           # crop: the picture shrinks, nothing moves
+        ch += f",crop={px1 - px0}:{py1 - py0}:{px0}:{py0}"
     if p["hue"] or p["sat"] or p["bri"]:
         ch += "," + tl_color_matrix(p["hue"], p["sat"], p["bri"])
-    if p.get("grade"):                                 # Colour: Lift / Gamma / Gain, then the LUT (after Hue / Sat / Brightness)
+    if p.get("grade"):
         ch += "," + ",".join(grade_filters(p["grade"])) + ",format=rgba"
     st = p.get("style")
-    if st and (st["ow"] > 0 or st["rad"] > 0):          # Clip Style: rounded corners, then the outline (inside the edge), on the cropped picture
+    if st and (st["ow"] > 0 or st["rad"] > 0):
         mpng, rpng = tl_style_pngs(px1 - px0, py1 - py0, st, not p.get("bgr"), tag, li)
         bgr = p.get("bgr")
         cutout_outline = st["ow"] > 0 and isinstance(bgr, dict) and bgr.get("on", True) and bgr.get("bg", "transparent") == "transparent"
@@ -1208,10 +1180,6 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             else:
                 chains.append(f"[{idx}:v]format=rgba,trim=end_frame={N + 1},setpts=PTS-STARTPTS[tsB{kind_}{li}]")
                 ch = f"[tsA{kind_}{li}][tsB{kind_}{li}]overlay=0:0:eof_action=repeat:format=auto,format=rgba"
-        # A background-removed clip's border must follow the actual, changing
-        # subject matte. Derive a soft ring from this frame's alpha, then place
-        # it under the graded subject. Opaque RVM background modes retain the
-        # existing rectangular style because their alpha is intentionally full.
         if cutout_outline:
             ow, oh = px1 - px0, py1 - py0
             kernel = tl_outline_kernel(ow, oh, st, tag, li)
@@ -1245,7 +1213,6 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
     T = "T"
     blur = p["blur"]
     bpad = int(blur * 3 + 2) if blur > 0 else 0
-    # per-axis box size (frame px) as expressions + constants for the static case
     Wexp = f"({bw:.6f}*{kf_expr(c, swp, T)}/100)"
     Hexp = f"({bh:.6f}*{kf_expr(c, shp, T)}/100)"
     sw0, sh0 = bw * kf_value(c, swp, 0) / 100, bh * kf_value(c, shp, 0) / 100
@@ -1258,34 +1225,26 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
         Wexp, Hexp = f"({Wexp}*{pm})", f"({Hexp}*{pm})"
         anim_s = True
     cw_f, chh_f = fx1 - fx0, fy1 - fy0
-    # the drawn (cropped) part of the box, relative to the anchor point, in box fractions
     lx, ty = fx0 - ax, fy0 - ay
     anim_p = "pos" in c["kf"] or bool(fxm.get("shake") and fxm["shake"]["a"] > 0)
-    # can this layer have see-through pixels? Then every resize works on premultiplied colour, so an edge never picks up
-    # the (black or white) colour that sits under fully transparent pixels: no dark or light fringe.
     seethru = bool(p.get("bgr") or fxm.get("gkey") or (st and (st["ow"] > 0 or st["rad"] > 0)) or m.get("kind") == "gif"
                    or str(m.get("name") or "").lower().endswith((".png", ".webp", ".gif", ".mov", ".webm", ".tif", ".tiff")))
-    # the resampler: a see-through picture must not ring (a Lanczos / bicubic overshoot on a hard alpha edge is a halo), so it is
-    # averaged when it gets smaller and blended when it gets bigger, like the preview; an opaque picture gets Lanczos / bicubic
     _fl = lambda dst, src: ("area" if dst < src else "bilinear") if seethru else ("lanczos" if dst < src else "bicubic")
     if anim_s or anim_r or anim_p:
-        # ---- anything that moves (keyframed position / size / rotation, Shake, Pulse, Wiggle): one perspective warp with the
-        #      corners as expressions of the frame number. It places the picture to a fraction of a pixel, so a slow move or a
-        #      slow zoom glides (whole-pixel steps would make it tick), and the edge is blended on premultiplied colour.
         def _mx(prop):
             return max(kf_value(c, prop, k_) for k_ in range(N)) if prop in c["kf"] else kf_value(c, prop, 0)
         grow = 1.3 if (fxm.get("pulse") and fxm["pulse"]["a"] > 0) else 1.0
-        dwm, dhm = bw * _mx(swp) / 100 * cw_f * grow, bh * _mx(shp) / 100 * chh_f * grow     # the biggest it is ever drawn
-        klim = min(1.0, 2.0 * W / max(1.0, dwm), 2.0 * H / max(1.0, dhm))                       # (never more than twice the frame)
+        dwm, dhm = bw * _mx(swp) / 100 * cw_f * grow, bh * _mx(shp) / 100 * chh_f * grow
+        klim = min(1.0, 2.0 * W / max(1.0, dwm), 2.0 * H / max(1.0, dhm))
         pw, ph = max(2, round(dwm * klim)), max(2, round(dhm * klim))
         pad = 2
         Cw, Ch = max(W, pw + 2 * pad), max(H, ph + 2 * pad)
         Cw, Ch = Cw + Cw % 2, Ch + Ch % 2
         ch += (f",premultiply=inplace=1,scale={pw}:{ph}:flags={_fl(pw, px1 - px0)},pad={Cw}:{Ch}:{pad}:{pad}:color=black@0")
-        ux, uy = cw_f / pw, chh_f / ph                                  # one picture pixel, in box fractions
+        ux, uy = cw_f / pw, chh_f / ph
         u0, v0 = lx - pad * ux, ty - pad * uy
         u1, v1 = u0 + Cw * ux, v0 + Ch * uy
-        def warp(Tl):                     # (perspective counts its frames from 1: Tl is written with in-1)
+        def warp(Tl):
             Wl = Wexp.replace("T", Tl)
             Hl = Hexp.replace("T", Tl)
             A = f"({ROT(Tl)}*PI/180)"
@@ -1298,7 +1257,7 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             return (",perspective=" + ":".join(f"x{i}='{cx}':y{i}='{cy}'" for i, (cx, cy) in enumerate(corners)) +
                     ":sense=destination:eval=frame:interpolation=linear" + (f",crop={W}:{H}:0:0" if (Cw, Ch) != (W, H) else ""))
         segs = [(0, N + 1, 1)]
-        if c.get("mb"):                   # Motion Blur: how far the box's corners travel per frame -> sub-frame samples per frame
+        if c.get("mb"):
             disp = []
             def _box(k_):
                 p_ = kf_value(c, "pos", k_)
@@ -1315,8 +1274,6 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
         ch += ",unpremultiply=inplace=1"
         xe, ye = "0", "0"
     elif abs(rot0) > 1e-6:
-        # ---- a fixed tilt: drawn at up to twice the size, turned, then brought down with Lanczos (supersampled), all on
-        #      premultiplied colour with a see-through border: a smooth edge, no staircase, no fringe
         dw, dh = max(2, round(sw0 * cw_f)), max(2, round(sh0 * chh_f))
         R = int((dw * dw + dh * dh) ** 0.5) + 8 + 2 * bpad
         R += R % 2
@@ -1327,20 +1284,19 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
         A = f"({ROT('t')}*PI/180)"
         ch += f",rotate=a='{A}':ow={RS}:oh={RS}:c=black@0:bilinear=1"
         if RS != R:
-            ch += f",scale={R}:{R}:flags=area"                       # (the supersampled picture averaged down: no ringing on the edge)
+            ch += f",scale={R}:{R}:flags=area"
         if blur > 0:
             ch += f",gblur=sigma={blur:.3f}"
         ch += ",unpremultiply=inplace=1"
-        cxr, cyr = (lx + cw_f / 2) * sw0, (ty + chh_f / 2) * sh0       # picture centre relative to the anchor
+        cxr, cyr = (lx + cw_f / 2) * sw0, (ty + chh_f / 2) * sh0
         AT = f"({ROT(T)}*PI/180)"
         xe = f"{PX}+{cxr:.6f}*cos({AT})-{cyr:.6f}*sin({AT})-{R / 2}"
         ye = f"{PY}+{cxr:.6f}*sin({AT})+{cyr:.6f}*cos({AT})-{R / 2}"
     else:
-        # ---- nothing moves, no tilt: one resize (Lanczos when it gets smaller) + a fixed place on the frame
         dw, dh = max(1, round(sw0 * cw_f)), max(1, round(sh0 * chh_f))
         fl = _fl(dw, px1 - px0)
         if direct:
-            pass                                          # (already at its size: see the top of this function)
+            pass
         elif seethru:
             ch += f",premultiply=inplace=1,scale={dw}:{dh}:flags={fl}"
         else:
@@ -1353,8 +1309,8 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
             xe, ye = f"{xe}-{bpad}", f"{ye}-{bpad}"
         elif seethru:
             ch += ",unpremultiply=inplace=1"
-    still_now = still and not (anim_s or anim_r or anim_p)          # nothing in this layer ever changes: made once, shadow included
-    if st and st["so"] > 0:                              # Clip Style: drop shadow / glow = the clip's own shape, blurred, coloured, shifted, under it
+    still_now = still and not (anim_s or anim_r or anim_p)
+    if st and st["so"] > 0:
         import math
         sig = st["sb"] / 2
         sdx, sdy = round(-math.cos(math.radians(st["sa"])) * st["sd"]), round(math.sin(math.radians(st["sa"])) * st["sd"])
@@ -1367,7 +1323,6 @@ def tl_layer(c, W, H, inputs, n_in, chains, li, tag):
         xe, ye = f"{xe}-{M - sdx}", f"{ye}-{M - sdy}"
     if still_now:
         ch += f",trim=end_frame=1,{still_loop(N + 1)}"
-    # opacity: fixed -> alpha multiply; keyframed -> the same, driven frame by frame from the curve
     if "opacity" in c["kf"]:
         cmd = f"{tag}_op{li}.txt"
         with open(cmd, "w", encoding="utf-8") as fh:
@@ -1390,12 +1345,11 @@ def tl_place(c):
     return pre + f",setpts='PTS+floor({max(0, s) / FPS:.9f}/TB+0.5)'"
 
 
-TL_CHUNK_LEN = int(_env_num("KIRU_CHUNK_S", 120) * FPS)     # pieces of two minutes
-TL_CHUNK_MIN = TL_CHUNK_LEN * 3 // 2   # a sequence longer than this (or with many layers) is rendered in pieces, so memory stays flat
-TL_CHUNK_LAYERS = 11               # a piece with more picture layers than this is halved again (down to about a second): every layer holds
-                                   # several full frames, so dozens of them at once would need more memory than most PCs have
-_TL_MOVING_FX = set(FX2_TIMED) | {"glitch", "vhs", "leak", "posterize"}      # effects whose picture changes from frame to frame
-_TL_PLAIN_FX = {"mirror", "flipv", "kmirror", "gkey", "sharp", "rgb", "chroma", "bloom", "vig", "bars"} | {"kaleido", "mtile", "swirl", "bulge", "dirblur", "rgbsmear", "glowedge", "streak", "halftone"} | set(FX2_LOOKS)     # effects that do not depend on the time
+TL_CHUNK_LEN = int(_env_num("KIRU_CHUNK_S", 120) * FPS)
+TL_CHUNK_MIN = TL_CHUNK_LEN * 3 // 2
+TL_CHUNK_LAYERS = 11
+_TL_MOVING_FX = set(FX2_TIMED) | {"glitch", "vhs", "leak", "posterize"}
+_TL_PLAIN_FX = {"mirror", "flipv", "kmirror", "gkey", "sharp", "rgb", "chroma", "bloom", "vig", "bars"} | {"kaleido", "mtile", "swirl", "bulge", "dirblur", "rgbsmear", "glowedge", "streak", "halftone"} | set(FX2_LOOKS)
 
 
 def tl_windows(tl, share=1.0):
@@ -1404,7 +1358,7 @@ def tl_windows(tl, share=1.0):
     total = tl["total"]
     most = max(1.5, TL_CHUNK_LAYERS * share)
     vids = [c for c in tl["clips"] if not c["audioOnly"] and not c["hidden"]]
-    def load(a, b):                                       # how much a piece has to carry: effects and motion blur count as layers too
+    def load(a, b):
         n = 0
         for c in vids:
             if c["start"] < b and c["start"] + c["dur"] > a:
@@ -1422,7 +1376,7 @@ def tl_windows(tl, share=1.0):
         elif c["media"]["kind"] == "adj" and c.get("atr"):
             forbid.append((c["start"], c["start"] + c["dur"]))
     ok = lambda f: 0 < f < total and all(not (a < f < b) for a, b in forbid)
-    unit = 10 if int(tl.get("fps") or FPS) in (30, 60) else FPS         # (24 / 25 fps exports: only at whole seconds, where the frames line up)
+    unit = 10 if int(tl.get("fps") or FPS) in (30, 60) else FPS
 
     def snap(f, lo, hi):
         f = int(round(f / unit)) * unit
@@ -1441,7 +1395,7 @@ def tl_windows(tl, share=1.0):
         pos = cpt
     wins = list(zip([0] + cuts, cuts + [total]))
     out, stack = [], wins[::-1]
-    while stack:                                          # crowded pieces are halved
+    while stack:
         a, b = stack.pop()
         mid = snap((a + b) / 2, a, b) if (b - a >= 2 * unit and load(a, b) > most) else None
         if mid:
@@ -1493,13 +1447,13 @@ def tl_window_clips(tl, a, b):
         fx = c["p"].get("fx") or {}
         plain = (kind in ("video", "photo") and not c["kf"] and not c.get("curve") and not c.get("trp") and set(fx) <= _TL_PLAIN_FX
                  and not c["p"].get("bgr"))
-        if kind == "adj" and not c.get("atr"):            # an Adjustment Layer: shorter, and told how far into it this piece begins
+        if kind == "adj" and not c.get("atr"):
             if q["start"] < 0:
                 q["off"] = -q["start"]
                 q["dur"] += q["start"]
                 q["start"] = 0
             q["dur"] = min(q["dur"], b - a - q["start"])
-        elif plain:                                       # a plain clip: read from the right place in its file, nothing to skip
+        elif plain:
             if q["start"] < 0:
                 d = -q["start"]
                 if kind == "video":
@@ -1526,15 +1480,12 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
         chains.append(f"color=c=black:s={W}x{H}:r={FPS}:d={total / FPS + 0.5:.4f},trim=end_frame={total},format=gbrp[bg0]")
     cur = "[bg0]"
     vids = [c for c in tl["clips"] if not c["audioOnly"] and not c["hidden"]] if video else []
-    vids.sort(key=lambda c: (TL_TRACKS_V.index(c["track"]), c["start"]))       # V1 at the bottom, V3 on top
-    # 3D / shape / motion-graphic transitions: the page sends the frames of each one as two short pieces of their own
-    # (the last frames of the outgoing clip, the first frames of the incoming one). Each piece holds its last / first frame past
-    # the cut, both become full pictures, and tr3_graph mixes them. (Short pieces, so nothing long is ever held in memory.)
+    vids.sort(key=lambda c: (TL_TRACKS_V.index(c["track"]), c["start"]))
     trp_a = {}
     for li, c in enumerate(vids):
-        if c["media"]["kind"] == "adj":                    # Adjustment Layer: changes the picture so far instead of adding one
+        if c["media"]["kind"] == "adj":
             cur = tl_adjust(cur, c, W, H, inputs, n_in, chains, li, tag)
-            if c.get("atr"):                               # a camera move on the Adjustment Layer: everything under it moves, the cut at h1
+            if c.get("atr"):
                 a0, h1_, a1 = c["start"], c["atr"]["h1"], c["start"] + c["dur"]
                 a1 = min(a1, total)
                 if a1 - a0 >= 4 and 2 <= h1_ <= a1 - a0 - 2:
@@ -1571,7 +1522,7 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
             chains.append(f"{lab}setpts=PTS-STARTPTS,tpad=start_mode=clone:start={h1},tpad=stop_mode=clone:stop=2,trim=end_frame={n},{tbn}[tw{li}]")
             chains.append(f"{clear}[tc{li}]")
             chains.append(f"[tc{li}][tw{li}]overlay=x='{xb}':y='{yb}':eval=frame:eof_action=pass:format=rgb,format=rgba,{tbn}[tf{li}]")
-            if tp["k"] not in trp_a:                         # (its other half is missing: show this piece as an ordinary clip)
+            if tp["k"] not in trp_a:
                 chains.append(f"[tf{li}]trim=start_frame={h1},setpts='PTS-STARTPTS+floor({c['start'] / FPS:.9f}/TB+0.5)'[tr{li}]")
                 w0, n_ = c["start"], h2
             else:
@@ -1584,14 +1535,13 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
             cur = f"[v{li}]"
             continue
         s, e = (c["start"] - 0.5) / FPS, (c["start"] + c["dur"] - 0.5) / FPS
-        T = f"(t-{c['start'] / FPS:.6f})"                         # overlay's t is the timeline time
+        T = f"(t-{c['start'] / FPS:.6f})"
         xo, yo = xe.replace("T", T), ye.replace("T", T)
         en = f"enable='between(t,{s:.6f},{e:.6f})'"
         mode = TL_BLENDS[c["p"]["blend"]]
         if mode is None:
             chains.append(f"{cur}{lab}overlay=x='{xo}':y='{yo}':eval=frame:eof_action=pass:format=gbrp:{en}[v{li}]")
         else:
-            # blend mode: the layer on a clear full frame, blended with what's under it, then laid on with its alpha
             chains.append(f"color=c=black@0:s={W}x{H}:r={FPS}:d={total / FPS + 0.5:.4f},trim=end_frame={total},format=rgba[cl{li}]")
             chains.append(f"[cl{li}]{lab}overlay=x='{xo}':y='{yo}':eval=frame:eof_action=pass:format=rgb:{en},split[fa{li}][fc{li}]")
             chains.append(f"[fa{li}]alphaextract[al{li}]")
@@ -1601,18 +1551,17 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
             chains.append(f"[bm{li}][al{li}]alphamerge[ma{li}]")
             chains.append(f"[bb{li}][ma{li}]overlay=format=gbrp[v{li}]")
         cur = f"[v{li}]"
-    # back to video levels (BT.709, limited range) and tagged so every player shows the same colours
     if video:
         chains.append(f"{cur}trim=end_frame={total},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[vout]")
+        chains = fix_inputs(inputs, chains, read_as)
     if not audio:
         return inputs, chains
-    # ---- audio: every clip with sound (video clips + A1/A2), its volume curve, at its place, mixed
     aud, grp = [], {}
     for ai, c in enumerate(tl["clips"]):
         m = c["media"]
         if not m.get("audio") or c["p"]["mute"] or c["p"]["volume"] <= 0 and "volume" not in c["kf"]:
             continue
-        if c.get("curve"):                                 # a speed-graph clip plays without its own sound
+        if c.get("curve"):
             continue
         sp, cs, N = c["speed"], c["in"], c["dur"]
         s0 = max(0.0, cs - SEEK_MARGIN)
@@ -1621,7 +1570,7 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
         idx = n_in[0]
         n_in[0] += 1
         vol = kf_expr(c, "volume", "t") + "/100"
-        if abs(c["p"].get("gain", 0)) > 1e-6:                  # Normalize: a fixed gain in dB on top of the volume
+        if abs(c["p"].get("gain", 0)) > 1e-6:
             vol = f"({vol})*{10 ** (c['p']['gain'] / 20):.6f}"
         tempo = "," + atempo_chain(sp) if abs(sp - 1) > 1e-6 else ""
         chmix = chan_filter(c["p"].get("chan", "stereo"), c["p"].get("pan", 0))
@@ -1638,8 +1587,6 @@ def build_timeline_graph(tl, tag, video=True, audio=True, n0=0):
     total_s = total / FPS
     ducked, keys = [a_ for a_ in aud if grp[a_] == "duck"], [a_ for a_ in aud if grp[a_] == "key"]
     if ducked and keys:
-        # Auto-duck: the music track is turned down by the sound of the video clips (a side-chain compressor: about -15 dB while
-        # the video speaks, back up over ~0.5 s when it is silent)
         mixn = lambda lst, lab: chains.append("".join(lst) + (f"amix=inputs={len(lst)}:normalize=0:dropout_transition=0" if len(lst) > 1 else "anull") + f",apad,atrim=end={total_s:.6f}[{lab}]")
         mixn(keys, "dkk")
         mixn(ducked, "dkm")
@@ -1669,7 +1616,7 @@ def _run_timeline_render(jid):
     job["path"] = out_path
     tag = os.path.join(WORK_DIR, jid)
     total = tl["total"]
-    ofps = tl.get("fps") or FPS                            # Timeline frame rate (Settings): the finished picture is written at 24 / 30 / 60 fps
+    ofps = tl.get("fps") or FPS
     out_total = max(1, round(total * ofps / FPS))
     keep_debug = False
     try:
@@ -1694,8 +1641,6 @@ def _run_timeline_render(jid):
                               "-progress", "pipe:1", "-nostats", out_path])
                     run_ffmpeg(job, fit(cmd), tag + "_ffmpeg.log", 0, out_total, out_total)
                 else:
-                    # a long or crowded sequence: the picture in pieces (each one a small FFmpeg job, so memory stays flat however
-                    # long the edit is), then the pieces are joined without re-encoding and the sound is mixed once over all of it
                     job["chunks"] = len(wins)
                     done, lst = 0, []
                     for ci, (wa, wb) in enumerate(wins):
@@ -1713,7 +1658,7 @@ def _run_timeline_render(jid):
                         run_ffmpeg(job, fit(cmd), tag + "_ffmpeg.log", done, nf, out_total, span=JOIN_AT)
                         lst.append(f"file '{os.path.basename(part)}'\nduration {nf / ofps:.6f}\n")
                         done += nf
-                        for name in os.listdir(WORK_DIR):          # this piece's own work files are not needed any more
+                        for name in os.listdir(WORK_DIR):
                             if name.startswith(os.path.basename(ctag) + "_") and not name.endswith(("_part.mp4", "_graph.txt")):
                                 _rm(os.path.join(WORK_DIR, name))
                     job["chunk"] = "join"
@@ -1727,7 +1672,7 @@ def _run_timeline_render(jid):
                            + ["-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-t", f"{total / FPS:.4f}",
                               "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out_path])
                     run_ffmpeg(job, cmd, tag + "_ffmpeg.log", 0, out_total, out_total, base=JOIN_AT, span=0.98 - JOIN_AT)
-                    for name in os.listdir(WORK_DIR):          # joined: the pieces go at once (a long edit is gigabytes of them)
+                    for name in os.listdir(WORK_DIR):
                         if name.startswith(jid + "_w") and name.endswith("_part.mp4"):
                             _rm(os.path.join(WORK_DIR, name))
                 export_finish(job, out_path, tl.get("export") or parse_export(None), out_total)
@@ -1736,7 +1681,7 @@ def _run_timeline_render(jid):
             except RenderError as e:
                 last_err = str(e)
                 _rm(out_path)
-                if not is_encoder_error(last_err) and not light:       # too much for this PC at once: smaller pieces, at last with one thread
+                if not is_encoder_error(last_err) and not light:
                     tries = [(enc, share / 2, False) if share > 0.13 else (enc, share, True)] + [t for t in tries if t[0] != enc]
                     log.info("[render] the Timeline did not fit (%s): smaller pieces", last_err.strip()[-120:].replace("\n", " "))
         job.update(status="error", error=plain_render_error(last_err))
@@ -1776,7 +1721,7 @@ def api_audio():
         _rm(path)
         return err(str(e))
     AUDIOS[uid] = {"path": path, "play_path": play_path, "name": f.filename, "duration": dur}
-    if request.form.get("lo") == "1":                  # the Timeline: the small waveform now, the full one when it is zoomed in
+    if request.form.get("lo") == "1":
         peaks, rate = peaks_low(peaks, rate)
     return jsonify({"id": uid, "name": f.filename, "url": f"/media/audio/{uid}", "duration": round(dur, 4),
                     "peaks": peaks, "peakRate": rate, "path": ORIGIN.get(uid, "")})
@@ -1801,7 +1746,7 @@ def sfx_make(name, path):
     rng = np.random.default_rng(abs(hash(name)) % (2 ** 31) if False else sum(map(ord, name)))
     def noise(n):
         return rng.standard_normal(n)
-    def lowpass(x, fc):                                # one-pole, fc may be an array (a sweep)
+    def lowpass(x, fc):
         fc = np.broadcast_to(np.asarray(fc, float), x.shape)
         a = 1 - np.exp(-2 * np.pi * fc / sr)
         y = np.empty_like(x)
@@ -1850,7 +1795,7 @@ def sfx_make(name, path):
         x = np.sign(np.sin(2 * np.pi * np.cumsum(rng.choice([220, 880, 1760, 3520, 110], n // 900 + 1).repeat(900)[:n]) / sr))
         gate = (rng.random(n // 700 + 1) > 0.35).repeat(700)[:n]
         y = (x * 0.6 + noise(n) * 0.3) * gate * np.linspace(1, 0.4, n)
-    else:                                              # camera shutter: two clicks
+    else:
         n = int(sr * 0.22)
         t = np.arange(n) / sr
         y = np.zeros(n)
@@ -1860,7 +1805,7 @@ def sfx_make(name, path):
         y = lowpass(y, 5200)
     y = y / (np.abs(y).max() or 1) * 0.8
     st = np.stack([y, y], axis=1)
-    if name in ("whoosh", "whoosh_fast", "swipe"):     # the whoosh travels left to right
+    if name in ("whoosh", "whoosh_fast", "swipe"):
         pan = np.linspace(0.15, 0.85, len(y))
         st = np.stack([y * np.cos(pan * np.pi / 2), y * np.sin(pan * np.pi / 2)], axis=1) * 1.2
     pcm = (np.clip(st, -1, 1) * 32767).astype("<i2")

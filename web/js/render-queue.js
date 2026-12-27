@@ -1,12 +1,9 @@
-/* =====================================================================================
-   RENDER QUEUE: Beat Sync edits + Timeline sequences, rendered one after another into Exports/
-   ===================================================================================== */
 const Q = { items: [], running: false, timer: 0, add: null, seen: {}, mine: new Set() };
 function qPaint() {
-  { const cur = Q.items.find(q => q.status === 'rendering'), left = Q.items.filter(q => q.status === 'waiting').length;       // the background-export chip in the top bar
+  { const cur = Q.items.find(q => q.status === 'rendering'), left = Q.items.filter(q => q.status === 'waiting').length;
     $('#bg-chip').classList.toggle('hidden', !(Q.running && cur));
     if (cur) { const pc = Math.round(cur.progress * 100); $('#bg-chip-t').textContent = `Exporting ${cur.name.length > 22 ? cur.name.slice(0, 20) + '\u2026' : cur.name} \u00b7 ${pc}%` + (left ? ` \u00b7 +${left}` : ''); $('#bg-chip-b').style.width = pc + '%'; }
-    for (const q of Q.items) { const was = Q.seen[q.id]; Q.seen[q.id] = q.status;         // tell when one of this window's background exports ends
+    for (const q of Q.items) { const was = Q.seen[q.id]; Q.seen[q.id] = q.status;
       if (!Q.mine.has(q.id) || was === q.status || !was) continue;
       if (q.status === 'done') { Q.mine.delete(q.id); toast(`Background export finished: <b>${esc(q.name)}</b> is in your <b>Exports</b> folder. <button class="btn sm" id="bg-open">Open the folder</button>`, 'ok'); const b = $('#bg-open'); if (b) b.onclick = () => fetch('/api/queue/open', { method: 'POST' }); }
       else if (q.status === 'error') { Q.mine.delete(q.id); toast(`Background export failed: <b>${esc(q.name)}</b>. ${esc(q.error || '')} (Open <b>Queue</b> to try it again.)`, 'bad'); } } }
@@ -46,7 +43,6 @@ $('#q-list').addEventListener('click', async e => {
   else await fetch(`/api/queue/${id}/retry`, { method: 'POST' });
   qRefresh();
 });
-/* Export in Background: the edit, exactly as it is now, goes into the queue and the queue starts at once. Nothing blocks the window. */
 async function bgExport(kind, plan, name, say) {
   try {
     const r = await fetch('/api/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, plan, name }) }), j = await r.json(); if (!r.ok) throw new Error(j.error);
@@ -74,7 +70,7 @@ $('#qa-ok').onclick = async () => {
     const r = await fetch('/api/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Q.add, name: $('#qa-name').value.trim() }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
     $('#qa-modal').classList.add('hidden');
-    const t = `Added to the Export Queue (${j.count} waiting). Open Queue in the left bar to start it.`;
+    const t = `Added to the Export Queue (${j.count} waiting). Open Queue in the top bar to start it.`;
     if (Q.add.kind === 'beat') $('#rd-note').textContent = t; else tlMsg(t);
     Q.add = null; qRefresh();
   } catch (e) { $('#qa-err').textContent = e.message; }

@@ -1,8 +1,7 @@
-/* ------------------------------------------ Macro Sections & cut grid */
-const emptyEdits = () => ({ moved: {}, removed: [], added: [], style: {} });   // style: pid -> {kind, str}
+const emptyEdits = () => ({ moved: {}, removed: [], added: [], style: {} });
 const THUMP_COL = { zoom: ACC, flicker: '#8fd3ff', fade: '#c08cff', shake: '#ff9d5c', spark: '#fff2a8', slam: '#ff5d6c' };
 const hasEdits = m => Object.keys(m.edits.moved).length || m.edits.removed.length || m.edits.added.length;
-function recolor() {             // neighbours never share a colour; keep existing colours where possible
+function recolor() {
   S.macros.forEach((m, i) => {
     const prev = S.macros[i - 1] && S.macros[i - 1].color, next = S.macros[i + 1] && S.macros[i + 1].color;
     if (m.color && m.color !== prev && m.color !== next) return;
@@ -10,8 +9,8 @@ function recolor() {             // neighbours never share a colour; keep existi
     m.color = MACRO_COLORS.find(c => c !== prev && c !== next && !used.has(c)) || MACRO_COLORS.find(c => c !== prev && c !== next);
   });
 }
-const macroName = i => { const n = macroName0(i), m = /^(.*?)( \d+)?$/.exec(n); return T(m[1]) + (m[2] || ''); };      // (section names are painted on canvases too)
-function macroName0(i) {          // "Chorus 2" when a label repeats
+const macroName = i => { const n = macroName0(i), m = /^(.*?)( \d+)?$/.exec(n); return T(m[1]) + (m[2] || ''); };
+function macroName0(i) {
   const lab = S.macros[i].label, same = S.macros.filter(m => m.label === lab);
   return same.length > 1 ? `${lab} ${S.macros.slice(0, i + 1).filter(m => m.label === lab).length}` : lab;
 }
@@ -20,27 +19,24 @@ function macroAt(t) {
   for (let i = 0; i < S.macros.length; i++) if (t < S.macros[i].end - 1e-6) return i;
   return S.macros.length - 1;
 }
-function beatsOf(m) {            // beat indices inside a macro
+function beatsOf(m) {
   const out = [], B = S.an.beats;
   for (let i = 0; i < B.length; i++) { const t = B[i][0]; if (t >= m.start - 0.02 && t < m.end - 0.02) out.push(i); }
   return out;
 }
 const nextBeatT = i => i + 1 < S.an.beats.length ? S.an.beats[i + 1][0] : S.an.beats[i][0] + ibi;
 
-/* generated cut points for one section (before manual edits) */
 function genRaw(m) {
   const B = S.an.beats, out = [{ gid: 'start', t: m.start }], idx = beatsOf(m), r = m.rate;
   if (r === '1/4' || r === '1/2' || r === '1') {
     const n = r === '1/4' ? 4 : r === '1/2' ? 2 : 1;
     for (const i of idx) { const t = B[i][0], nt = nextBeatT(i);
       for (let j = 0; j < n; j++) { const tt = t + j * (nt - t) / n; if (tt < m.end - 0.02) out.push({ gid: `b${i}.${j}`, t: tt }); } }
-  } else if (/^h\d$/.test(r)) {             // Hold N (not 'heavy', which also starts with h)
+  } else if (/^h\d$/.test(r)) {
     const k = +r.slice(1); idx.forEach((i, n) => { if (n % k === 0) out.push({ gid: 'b' + i, t: B[i][0] }); });
   } else if (r === 'heavy') { for (const i of idx) if (B[i][2]) out.push({ gid: 'b' + i, t: B[i][0] }); }
   return out;
 }
-/* final cuts = generated - removed + moved + added; always starts at the section start */
-/* a cut / thump that was added by hand (a click, Tap to Cut, a marker, a template...): it lives in edits.added, whatever its id starts with */
 const isAdded = (E, id) => !!E && Array.isArray(E.added) && E.added.some(a => a.id === id);
 function cutsOf(m) {
   const E = m.edits, minGap = 2 / FPS;
@@ -52,11 +48,12 @@ function cutsOf(m) {
   for (const c of cuts) if (!out.length || c.t - out[out.length - 1].t >= minGap) out.push(c);
   return out;
 }
-function ghostsOf(m) {           // removed generated cuts, shown faded so they can be restored
+function ghostsOf(m) {
   const E = m.edits; return genRaw(m).filter(c => E.removed.includes(c.gid));
 }
-function snapGrid(t, noSnap) {   // a marker close by wins, else the nearest quarter-beat
-  if (!noSnap) { const mk = markerNear(t, 0.12); if (mk != null) return mk; }
+const SNAP = { off: false }; try { SNAP.off = localStorage.getItem('kiru.snap') === '0'; } catch (e) {}
+function snapGrid(t, noSnap) {
+  noSnap = !!noSnap !== SNAP.off; if (!noSnap) { const mk = markerNear(t, 0.12); if (mk != null) return mk; }
   if (noSnap || !S.an.beats.length) return t;
   const B = S.an.beats; let best = t, bd = 1e9;
   for (let i = 0; i < B.length; i++) {
@@ -66,7 +63,7 @@ function snapGrid(t, noSnap) {   // a marker close by wins, else the nearest qua
   return bd < 0.2 ? best : t;
 }
 function snapBeat(t, noSnap) {
-  if (!noSnap) { const mk = markerNear(t, 0.12); if (mk != null) return mk; }
+  noSnap = !!noSnap !== SNAP.off; if (!noSnap) { const mk = markerNear(t, 0.12); if (mk != null) return mk; }
   if (noSnap || !S.an || !S.an.beats.length) return t;
   let best = t, bd = 1e9;
   for (const [bt] of S.an.beats) { const d = Math.abs(bt - t); if (d < bd) { bd = d; best = bt; } }
@@ -75,26 +72,23 @@ function snapBeat(t, noSnap) {
 function isHeavyGid(gid) { const m = /^b(\d+)(?:\.0)?$/.exec(gid); return !!(m && S.an.beats[+m[1]] && S.an.beats[+m[1]][2]); }
 
 function scBlock() { if (!scLocked()) return false; toast('This is a template project: its timing and effects are locked. Click <b>Unlock Timing</b> in the template bar to change them.', 'bad'); return true; }
-function pushUndo() { histCheck(); }            // the change that follows becomes its own step in the global history
+function pushUndo() { histCheck(); }
 function undo() { histUndo(); }
 $('#btn-undo').onclick = undo;
 
-/* ---------------------------------------- cuts -> render sections */
 function computeSections() {
   const a = S.a, fEnd = Math.round((S.b - a) * FPS), B = S.an.beats;
   let first = null; const cuts = [];
   for (const m of S.macros) for (const c of cutsOf(m)) {
     const f = Math.round((c.t - a) * FPS);
     const item = { key: m.id + ':' + c.gid, mid: m.id, gid: c.gid, f0: f, macroStart: c.gid === 'start', user: !!(c.added || c.moved) };
-    if (f < EDGE_F) { first = item; continue; }          // last cut at/before the selection start
+    if (f < EDGE_F) { first = item; continue; }
     if (f > fEnd - EDGE_F) continue;
     if (cuts.length && f - cuts[cuts.length - 1].f0 < 2) continue;
     cuts.push(item);
   }
   if (!first) first = { key: 's', mid: S.macros[macroAt(a)].id, gid: 'start', macroStart: true };
   const starts = [{ ...first, f0: 0 }, ...cuts];
-  // Section starts are soft: a sliver of a cut right before a section start merges into the cut before it,
-  // and a section start that would leave a sliver (or a section under 1 s) lets the previous video run across it.
   const ibiF = 60 / ((S.an && S.an.bpm) || 120) * FPS;
   const thr = mid => { const m = S.macros[macroIdx(mid)], bpc = { '1/4': 0.25, '1/2': 0.5, '1': 1, h2: 2, h3: 3, h4: 4, heavy: 2 }[m && m.rate] || 1;
     return Math.max(6, Math.min(FPS, 0.5 * bpc * ibiF)); };
@@ -124,11 +118,9 @@ function secAtFrame(g) {
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m].f0 <= g) lo = m; else hi = m - 1; }
   return lo;
 }
-/* Blur flash options of the cut after section s: { len, blur, white, zoom, spin, mirror } (measured by the template analyzer, or set by hand) */
 const TOPT0 = { blur: 100, white: 100, zoom: 22, spin: 0, mirror: null, smear: false };
-const TOPT_SMEAR = { blur: 150, white: 0, zoom: 6, spin: 0, mirror: 'h', smear: true };       // the Mirror smear transition = a Blur flash that streaks sideways into its own reflection
+const TOPT_SMEAR = { blur: 150, white: 0, zoom: 6, spin: 0, mirror: 'h', smear: true };
 function toptOf(s) { const k = pairKey(s); return Object.assign({}, TOPT0, (k && S.topt && S.topt[k]) || {}); }
-/* frame-exact data shared by the preview AND the render */
 function recalc() {
   const secs = S.sections, n = secs.length, bpm = (S.an && S.an.bpm) || 120;
   for (const s of secs) { s.tin = 0; s.tout = 0; s.ttype = null; }
@@ -138,7 +130,7 @@ function recalc() {
     let tf = 0;
     if (OVERLAP[type]) {
       const ok_ = pairKey(A), ol = ok_ && S.topt && S.topt[ok_] && (type === 'bflash' || S.topt[ok_].cname) && S.topt[ok_].len;
-      tf = ol ? clamp(Math.round(ol / 2) * 2, 2, 30) : S.tlen;      // global Transition speed (a Blur flash can carry its own length)
+      tf = ol ? clamp(Math.round(ol / 2) * 2, 2, 30) : S.tlen;
       tf = Math.min(tf, A.f1 - A.f0, B.f1 - B.f0); tf -= tf % 2;
       if (tf < 2) tf = 0;
     }
@@ -147,7 +139,6 @@ function recalc() {
   for (const s of secs) { s.clipF0 = s.f0 - s.tin / 2; s.L = (s.f1 - s.f0) + s.tin / 2 + s.tout / 2; s.beatsK = []; s.slowIn = false; s.slowOut = false; }
   for (const s of secs) { s.zOut = false; s.zIn = false; }
   for (let i = 0; i < n - 1; i++) if (SLOW_T[secs[i].ttype] && secs[i].tout > 0) { secs[i].slowOut = true; secs[i + 1].slowIn = true; secs[i].zOut = secs[i].ttype !== 'slowout'; secs[i + 1].zIn = secs[i].ttype !== 'slowin'; }
-  // pulse: each section's own pulse rate on the beat grid (independent of the cuts)
   for (const m of S.macros) for (const { t, h, kind, str } of pulsePoints(m)) {
     const g = Math.round((t - S.a) * FPS), i = secAtFrame(g);
     if (i >= 0) secs[i].beatsK.push({ k: g - secs[i].clipF0, h, kind, str });
@@ -170,11 +161,10 @@ function rebuild(force) {
   updateTrimbox(); rememberSel();
   $('#btn-continue').disabled = !S.sections.length;
   $('#btn-continue').innerHTML = `Continue to Clips (${S.sections.length} cuts) &rarr;`;
-  for (const st of STEPS.slice(1)) $(`#steps [data-step=${st}]`).disabled = !S.sections.length;
+  for (const st of STEPS.slice(1)) document.querySelectorAll(`#steps [data-step=${st}]`).forEach(b => { b.disabled = !S.sections.length; });
   if (S.phase !== 'structure') renderActive(); updateRenderBtn();
 }
 
-/* ---------------------------------------------- Step 1 panel */
 $('#mc-label').innerHTML = LABELS.map(l => `<option>${l}</option>`).join('');
 $('#rate').innerHTML = RATES.map(([k, a, b]) => `<button data-r="${k}"><span class="a">${a}</span><span class="b">${b}</span></button>`).join('');
 const macroList = $('#macro-list'), cutList = $('#cut-list');
@@ -234,7 +224,7 @@ $('#rate-all').onclick = () => {
 $('#mc-clear').onclick = () => {
   if (!S.an || !S.macros.length) return; pushUndo(); let n = 0;
   cutEdit(() => { for (const m of S.macros) { n += cutsOf(m).filter(c => c.gid !== 'start' && !c.added).length; m.rate = 'manual'; m.edits.removed = []; m.edits.moved = {}; } rebuild(true); });
-  toast(n ? `<b>${n} automatic cut${n === 1 ? '' : 's'}</b> cleared. Cut from scratch with <b>Tap to Cut</b> or by clicking the strip. Ctrl+Z brings them back.` : 'There were no automatic cuts left.', 'ok');
+  toast(n ? `<b>${n} automatic cut${n === 1 ? '' : 's'}</b> cleared. Cut from scratch with <b>Tap to Cut</b> or by clicking the timeline. Ctrl+Z brings them back.` : 'There were no automatic cuts left.', 'ok');
 };
 $('#mc-reset').onclick = () => { pushUndo(); S.macros[S.msel].edits = emptyEdits(); rebuild(); };
 $('#mc-split').onclick = () => {
@@ -246,7 +236,7 @@ $('#mc-split').onclick = () => {
   m.end = t; m.edits = emptyEdits();
   S.macros.splice(S.msel + 1, 0, n); recolor(); rebuild(true);
 };
-function mergeMacros(i) {         // merge i with i+1, keeps i's name, colour and cut rate
+function mergeMacros(i) {
   const A = S.macros[i], B = S.macros[i + 1]; if (!A || !B) return;
   pushUndo(); A.end = B.end; A.edits = emptyEdits(); A.pedits = emptyEdits(); A.energy = Math.max(A.energy || 0, B.energy || 0);
   S.macros.splice(i + 1, 1); S.msel = i; recolor(); rebuild(true);
@@ -261,11 +251,8 @@ function selectMacro(i, zoom) {
   renderStructure();
 }
 
-/* manual cut edits */
-/* A cut edit keeps the rest of the edit as it is: every clip stays on the frames it was on, a moved cut trims or
-   extends the two clips beside it, a new cut splits the clip under it, and a transition stays on its own boundary. */
 let CUTK = null;
-function cutShortOf(s) {           // seconds a clip runs past its own end in this cut (0 = long enough)
+function cutShortOf(s) {
   const rec = recOf(s), e = rec && rec.b && S.binById[rec.b];
   if (!e || !(e.dur > 0.1) || e.kind === 'image' || s.sync) return 0;
   return Math.max(0, s.clipStart + offsetS(s, s.speed || 1, s.L / FPS) - e.dur);
@@ -291,9 +278,9 @@ function cutKeepApply() {
   recalc();
   const oldBy = {}; for (const s of B.secs) oldBy[s.key] = s;
   const under = f => B.secs.find(s => s.f0 <= f && f < s.f1);
-  for (const s of S.sections) {             // a new cut splits the clip under it
+  for (const s of S.sections) {
     if (oldBy[s.key]) continue; const rec = S.cut[s.key];
-    if (rec && rec.b) { B.touched.add(s.key); continue; }  // a cut that came back has its own clip
+    if (rec && rec.b) { B.touched.add(s.key); continue; }
     const p = under(s.f0), pr = p && S.cut[p.key]; if (!pr || !pr.b) continue;
     if (pr.sync) { pr.sync = false; pr.speed = clamp(p.speed || 1, SPEED_MIN, SPEED_MAX); }
     const n = JSON.parse(JSON.stringify(pr)); n.start = 0; delete n.loopOk;
@@ -308,7 +295,7 @@ function cutKeepApply() {
       if (!rec || !rec.b) continue;
       const moved = s.clipF0 !== o.clipF0;
       if (moved || s.L !== o.L) B.touched.add(s.key);
-      if (rec.sync) continue;                               // Sync to cut refits by itself
+      if (rec.sync) continue;
       let st = o.clipStart;
       if (moved) { const tau = (s.clipF0 - o.clipF0) / FPS; st = Math.max(0, o.clipStart + (tau >= 0 ? offsetS(o, o.speed || 1, tau) : tau * rateS(o, o.speed || 1, 0))); }
       if (Math.abs(st - s.clipStart) > 0.5 / FPS) rec.start = st;
@@ -358,9 +345,6 @@ function addCut(m, t) {
   let id; do id = 'a' + (++addSeq); while (S.macros.some(x => x.edits.added.some(a => a.id === id)));
   cutEdit(() => { m.edits.added.push({ id, t }); rebuild(); });
 }
-/* Ripple Extend: dragging a cut with Ripple on makes the cut before it longer / shorter and pushes every later cut along, so nothing
-   is overwritten and the edit gets longer / shorter. From the dragged section on, the cuts become hand-placed (they no longer sit on
-   the beat grid), each keeps its clip, transition and effects. -> the shift that was really applied (s) */
 const RIP = { on: (() => { try { return localStorage.getItem('kiru.ripple') !== '0'; } catch (e) { return true; } })(), t: null };
 function rippleRekey(old, nw) {
   if (old === nw) return; if (old in S.cut) { S.cut[nw] = S.cut[old]; delete S.cut[old]; }
@@ -386,26 +370,25 @@ function moveCut(m, gid, t) {
   rebuild();
 }
 
-/* ------------------------------------------------------------------ phases */
 function setPhase(p, quiet) {
-  if (S.tap && p !== 'pulse') stopTap();            // leaving Pulse while tapping: keep the taps, stop recording
+  if (S.tap && p !== 'pulse') stopTap();
   if (S.tapcut && p !== 'structure') tapCutStop();
   S.phase = p;
   if (window.vxBoot) setTimeout(vxSync, 0);
   for (const st of STEPS) $('#p-' + st).classList.toggle('hidden', p !== st);
-  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('on', b.dataset.step === p || (p === 'overlays' && b.dataset.step === 'polish')));
+  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('on', b.dataset.step === p && (p !== 'clips' || (b.dataset.sub || 'clip') === (document.body.dataset.sub || 'clip'))));
   document.body.dataset.phase = p;
   if (!quiet) { const pn = $('#p-' + p); pn.classList.remove('enter'); void pn.offsetWidth; pn.classList.add('enter'); }
   $('#hint').innerHTML = p === 'pulse'
     ? '<b>Tap to Sync</b> on the right to tap them in live &middot; <b>Diamonds</b> = thumps (colour = style) &middot; <b>drag</b> to move, <b>click</b> to pick its style / strength or remove it, <b>double-click</b> to add &middot; Shift = snap to frames &middot; Ctrl+Z = undo &middot; scroll = move along &middot; Ctrl+scroll = zoom'
     : p === 'velocity' ? '<b>Click a cut</b> to see its speed &middot; Ctrl+Z = undo'
-    : p === 'trans' ? '<b>White bars</b> = slides &middot; click a cut boundary in the list to override it &middot; click the strip to pick a cut'
+    : p === 'trans' ? '<b>White bars</b> = slides &middot; click a cut boundary in the list to override it &middot; click the timeline to pick a cut'
     : p === 'render' ? 'Check the list on the right, play it through, pick a format, then export.'
-    : p === 'overlays' ? '<b>Drag</b> a layer on the preview to move it &middot; drag its <b>corner square</b> to resize &middot; the bars on the strip show when each layer is on screen (click one to pick it)'
+    : p === 'overlays' ? '<b>Drag</b> a layer on the preview to move it &middot; drag its <b>corner square</b> to resize &middot; the bars on the timeline show when each layer is on screen (click one to pick it)'
     : p === 'polish' ? 'Everything here shows live on the preview &middot; <b>play from the start</b> to see the blur intro, the title and the watermark together.'
     : p === 'structure'
     ? '<b>Click a section name</b> to select it &middot; <b>drag a white cut</b> to move it &middot; <b>click a cut</b> to remove it &middot; <b>double-click</b> to add one &middot; drag a section edge in the name bar &middot; scroll = move along &middot; Ctrl+scroll = zoom'
-    : '<b>Click a cut</b> to edit it &middot; <b>drag the picture</b> in the preview to move it (Ctrl+wheel = zoom) &middot; <b>drop a video</b> onto a cut on the strip to give just that cut a clip &middot; &larr;/&rarr; = previous / next cut &middot; scroll = move along &middot; Ctrl+scroll = zoom';
+    : '<b>Click a cut</b> to edit it &middot; <b>drag the picture</b> in the preview to move it (Ctrl+wheel = zoom) &middot; <b>drop a video</b> onto a cut on the timeline to give just that cut a clip &middot; &larr;/&rarr; = previous / next cut &middot; scroll = move along &middot; Ctrl+scroll = zoom';
   if (p !== 'clips') $('#ivid').pause();
   if (p === 'structure') renderStructure();
   else { const u = usedMacros(), mi = u.includes(S.msel) ? S.msel : (u[0] || 0);
@@ -418,20 +401,15 @@ $('#btn-ripple').classList.toggle('on', RIP.on); $('#btn-bsq').classList.toggle(
 $('#btn-bsq').onclick = () => { BSQ.on = !BSQ.on; try { localStorage.setItem('kiru.bsq', BSQ.on ? '1' : '0'); } catch (e) {} $('#btn-bsq').classList.toggle('on', BSQ.on); setOrient(S.orient);
   toast(BSQ.on ? '<b>&frac14; preview on.</b> While you scrub or play, the preview uses a quarter of the pixels so it keeps up; pause and it snaps back to full. The export is unchanged.' : '&frac14; preview off: always the full preview.', 'ok'); };
 $('#btn-ripple').onclick = () => { RIP.on = !RIP.on; try { localStorage.setItem('kiru.ripple', RIP.on ? '1' : '0'); } catch (e) {} $('#btn-ripple').classList.toggle('on', RIP.on); toast(RIP.on ? '<b>Ripple on.</b> Dragging a cut pushes the later cuts along; the edit gets longer or shorter.' : '<b>Ripple off.</b> Dragging a cut trims it against its neighbour; nothing else moves.', 'ok'); };
-$('#steps').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const st = b.dataset.step === 'polish' && S.phase !== 'overlays' && S.phase !== 'polish' ? 'overlays' : b.dataset.step; if (st !== S.phase) setPhase(st); };
+$('#steps').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const st = b.dataset.step; if (st === 'clips') document.body.dataset.sub = b.dataset.sub || 'clip'; if (st !== S.phase || st === 'clips') setPhase(st); };
 
-/* ----------------------------------------------------------------- the bin */
 let binSeq = 0;
 const ready = e => e && e.status === 'ready';
 const SPEED_MIN = 0.1, SPEED_MAX = 5;
-/* every cut has its OWN record: { b: bin id, fill, speed, sync, start (custom) } */
 const recOf = s => s && S.cut[s.key];
-/* Triptych: rec.layout = 'tri', rec.panes = [left, centre, right] {b, fill, mirror}.
-   rec.b is always the "main" video (centre, else left, else right): start / speed / Sync use it. */
-/* (isTri = any multi-pane layout: Triptych or Duo; both need 16:9) */
-const ASPECTS = { landscape: [1920, 1080, '16:9'], portrait: [1080, 1920, '9:16'], square: [1080, 1080, '1:1'], tall: [1080, 1350, '4:5'], wide: [2560, 1080, '21:9'] };
-const isVert = () => ASPECTS[S.orient][1] > ASPECTS[S.orient][0];      // 9:16 and 4:5: panes stack (Split); wider shapes sit side by side
-const isTri = rec => !!rec && (rec.layout === 'tri' || rec.layout === 'duo' || rec.layout === 'split');          // every layout works in every shape
+const ASPECTS = { landscape: [1920, 1080, '16:9'], portrait: [1080, 1920, '9:16'], square: [1080, 1080, '1:1'], tall: [1080, 1350, '4:5'], wide: [2560, 1080, '21:9'], threefour: [1080, 1440, '3:4'], fourthree: [1440, 1080, '4:3'] };
+const isVert = () => ASPECTS[S.orient][1] > ASPECTS[S.orient][0];
+const isTri = rec => !!rec && (rec.layout === 'tri' || rec.layout === 'duo' || rec.layout === 'split');
 const emptyPanes = (n = 3) => n === 2 ? [{ b: null, fill: 'crop', mirror: false }, { b: null, fill: 'crop', mirror: false }]
   : [{ b: null, fill: 'crop', mirror: false }, { b: null, fill: 'crop' }, { b: null, fill: 'crop', mirror: false }];
 function syncPrimary(rec) { if (isTri(rec)) { const p = rec.panes; rec.b = twoPane(rec) ? (p[0].b || p[1].b || null) : (p[1].b || p[0].b || p[2].b || null); } }
@@ -449,10 +427,6 @@ function readyOf(s) {
 const secsOfMacro = mid => S.sections.filter(s => s.mid === mid);
 const selSec = () => S.sections.find(x => x.key === S.selCut);
 
-/* Start + speed for every cut.
-   Start: custom if you set one, otherwise "auto" = cuts in a section that share a video
-   are spread through that video, so each shows a new moment.
-   Speed: your manual speed, or (Sync to cut) whatever makes the rest of the clip fill the cut. */
 function recalcClips() {
   const groups = {};
   for (const s of S.sections) { const rec = recOf(s); if (rec) (groups[s.mid + '|' + rec.b] = groups[s.mid + '|' + rec.b] || []).push(s); }
@@ -472,11 +446,10 @@ function recalcClips() {
       s.sync = !!(rec.sync && D) && !cvOn;
       const slowS = (s.slowIn ? s.tin / FPS : 0) + (s.slowOut ? s.tout / FPS : 0);
       s.speed = s.sync ? Math.max(0.05, (D - s.clipStart) / Math.max(0.05, len - (1 - SLOWMO_RATE) * slowS)) : sp;
-      if (cvOn) s.speed = s.ctab.O[s.L] / Math.max(1e-6, s.L / FPS);      // average, for labels
+      if (cvOn) s.speed = s.ctab.O[s.L] / Math.max(1e-6, s.L / FPS);
     });
   }
   flowMark();
-  // a pane with its own speed: its own speed / Sync / speed graph, timed like the cut itself (same slow-mo windows, same length)
   for (const s of S.sections) { const rec = recOf(s); s.pt = null; if (!isTri(rec)) continue;
     s.pt = rec.panes.map(p => { const e = p.b && S.binById[p.b]; if (!p.own || !e) return null;
       const D = e.dur || 0, len = s.L / FPS, sp = clamp(p.speed || 1, SPEED_MIN, SPEED_MAX), cvOn = !!(p.curve && p.curve.on), start = p.start != null ? p.start : s.clipStart;
@@ -486,7 +459,6 @@ function recalcClips() {
       return { speed, sync, curve, ctab, start, D, ts: Object.assign(Object.create(s), { curve, ctab }) }; }); }
   S.sections.forEach(s => { const l = secsOfMacro(s.mid); s.cutNo = l.indexOf(s) + 1; s.cutsInMacro = l.length; });
 }
-/* ---- which speed the Speed box edits: the whole cut ("Global"), or one pane of a Duo / Triptych / Split */
 function spdT(make) {
   const s = selSec(), rec = recOf(s); if (!rec) return null;
   const k = S.spdScope; if (!isTri(rec) || k == null || k === 'all' || !rec.panes[k] || !rec.panes[k].b) return rec;
@@ -494,7 +466,7 @@ function spdT(make) {
   if (!p.own && make !== false) { p.own = true; p.speed = rec.speed || 1; p.sync = !!rec.sync; p.curve = rec.curve ? JSON.parse(JSON.stringify(rec.curve)) : undefined; }
   return p;
 }
-function spdView(s, rec) {            // the numbers the Speed box shows for that target
+function spdView(s, rec) {
   const k = S.spdScope, p = isTri(rec) && k != null && k !== 'all' ? rec.panes[k] : null, pt = p && s.pt && s.pt[k];
   if (p && p.b && pt) return { tgt: p, pane: k, speed: pt.speed, sync: pt.sync, curve: pt.curve, ctab: pt.ctab, clipStart: pt.start, e: S.binById[p.b] };
   if (p && p.b) return { tgt: p, pane: k, follow: true, speed: s.speed, sync: s.sync, curve: s.curve, ctab: s.ctab, clipStart: p.start != null ? p.start : s.clipStart, e: S.binById[p.b] };
@@ -511,12 +483,9 @@ function paintSpdScope(s, rec) {
   $('#spd-who').textContent = p ? (p.own ? `${NM[S.spdScope]} pane: its own speed` : `${NM[S.spdScope]} pane: follows Global until you change it`) : 'Global: all panes without their own speed';
 }
 
-/* ---------------- Manga Mode: a page becomes its panels; a still that is held gets a slow pan and push-in (Pan & Hold) */
 const MANGA = { on: false, rtl: true, hold: true, cache: new Map(), MIN: 20 };
 try { Object.assign(MANGA, JSON.parse(localStorage.getItem('kiru.manga') || '{}')); MANGA.cache = new Map(); MANGA.MIN = 20; } catch (e) {}
 const mangaSave = () => { try { localStorage.setItem('kiru.manga', JSON.stringify({ on: MANGA.on, rtl: MANGA.rtl, hold: MANGA.hold })); } catch (e) {} };
-/* the automatic move of a held still: 61 samples that are stretched over the cut, so a longer hold moves on for as long as it lasts.
-   Longer holds push in further (up to +22 %); the direction alternates from cut to cut. Never on a cut that has its own motion. */
 function mangaHold(s) {
   if (!MANGA.on || !MANGA.hold || !s || s.L < MANGA.MIN) return null;
   let r; try { r = readyOf(s); } catch (e) { return null; }
@@ -528,7 +497,7 @@ function mangaHold(s) {
     MANGA.cache.set(key, mo); }
   return mo;
 }
-async function mangaFiles(files, target) {            // Manga Mode: pages are split; the panels (and any other file) go to the target cut and the empty cuts after it
+async function mangaFiles(files, target) {
   const got = [];
   for (const f of files) { if (mangaIsPage(f)) got.push(...(await mangaAdd(f) || [])); else { got.push(addToBin(f)); refreshClipUI(); } }
   if (!target || !got.length) return;
@@ -554,18 +523,18 @@ async function mangaAdd(file) {
 const mangaIsPage = f => !f.localPath && (/^image\/(png|jpe?g|webp|bmp)$/.test(f.type || '') || /\.(png|jpe?g|webp|bmp)$/i.test(f.name || ''));
 function mangaPaint() { const b = $('#btn-mangamode'); if (!b) return; b.classList.toggle('on', MANGA.on); $('#manga-opts').classList.toggle('hidden', !MANGA.on);
   $('#manga-rtl').value = MANGA.rtl ? '1' : '0'; $('#manga-hold').checked = MANGA.hold; }
-function binHydrate(e, j) {          // server clip info -> bin entry
+function binHydrate(e, j) {
   Object.assign(e, { id: j.id, url: j.url, dur: j.duration, status: j.status, thumb: j.thumb, w: j.width, h: j.height, audio: !!j.audio, fps: j.fps || 30, kind: j.kind || 'video', error: j.error, alpha: !!j.alpha });
   if (j.thumb) { e.img = new Image(); e.img.src = j.thumb; }
   if (j.image && !e.src) { e.src = j.image; e.full = new Image(); e.full.src = j.image; }
   if (j.path) e.path = j.path;
 }
-function fdFile(fd, file) {            // an upload, or a file this PC still has at a known place (opening a project)
+function fdFile(fd, file) {
   if (file.localPath) fd.append('local_path', file.localPath);
   else { fd.append('file', file); if (file.pywebviewFullPath) fd.append('src_path', file.pywebviewFullPath); }
 }
 function addToBin(file) {
-  const miss = S.bin.find(x => x.status === 'missing' && x.name === file.name && (!x.size || !file.size || x.size === file.size));   // a restored project asking for this file
+  const miss = S.bin.find(x => x.status === 'missing' && x.name === file.name && (!x.size || !file.size || x.size === file.size));
   const lid = miss ? miss.lid : 'c' + (++binSeq);
   const e = miss || { lid, name: file.name, color: CLIP_COLORS[(binSeq - 1) % CLIP_COLORS.length] };
   Object.assign(e, { status: 'uploading', pct: 0, size: file.size || 0 });
@@ -578,9 +547,9 @@ function addToBin(file) {
   xhr.onload = () => {
     let j = {}; try { j = JSON.parse(xhr.responseText); } catch (_) {}
     e.xhr = null;
-    if (xhr.status !== 200) { if (miss) { e.status = 'missing'; toast(`<b>${esc(file.name)}</b> could not be read (${esc(j.error || 'it may be damaged')}), so <b>${esc(e.name)}</b> is still missing. Pick another file for it.`, 'bad'); }      // a broken stand-in never replaces the missing clip
+    if (xhr.status !== 200) { if (miss) { e.status = 'missing'; toast(`<b>${esc(file.name)}</b> could not be read (${esc(j.error || 'it may be damaged')}), so <b>${esc(e.name)}</b> is still missing. Pick another file for it.`, 'bad'); }
       else { e.status = 'error'; e.error = j.error || 'Upload failed'; } refreshClipUI(); return; }
-    if (!S.binById[e.lid]) { if (j.id && j.status === 'processing') clipCancel(j.id); return; }      // removed while it was uploading
+    if (!S.binById[e.lid]) { if (j.id && j.status === 'processing') clipCancel(j.id); return; }
     binHydrate(e, j);
     if (miss) { recalcClips(); if (!S.bin.some(x => x.status === 'missing')) toast('All files are back &mdash; your edit is complete again.', 'ok'); }
     refreshClipUI();
@@ -598,7 +567,7 @@ function pollClip(e) {
     if (!j.status) return pollClip(e);
     if (j.status === 'processing') { e.ppct = j.pct; e.codec = j.codec; refreshClipUI(); return pollClip(e); }
     e.status = j.status; e.error = j.error;
-    Object.assign(e, { dur: j.duration, w: j.width, h: j.height, kind: j.kind || e.kind, thumb: j.thumb || e.thumb, ppct: j.pct, alpha: !!j.alpha });   // photo/GIF converted
+    Object.assign(e, { dur: j.duration, w: j.width, h: j.height, kind: j.kind || e.kind, thumb: j.thumb || e.thumb, ppct: j.pct, alpha: !!j.alpha });
     if (j.thumb) { e.img = new Image(); e.img.src = j.thumb; }
     recalcClips(); refreshClipUI();
   }, 1000);
@@ -615,14 +584,12 @@ function removeFromBin(lid) {
   }
   recalcClips(); refreshClipUI();
 }
-const isVideo = f => /^(video|image)\//.test(f.type) || VID_RE.test(f.name) || IMG_RE.test(f.name);   // photos + GIFs too
+const isVideo = f => /^(video|image)\//.test(f.type) || VID_RE.test(f.name) || IMG_RE.test(f.name);
 function usedMacros() { const ids = [...new Set(S.sections.map(s => s.mid))]; return ids.map(id => macroIdx(id)).filter(i => i >= 0); }
 
-/* put a video on ONE cut. A new video drops the old custom start (it belonged to the old video). */
-/* triptych cuts: `pane` says which pane (default: the selected one, else the first empty one) */
 function assignCut(s, lid, pane) {
   const old = recOf(s);
-  if (old && (old.layout === 'tri' || old.layout === 'duo' || old.layout === 'split') && old.panes && !isTri(old)) {     // 9:16: a multi-pane cut shows its main video; keep the panes
+  if (old && (old.layout === 'tri' || old.layout === 'duo' || old.layout === 'split') && old.panes && !isTri(old)) {
     if (old.b !== lid) old.start = null;
     old.panes[mainPane(old)].b = lid; old.b = lid; return;
   }
@@ -633,7 +600,7 @@ function assignCut(s, lid, pane) {
     if (old.b !== prev) old.start = null;
     return;
   }
-  if (old && !old.b && !isTri(old)) { old.b = lid; old.start = null; if (!old.fill) old.fill = S.lastFill; if (!old.layout) old.layout = 'single'; return; }   // a placeholder keeps its speed graph / settings
+  if (old && !old.b && !isTri(old)) { old.b = lid; old.start = null; if (!old.fill) old.fill = S.lastFill; if (!old.layout) old.layout = 'single'; return; }
   S.cut[s.key] = { b: lid, fill: old && old.b ? old.fill : S.lastFill, speed: old ? old.speed : 1, sync: old ? old.sync : false,
                    start: old && old.b === lid ? old.start : null, layout: 'single', panes: old && old.panes };
 }
@@ -642,7 +609,6 @@ function nextEmptyCut(fromKey) {
   for (let j = i + 1; j < S.sections.length; j++) if (!hasVideo(S.sections[j])) return S.sections[j];
   return null;
 }
-/* files dropped/chosen: first -> the target cut (or pane), the rest -> its other empty panes, then the next empty cuts */
 function handleFiles(files, target, pane) {
   files = files.filter(isVideo);
   if (MANGA.on && files.some(mangaIsPage)) { mangaFiles(files, target); return; }
@@ -661,18 +627,18 @@ function handleFiles(files, target, pane) {
   refreshClipUI();
 }
 function pickFromBin(lid) {
-  const s = selSec(); if (S.phase !== 'clips' || !s) return;
+  let s = selSec(); if (!S.sections.length) { spot($(S.song ? '#btn-range' : '#btn-song'), GUIDE.start[3][0]); return; }
+  if (S.phase !== 'clips' || !s) { const at = S.sections[sectionIndexAt(S.t)]; setPhase('clips'); selectCutKey(at.key, false); s = selSec(); if (!s) return; }
   const rec = recOf(s);
   if (isTri(rec)) {
     assignCut(s, lid, S.selPane);
     const nx = rec.panes.findIndex(p => !p.b);
-    if (nx >= 0) { S.selPane = nx; recalcClips(); refreshClipUI(); return; }   // next empty pane first
+    if (nx >= 0) { S.selPane = nx; recalcClips(); refreshClipUI(); return; }
   } else assignCut(s, lid);
   const nx = nextEmptyCut(s.key);
   if ($('#auto-adv').checked && nx) selectCutKey(nx.key, true); else refreshClipUI();
 }
 function fillEmpty() {
-  // (the plain "Backdrop" pictures a template made belong to its cut-out scenes only: never spread them over the other cuts)
   const all = S.bin.filter(e => e.status !== 'error'), own = all.filter(e => !/^Backdrop #[0-9a-f]{6}\.png$/i.test(e.name || '')), usable = own.length ? own : all; if (!usable.length) return;
   let r = 0;
   for (const s of S.sections) {
@@ -700,11 +666,11 @@ function renderBin() {
       `<span class="bar" style="background:${e.color}"></span><button class="rm" title="Remove from bin">✕</button></div>`;
   }).join('') + '<div class="tile add bgadd" id="bin-bgb" title="Background builder: shapes, bands, halftone, rays, streaks... animated your way, made into a looping clip">&#10022;&nbsp; Background builder</div>' + (S.bin.length ? '<div class="tile add" id="bin-add">&#65291;&nbsp; Add clips</div>'
     : '<div class="tile add bin-empty" id="bin-add" title="Add the videos and pictures this edit is made of"><b>Drop your clips here to start</b><span>videos, pictures or GIFs &middot; or click to choose them</span></div>');
-  if (h !== binEl._h || !binEl.firstChild) { binEl.innerHTML = h; binEl._h = h; }          // unchanged = untouched (no thumbnail flash)
+  if (h !== binEl._h || !binEl.firstChild) { binEl.innerHTML = h; binEl._h = h; }
   $('#bin-count').textContent = S.bin.length ? '(' + S.bin.length + ')' : '';
 }
 binEl.addEventListener('click', e => {
-  if (e.target.id === 'bin-add') { pickTarget = null; $('#file-clip').click(); return; }
+  if (e.target.closest('#bin-add')) { pickTarget = null; $('#file-clip').click(); return; }
   if (e.target.closest('#bin-bgb')) { bgbOpen('bs'); return; }
   const tile = e.target.closest('.tile[data-lid]'); if (!tile) return;
   if (tile.classList.contains('missing') && !e.target.closest('.rm')) { missOpen(); return; }

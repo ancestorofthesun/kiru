@@ -1,16 +1,11 @@
-/* ---------------------------------------------------- Intro Sequence (Step 5)
-   Uses the song BEFORE the selection. Video frame 0 = song time S.a - N/30, so the
-   main edit still starts exactly on S.a and the music runs straight into the drop. */
 const introFrames = () => Math.floor((S.intro.src === 'edit' ? Math.min(S.intro.len, S.a) : S.a) * FPS + 1e-6);
-const introStart0 = () => S.a - introFrames() / FPS;               // song time of video frame 0
-/* "Part of my edit": the chosen cut's own video (its main video for Triptych / Duo), from where that cut starts + offset */
+const introStart0 = () => S.a - introFrames() / FPS;
 const introEditSec = () => S.sections[clamp(S.intro.cut | 0, 0, Math.max(0, S.sections.length - 1))];
 function introEditCut() { const s = introEditSec(), r = s && readyOf(s); return r ? { s, e: r.e, start: r.c.start, fill: r.c.fill } : null; }
 const introReady = () => S.intro.src === 'edit' ? (c => c ? [c.e] : [])(introEditCut()) : S.intro.lids.map(l => S.binById[l]).filter(e => ready(e));
-/* blur clears from "Unblur start" over "Unblur duration" (auto start = it is sharp right on the drop) */
 const introUs = () => { const L = introFrames() / FPS; return S.intro.ustart == null ? Math.max(0, L - S.intro.udur) : Math.min(S.intro.ustart, L); };
 const introActive = () => S.intro.on && introFrames() >= FPS && introReady().length > 0;
-const timeLo = () => introActive() ? introStart0() : S.a;          // earliest time the transport can go
+const timeLo = () => introActive() ? introStart0() : S.a;
 function fetchIntroBeats() {
   const key = S.song ? S.song.id + '|' + S.a.toFixed(3) : '';
   if (!S.song || S.intro.key === key || S.a < 1) return;
@@ -20,35 +15,33 @@ function fetchIntroBeats() {
     .catch(() => { S.intro.beats = []; })
     .finally(() => { S.intro.loading = false; renderPolishPanel(); });
 }
-/* intro cuts: frames from video frame 0, cutting on the intro's own beats at the chosen rate */
 function introCuts() {
   const N = introFrames(), t0 = introStart0(), clips = introReady();
   if (N < FPS || !clips.length) return [];
   if (S.intro.src === 'edit') { const c = introEditCut(); return [{ f0: 0, f1: N, e: c.e, clipStart: c.start + (S.intro.off || 0), fill: c.fill }]; }
   let beats = (S.intro.beats || []).filter(t => t > 0.05 && t < S.a - 0.05);
-  if (beats.length < 2) {                                   // no clear beat: continue the song's grid backwards
+  if (beats.length < 2) {
     const ibi = S.an && S.an.bpm ? 60 / S.an.bpm : 0.5; beats = [];
     for (let t = S.a - ibi; t > 0.05; t -= ibi) beats.unshift(t);
   }
   let pts = beats;
   if (S.intro.rate === '1/2') { pts = []; beats.forEach((t, i) => { pts.push(t); const n = beats[i + 1]; if (n) pts.push((t + n) / 2); }); }
   const hold = { h2: 2, h4: 4 }[S.intro.rate];
-  if (hold) pts = beats.filter((_, i) => (beats.length - 1 - i) % hold === 0);   // counted back from the drop
+  if (hold) pts = beats.filter((_, i) => (beats.length - 1 - i) % hold === 0);
   const fr = [...new Set(pts.map(t => Math.round((t - t0) * FPS)).filter(f => f >= EDGE_F && f <= N - EDGE_F))].sort((a, b) => a - b);
   const bounds = [0, ...fr.filter((f, i, a) => i === 0 || f - a[i - 1] >= 2), N];
   const used = {}, out = [];
   for (let i = 0; i + 1 < bounds.length; i++) {
     if (bounds[i + 1] - bounds[i] < 2) continue;
     const e = clips[out.length % clips.length], f0 = bounds[i], f1 = bounds[i + 1];
-    const st = used[e.lid] || 0;                            // each clip carries on where it left off
+    const st = used[e.lid] || 0;
     out.push({ f0, f1, e, clipStart: e.dur > 0.2 ? st % Math.max(0.1, e.dur - 0.05) : 0 });
     used[e.lid] = st + (f1 - f0) / FPS;
   }
   if (out.length) out[out.length - 1].f1 = N;
   return out;
 }
-/* intro blur on the preview (same curve as the render) */
-function seqSig(g) {          // (global frame: it can clear a little after the drop)
+function seqSig(g) {
   const g0 = Math.round(introUs() * FPS), F = Math.max(1, Math.round(S.intro.udur * FPS));
   if (g < 0 || g >= g0 + F) return 0;
   const q = g < g0 ? 0 : (g - g0 + 0.5) / F, sig = INTRO_SIG * S.intro.blur / 100 * (1 - q * q * (3 - 2 * q));
@@ -89,7 +82,6 @@ function drawIntro(t) {
   drawPolish(gv - introFrames(), gv);
 }
 
-/* --------------------------------------------------------- Step 5: polish */
 $('#po-wm-font').innerHTML = TITLE_FONTS.map(([k, l, w, f]) => `<button data-f="${k}" style="font-family:${f.replace(/"/g, '&quot;')};font-weight:${w}">${l}</button>`).join('');
 $('#po-font').innerHTML = TITLE_FONTS.map(([k, l, w, f]) => `<button data-f="${k}" style="font-family:${f.replace(/"/g, '&quot;')};font-weight:${w}">${l}</button>`).join('');
 $('#po-swatches').innerHTML = TITLE_SWATCHES.map(c => `<button class="sw2" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('');
@@ -177,7 +169,6 @@ function renderPolishPanel() {
   paintStyle('po-t', T); paintStyle('po-w', M);
   paintOverlay(tot);
 }
-/* Image layer: any picture in the bin (photos you added, pictures sent from the Image Editor) */
 const ovPics = () => S.bin.filter(e => e.kind === 'photo' && e.status !== 'error');
 function paintOverlay(tot) {
   const O = S.polish.ov, pics = ovPics();
@@ -192,7 +183,6 @@ function paintOverlay(tot) {
   const st = $('#po-ov-start'); st.max = Math.max(0.1, tot - 0.2).toFixed(1); O.start = Math.min(O.start, +st.max); st.value = O.start; $('#po-ov-start-v').textContent = fmt(O.start);
   $('#po-ov-dur').value = O.dur; $('#po-ov-dur-v').textContent = O.dur > 0 ? (+O.dur).toFixed(1) + 's' : 'whole video';
 }
-/* outline / shadow / glow rows (title + watermark share them) */
 function paintStyle(px, o) {
   const set = (k, v, txt) => { const el = $(`#${px}-${k}`); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else if (document.activeElement !== el) el.value = v;
     const lab = $(`#${px}-${k}-v`); if (lab) lab.textContent = txt != null ? txt : v; };
@@ -213,7 +203,6 @@ function bindStyle(px, get, peek) {
   on('gl-a', 'input', (o, el) => { o.glow.amt = +el.value; });
   on('gl-c', 'input', (o, el) => { o.glow.color = el.value; if (!o.glow.amt) o.glow.amt = 100; });
 }
-/* show a still of the title while editing it (unless the edit is playing) */
 function peekTitle() { if (S.playing) return; const T = S.polish.title; seek(timeLo() + T.start + Math.min(1.2, T.dur / 2)); }
 const poBind = (id, fn, peek) => $(id).addEventListener('input', e => { fn(e.target); renderPolishPanel(); if (peek) peek(); });
 poBind('#po-intro', el => { S.polish.intro.on = el.checked; if (el.checked && !S.playing) seek(S.a); });
@@ -253,7 +242,6 @@ poBind('#po-ov-start', el => { S.polish.ov.start = +el.value; if (!S.playing) se
 poBind('#po-ov-dur', el => { S.polish.ov.dur = +el.value; });
 $('#po-ov-pos').onclick = e => { const b = e.target.closest('button'); if (b) { S.polish.ov.pos = b.dataset.p; renderPolishPanel(); } };
 $('#po-title-here').onclick = () => { S.polish.title.start = Math.max(0, Math.round((S.t - timeLo()) * 10) / 10); renderPolishPanel(); };
-/* intro sequence controls */
 $('#po-seq').addEventListener('input', e => { S.intro.on = e.target.checked; if (S.intro.on) fetchIntroBeats(); renderPolishPanel(); });
 $('#po-seq-rate').onclick = e => { const b = e.target.closest('button'); if (b) { S.intro.rate = b.dataset.r; renderPolishPanel(); } };
 for (const [id, k] of [['blur', 'blur'], ['ud', 'udur'], ['us', 'ustart'], ['afade', 'afade'], ['len', 'len'], ['off', 'off']])

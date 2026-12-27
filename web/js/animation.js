@@ -1,23 +1,18 @@
-/* ============================================================ Animation: whole animated scenes and music videos on one beat clock
-   A film is a row of scenes, a scene is a stack of layers (pictures, puppets, ready-made props, text). Nothing here runs on seconds:
-   every layer reads the same beat, so nothing can drift off the music. A layer can bounce / sway / hop / spin to the beat, repeat itself
-   into a row that rolls by (the ground, a fence, flowers) or come towards you (a road), swap between drawings, and travel along stops. */
 const ANI = { scenes: [], si: 0, sel: null, img: {}, thumbs: {}, pups: {}, seq: 0, bpm: 120, song: null, first: 0, shape: 'landscape', fps: 60, t: 0, playing: false, undo: [], redo: [], loaded: false, looping: false, busy: false, stop: false, drag: null, url: new WeakMap() };
 const aniWH = () => ANI.shape === 'portrait' ? [1080, 1920] : ANI.shape === 'square' ? [1080, 1080] : [1920, 1080];
 const aniEl = $('#ani-audio'), aniCv = $('#ani-cv');
 const aniLerp = (a, b, u) => a + (b - a) * u, aniSm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, aniFr = v => v - Math.floor(v);
 const aniRnd = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
-const aniHit = u => u < 0.09 ? 1 - Math.pow(1 - u / 0.09, 3) : (1 - aniSm((u - 0.09) / 0.86)) - 0.12 * Math.sin(Math.PI * aniSm((u - 0.09) / 0.86));      // on the beat: out fast, back slowly, a little dip past rest
+const aniHit = u => u < 0.09 ? 1 - Math.pow(1 - u / 0.09, 3) : (1 - aniSm((u - 0.09) / 0.86)) - 0.12 * Math.sin(Math.PI * aniSm((u - 0.09) / 0.86));
 
-/* ---------- props: drawn, not pictures, so they stay sharp and take any colour. Every one stands on (0, 0); s = how hard the beat is hitting right now, b = the beat */
 const aniPath = (x, col, f) => { x.fillStyle = col; x.beginPath(); f(x); x.fill(); }, aniC = (x, col, cx, cy, r, ry) => aniPath(x, col, () => x.ellipse(cx, cy, r, ry == null ? r : ry, 0, 0, 7));
-function aniFace(x, cx, cy, k, s, b) {  // the little singing face
+function aniFace(x, cx, cy, k, s, b) {
   const bl = aniFr(b / 7 + 0.31) < 0.035 ? 0.12 : 1; for (const d of [-1, 1]) { aniC(x, '#2b2233', cx + d * 17 * k, cy - 6 * k, 5.6 * k, 8.4 * k * bl); if (bl === 1) aniC(x, '#fff', cx + d * 17 * k + 2 * k, cy - 9 * k, 2 * k); aniC(x, 'rgba(255,110,130,.42)', cx + d * 27 * k, cy + 6 * k, 7 * k, 4.4 * k); }
   const o = Math.max(0, s); if (o > 0.12) { aniC(x, '#8c2a44', cx, cy + 9 * k, 8.5 * k, 3 * k + 10 * k * o); aniC(x, '#ff8fa3', cx, cy + 9 * k + 6 * k * o, 5.5 * k, 4 * k * o); }
   else { x.strokeStyle = '#2b2233'; x.lineWidth = 3 * k; x.lineCap = 'round'; x.beginPath(); x.arc(cx, cy + 4 * k, 7 * k, 0.35, Math.PI - 0.35); x.stroke(); }
 }
 const aniStem = (x, col, h) => { x.strokeStyle = col; x.lineWidth = 11; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(-8, -h / 2, 0, -h); x.stroke(); aniPath(x, col, () => { x.moveTo(-3, -h * 0.28); x.quadraticCurveTo(-52, -h * 0.62, -66, -h * 0.34); x.quadraticCurveTo(-36, -h * 0.1, -3, -h * 0.28); }); aniPath(x, col, () => { x.moveTo(1, -h * 0.16); x.quadraticCurveTo(44, -h * 0.52, 62, -h * 0.24); x.quadraticCurveTo(34, 0, 1, -h * 0.16); }); };
-const ANI_PROPS = {                     // name, size [w, h], colours, how it is drawn; tile = made to stand in a row without gaps
+const ANI_PROPS = {
   flower: ['Flower', 170, 250, ['#ff6f91', '#ffd166', '#3fae6a'], (x, c, s, b) => { aniStem(x, c[2], 170); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + 0.26; aniC(x, c[0], Math.cos(a) * 42, -185 + Math.sin(a) * 42, 31); } aniC(x, c[1], 0, -185, 38); aniFace(x, 0, -185, 0.9, s, b); }],
   bigflower: ['Big flower', 260, 420, ['#ffc233', '#8a4b2a', '#2f9a5c'], (x, c, s, b) => { aniStem(x, c[2], 300); for (let r = 0; r < 2; r++) for (let i = 0; i < 14; i++) { const a = (i + r * 0.5) / 14 * 6.283; x.save(); x.translate(0, -300); x.rotate(a); x.globalAlpha = 1; aniPath(x, r ? c[0] : aniTone(c[0], -0.12), () => x.ellipse(0, -92, 20, 40, 0, 0, 7)); x.restore(); } aniC(x, c[1], 0, -300, 74); aniC(x, aniTone(c[1], 0.12), 0, -300, 64); x.save(); aniC(x, '#ffe7c2', 0, -298, 50, 46); x.restore(); aniFace(x, 0, -298, 1.35, s, b); }],
   tulip: ['Tulip', 130, 230, ['#b86bff', '#d9a8ff', '#3fae6a'], (x, c, s, b) => { aniStem(x, c[2], 150); aniPath(x, c[0], () => { x.moveTo(-46, -205); x.lineTo(-24, -180); x.lineTo(0, -218); x.lineTo(24, -180); x.lineTo(46, -205); x.quadraticCurveTo(58, -118, 0, -114); x.quadraticCurveTo(-58, -118, -46, -205); }); aniPath(x, c[1], () => { x.moveTo(0, -218); x.quadraticCurveTo(26, -160, 0, -116); x.quadraticCurveTo(-26, -160, 0, -218); }); aniFace(x, 0, -152, 0.72, s, b); }],
@@ -55,7 +50,6 @@ const ANI_PROPS = {                     // name, size [w, h], colours, how it is
 };
 function aniTone(hex, k) { const n = parseInt(hex.slice(1), 16), f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return '#' + [n >> 16, n >> 8 & 255, n & 255].map(v => f(v).toString(16).padStart(2, '0')).join(''); }
 
-/* ---------- what a layer does to the beat. u = how far into its beat, k = which one, a = how strong (0..2) */
 const ANI_MOVES = {
   bop: ['Bop', 'Dips and squashes on every beat, like a game character waiting for its turn', (o, u, k, a) => { const v = aniHit(u); o.sy *= 1 - 0.13 * a * v; o.sx *= 1 + 0.09 * a * v; }],
   hop: ['Hop', 'Jumps from beat to beat and lands on it', (o, u, k, a) => { const h = Math.sin(Math.PI * u), l = Math.max(0, 1 - u / 0.16) + Math.max(0, (u - 0.9) / 0.1) * 0.6; o.dy -= 70 * a * h; o.sy *= 1 - 0.14 * a * l + 0.05 * a * h; o.sx *= 1 + 0.1 * a * l - 0.03 * a * h; }],
@@ -74,15 +68,13 @@ const aniNewLayer = (kind, o) => Object.assign({ id: 'l' + (++ANI.seq), kind, na
 const aniNewScene = o => Object.assign({ id: 's' + (++ANI.seq), len: 16, bg: { a: '#8fd8ff', b: '#e9fbff' }, layers: [], cam: { z0: 1, z1: 1, x0: 0, x1: 0, y0: 0, y1: 0, hit: 0 }, tr: 'cut', tc: '#2b2f55' }, o);
 const aniScene = () => ANI.scenes[ANI.si], aniLayer = () => { const s = aniScene(); return s && s.layers.find(l => l.id === ANI.sel); };
 
-/* ---------- the beat clock: with a song it runs on the song's own beats (they needn't be even), without one on the tempo */
 function aniSmooth(B) { const n = B.length; if (n < 8) return B.slice(); return B.map((_, i) => { const a = Math.max(0, i - 4), b = Math.min(n - 1, i + 4); let sx = 0, sy = 0, sxx = 0, sxy = 0, m = 0; for (let j = a; j <= b; j++) { sx += j; sy += B[j]; sxx += j * j; sxy += j * B[j]; m++; } const k = (m * sxy - sx * sy) / (m * sxx - sx * sx); return (sy - k * sx) / m + k * i; }); }
 function aniB2T(b) { const B = ANI.song && ANI.song.beats; if (!B || B.length < 4) return b * 60 / ANI.bpm; const i = b + ANI.first, n = B.length, j = Math.max(0, Math.min(n - 2, Math.floor(i))); return B[j] + (B[j + 1] - B[j]) * (i - j); }
 function aniT2B(t) { const B = ANI.song && ANI.song.beats; if (!B || B.length < 4) return t * ANI.bpm / 60; let a = 0, c = B.length - 2; while (a < c) { const m = (a + c + 1) >> 1; if (B[m] <= t) a = m; else c = m - 1; } return a + (t - B[a]) / (B[a + 1] - B[a]) - ANI.first; }
 const aniTotal = () => ANI.scenes.reduce((n, s) => n + s.len, 0), aniStart = i => { let n = 0; for (let k = 0; k < i; k++) n += ANI.scenes[k].len; return n; };
 function aniAt(b) { let n = 0; for (let i = 0; i < ANI.scenes.length; i++) { const l = ANI.scenes[i].len; if (b < n + l || i === ANI.scenes.length - 1) return { i, b: b - n }; n += l; } return { i: 0, b: 0 }; }
 
-/* ---------- drawing */
-function aniPlace(l, b) {              // where the layer is at beat b of its scene (its stops, one after the other)
+function aniPlace(l, b) {
   const K = l.keys; if (!K || !K.length) return l; if (b <= K[0].b || K.length === 1) return K[0]; const z = K[K.length - 1]; if (b >= z.b) return z;
   let i = 1; while (K[i].b < b) i++; const p = K[i - 1], q = K[i]; let u = (b - p.b) / Math.max(1e-6, q.b - p.b); u = q.e === 'even' ? u : q.e === 'snap' ? PUP_EASE.pop(Math.min(1, u * 1.2)) : q.e === 'jump' ? 0 : aniSm(u);
   const o = {}; for (const k of ['x', 'y', 's', 'rot', 'op']) o[k] = aniLerp(p[k], q[k], u); return o;
@@ -94,14 +86,14 @@ function aniSize(l) {
   const c = ANI.img[l.imgs[0]]; return c ? [c.width, c.height] : [100, 100];
 }
 const aniMeas = imCanvas(4, 4).getContext('2d'), aniFont = l => `${l.bold === false ? 500 : 800} ${l.size}px "${l.font || 'Arial Black'}", "Arial Black", Arial, sans-serif`;
-function aniPup(rec, b, l) {            // a puppet inside a scene: the Puppet tab's own drawing, with this puppet put in its place for a moment
+function aniPup(rec, b, l) {
   const keep = {}, F = ['parts', 'img', 'keys', 'B', 'bpm', 'len', 'poses', 'src', 'P', 'shape', 'hitCache', 'still', 'restNow', 'under', 'order', 'mode', 'playing', 'pi']; for (const f of F) keep[f] = PUP[f];
   const own = !l.preset || l.preset === 'own', W = rec.wh[0], H = rec.wh[1], cv = ANI.pcv && ANI.pcv.width === W && ANI.pcv.height === H ? ANI.pcv : (ANI.pcv = imCanvas(W, H));
   try { Object.assign(PUP, { parts: rec.parts, img: rec.img, keys: own ? rec.keys : {}, B: own ? rec.B : { ...rec.B, on: true, preset: l.preset, sm: l.preset === 'groove' || l.preset === 'walk' ? 60 : 25, amp: 100 * (l.amp == null ? 1 : l.amp), every: l.every || 1 }, len: rec.len, poses: rec.poses, src: own ? rec.src : 'keys', P: rec.P, shape: rec.shape, hitCache: rec.hc, still: null, restNow: false, under: null, mode: 'x', playing: true });
     pupDraw(cv.getContext('2d'), W, H, b * (own ? 1 / (l.every || 1) : 1), false, true); } finally { Object.assign(PUP, keep); }
   return cv;
 }
-function aniOne(x, l, gb, lb, wob) {     // one copy of the layer, standing on (0, 0)
+function aniOne(x, l, gb, lb, wob) {
   const [w, h] = aniSize(l), u0 = gb;
   if (l.kind === 'prop') { const P = ANI_PROPS[l.p]; if (P) P[4](x, l.c || P[3], l.sing === false ? 0 : Math.max(0, aniHit(aniFr(u0 + wob))), u0 + wob, l.v); return; }
   if (l.kind === 'pup') { const r = ANI.pups[l.pid]; if (!r) return; const cv = aniPup(r, u0 + wob, l), B = r.box; x.drawImage(cv, B[0], B[1], B[2], B[3], -w / 2, -h, w, h); return; }
@@ -121,10 +113,10 @@ function aniLayerDraw(x, l, gb, lb, sc, W, H, cam) {
     const mid = o.k !== 1 && l.kind !== 'pup' ? h * K / 2 : 0; if (mid) { x.translate(0, -mid); x.scale(o.k, o.k); x.translate(0, mid); } else x.scale(o.k, o.k);
     x.scale(K * ek * o.sx * (l.flip !== !!flip ? -1 : 1), K * ek * o.sy); aniOne(x, l, gb, lb, wob); x.restore(); };
   x.save(); x.translate(f.x, f.y); x.scale(f.z, f.z); const PX = p.x, PY = p.y;
-  if (R.k === 'row') {                 // side by side, rolling past and round again
+  if (R.k === 'row') {
     const g = Math.max(8, w * p.s * R.gap - (R.alt ? 1.5 : 0)), sh = R.v * gb, i0 = Math.floor((-f.x / f.z - w * p.s - PX + sh) / g), i1 = Math.ceil(((W - f.x) / f.z + w * p.s - PX + sh) / g); let n = 0;
     for (let i = i0; i <= i1 && n < 160; i++, n++) { const va = R.vary || 0, r = aniRnd(i + 5) - 0.5; one(PX + i * g - sh + r * va * g * 0.5, PY + (aniRnd(i + 77) - 0.5) * va * 26, p.s * (1 + (aniRnd(i + 31) - 0.5) * va * 0.6), (R.wave || 0) * i * 0.25, !!R.alt && !!(i & 1)); }
-  } else if (R.k === 'ahead') {        // both sides of the road, out of the distance and past you: PY = where the road meets the sky
+  } else if (R.k === 'ahead') {
     const n = 9, ph = aniFr(gb * R.v / 9 * 1); for (let i = n - 1; i >= 0; i--) { const z = 1 + ((i + 1 - aniFr(gb * R.v)) / n) * 8, d = z; if (d <= 0.55) continue; const k = 1 / d, hz = H * 0.426, idx = i + Math.floor(gb * R.v), sd = idx & 1 ? 1 : -1; const op0 = x.globalAlpha; x.globalAlpha = op0; if (d > 8.4) x.globalAlpha *= Math.max(0, (9 - d) / 0.6); one(W / 2 + sd * (W * 0.52 * (R.spread || 1)) * k, hz + (H - hz) * k, p.s * k * 1.25, (R.wave || 0) * (idx & 1) * 0.5, sd > 0); x.globalAlpha = op0; }
   } else one(PX, PY, p.s, 0, false);
   x.restore();
@@ -133,13 +125,13 @@ function aniCam(sc, lb, gb, W, H) {
   const c = sc.cam, u = aniSm(lb / sc.len), z = aniLerp(c.z0, c.z1, u) * (1 + 0.035 * c.hit * Math.max(0, aniHit(aniFr(gb)))), px = aniLerp(c.x0, c.x1, u) * W * 0.5, py = aniLerp(c.y0, c.y1, u) * H * 0.5;
   return { par: fr => { const f = fr == null ? 1 : fr, zz = 1 + (z - 1) * f; return { z: zz, x: W / 2 - W / 2 * zz - px * f, y: H * 0.56 - H * 0.56 * zz - py * f }; } };
 }
-function aniDraw(x, W, H, gb, only) {    // the film at beat gb
+function aniDraw(x, W, H, gb, only) {
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; if (!ANI.scenes.length) { x.clearRect(0, 0, W, H); return; }
   const at = only == null ? aniAt(Math.max(0, gb)) : { i: only, b: gb - aniStart(only) }, sc = ANI.scenes[at.i], lb = Math.max(0, Math.min(sc.len, at.b)), cam = aniCam(sc, lb, gb, W, H);
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, sc.bg.a); g.addColorStop(1, sc.bg.b); x.fillStyle = g; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
   for (const l of sc.layers) aniLayerDraw(x, l, gb, lb, sc, W, H, cam);
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
-  const nx = ANI.scenes[at.i + 1], cov = (tr, col, u, inn) => {         // half a beat to close over the old scene, half a beat to open on the new one
+  const nx = ANI.scenes[at.i + 1], cov = (tr, col, u, inn) => {
     if (tr === 'cut') return; x.fillStyle = col; if (tr === 'flash') { if (inn) { x.globalAlpha = 1 - u; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.globalAlpha = 1; } return; } const c = inn ? 1 - aniSm(u) : aniSm(u); if (c <= 0) return;
     if (tr === 'iris') { x.beginPath(); x.rect(0, 0, W, H); x.moveTo(W / 2 + (1 - c) * Math.hypot(W, H) / 2, H / 2); x.arc(W / 2, H / 2, (1 - c) * Math.hypot(W, H) / 2, 0, Math.PI * 2); x.fill('evenodd'); }
     else if (tr === 'slide') { x.fillRect(inn ? W * (1 - c) : 0, 0, W * c + 1, H); }
@@ -147,7 +139,6 @@ function aniDraw(x, W, H, gb, only) {    // the film at beat gb
   if (nx && only == null && lb > sc.len - 0.5) cov(nx.tr, nx.tc, (lb - sc.len + 0.5) / 0.5, false); if (at.i > 0 && only == null && lb < 0.5) cov(sc.tr, sc.tc, lb / 0.5, true);
 }
 
-/* ---------- the stage */
 function aniSizeCv() { const [W, H] = aniWH(), r = $('#ani-view').getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1), k = Math.min((r.width - 24) / W, (r.height - 24) / H, 1) * d, w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k)); if (aniCv.width !== w || aniCv.height !== h) { aniCv.width = w; aniCv.height = h; } aniCv.style.width = Math.round(w / d) + 'px'; aniCv.style.height = Math.round(h / d) + 'px'; }
 function aniBox(l) { const [W, H] = aniWH(), sc = aniScene(), lb = Math.max(0, ANI.t - aniStart(ANI.si)), p = aniPlace(l, lb), [w, h] = aniSize(l), f = aniCam(sc, lb, ANI.t, W, H).par(l.front); return { x: f.x + p.x * f.z, y: f.y + p.y * f.z, w: w * p.s * f.z, h: h * p.s * f.z, r: p.rot * Math.PI / 180, z: f.z }; }
 function aniFrame() {
@@ -175,7 +166,6 @@ function aniTick() {
   if (sc) { const r = ANI.rl || aniRulerAt(); $('#ani-ph').style.left = r[0] + r[1] * Math.max(0, Math.min(1, lb / sc.len)) + 'px'; }
 }
 
-/* ---------- undo, saving */
 const aniSnap = () => JSON.stringify({ scenes: ANI.scenes, bpm: ANI.bpm, first: ANI.first, shape: ANI.shape, fps: ANI.fps });
 function aniApply(js) { Object.assign(ANI, JSON.parse(js)); ANI.si = Math.max(0, Math.min(ANI.si, ANI.scenes.length - 1)); if (!aniLayer()) ANI.sel = null; aniUI(); aniDirty(); }
 function aniPush() { ANI.undo.push(aniSnap()); if (ANI.undo.length > 120) ANI.undo.shift(); ANI.redo = []; gPaint(); }
@@ -184,7 +174,7 @@ function aniUndo() { if (!ANI.undo.length) return; ANI.redo.push(aniSnap()); ani
 function aniRedo() { if (!ANI.redo.length) return; ANI.undo.push(aniSnap()); aniApply(ANI.redo.pop()); gPaint(); }
 const aniURL = cv => { let u = ANI.url.get(cv); if (!u) { u = cv.toDataURL('image/png'); ANI.url.set(cv, u); } return u; };
 function aniPupPlain(r) { const { img, hc, ...o } = r; return { ...o, imgs: Object.fromEntries(Object.entries(img).map(([k, c]) => [k, aniURL(c)])) }; }
-function aniProjSnap() {                // everything as plain data (for the project file and between sessions)
+function aniProjSnap() {
   if (!ANI.scenes.length) return null; const used = new Set(), pu = new Set(); for (const s of ANI.scenes) for (const l of s.layers) { for (const i of l.imgs || []) used.add(i); if (l.pid) pu.add(l.pid); }
   const S_ = ANI.song; return { js: aniSnap(), seq: ANI.seq, song: S_ ? { id: S_.id, name: S_.name, url: S_.url, beats: S_.beats, dur: S_.dur, trim: S_.trim } : null, imgs: Object.fromEntries([...used].filter(i => ANI.img[i]).map(i => [i, aniURL(ANI.img[i])])), pups: Object.fromEntries([...pu].filter(i => ANI.pups[i]).map(i => [i, aniPupPlain(ANI.pups[i])])) };
 }
@@ -201,12 +191,11 @@ async function aniShow() {
   aniUI(); aniCardPics(); ANI.last = 0; if (!ANI.looping) requestAnimationFrame(aniLoop);
 }
 
-/* ---------- adding things */
 function aniThumb(id) { const c = ANI.img[id], t = imCanvas(76, 76), k = Math.min(72 / c.width, 72 / c.height); t.getContext('2d').imageSmoothingEnabled = k < 1; t.getContext('2d').drawImage(c, (76 - c.width * k) / 2, (76 - c.height * k) / 2, c.width * k, c.height * k); ANI.thumbs[id] = t.toDataURL(); }
 function aniAddImg(cv) { const m = Math.max(cv.width, cv.height), k = Math.min(1, 2400 / m); let c = cv; if (k < 1) { c = imCanvas(cv.width * k, cv.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, c.width, c.height); } const id = 'a' + (++ANI.seq); ANI.img[id] = c; aniThumb(id); return id; }
 const ANI_RANK = { rays: 1, dots: 1, star: 1, sun: 2, moon: 2, cloud: 2, hill: 3, roadahead: 3, house: 4, tree: 4, pine: 4, lamp: 4, fence: 5, ground: 6, road: 7, heart: 9, note: 9, ticks: 9, circle: 9, confetti: 11, fireflies: 11 };
-const aniRank = l => l.back ? 0 : l.kind === 'prop' ? ANI_RANK[l.p] || 8 : l.kind === 'text' ? 10 : 9;      // sky, hills, houses, ground, small things, characters, letters
-function aniPut(l) { const s = aniScene(); if (!s) return; aniPush(); const r = aniRank(l), i = s.layers.findIndex(q => aniRank(q) > r); s.layers.splice(i < 0 ? s.layers.length : i, 0, l); ANI.sel = l.id; aniUI(); aniDirty(); return l; }      // (scenery lands behind the characters; drag it in Layers to change that)
+const aniRank = l => l.back ? 0 : l.kind === 'prop' ? ANI_RANK[l.p] || 8 : l.kind === 'text' ? 10 : 9;
+function aniPut(l) { const s = aniScene(); if (!s) return; aniPush(); const r = aniRank(l), i = s.layers.findIndex(q => aniRank(q) > r); s.layers.splice(i < 0 ? s.layers.length : i, 0, l); ANI.sel = l.id; aniUI(); aniDirty(); return l; }
 const aniFit = (w, h, k) => { const [W, H] = aniWH(); return Math.round(Math.min(W * k / w, H * k / h) * 100) / 100; };
 function aniAddProp(k) {
   const P = ANI_PROPS[k], [W, H] = aniWH(), full = ['confetti', 'fireflies', 'rays', 'roadahead'].includes(k), l = aniNewLayer('prop', { p: k, name: T(P[0]), c: P[3].slice() });
@@ -216,16 +205,16 @@ function aniAddProp(k) {
   else l.moves = [{ k: ['heart', 'note', 'circle', 'ticks', 'box', 'tri'].includes(k) ? 'pulse' : 'bop', a: 1, every: 1, off: 0 }];
   aniPut(l);
 }
-function aniIsBack(c) { const [W, H] = aniWH(), a = (c.width / c.height) / (W / H); if (c.width < 500 || a < 0.7 || a > 2.6) return false; const t = imCanvas(24, 24), x = t.getContext('2d'); x.drawImage(c, 0, 0, 24, 24); const d = x.getImageData(0, 0, 24, 24).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return false; const e = [0, 23, 552, 575].map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]); return !(e.every(p => Math.min(...p) > 244)); }      // (four white corners = a drawing on paper, not a background)
+function aniIsBack(c) { const [W, H] = aniWH(), a = (c.width / c.height) / (W / H); if (c.width < 500 || a < 0.7 || a > 2.6) return false; const t = imCanvas(24, 24), x = t.getContext('2d'); x.drawImage(c, 0, 0, 24, 24); const d = x.getImageData(0, 0, 24, 24).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return false; const e = [0, 23, 552, 575].map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]); return !(e.every(p => Math.min(...p) > 244)); }
 function aniAsBack(l) { const [W, H] = aniWH(), c = ANI.img[l.imgs[0]], k = Math.max(W / c.width, H / c.height) * 1.002; Object.assign(l, { back: true, x: W / 2, y: H / 2 + c.height * k / 2, s: k, rot: 0, moves: [], keys: [] }); }
 async function aniAddFiles(files, swap) {
-  if (!swap && files.length === 1 && files[0].type === 'image/gif') { const g = await sprGif(files[0]); if (g && g.length > 1) return aniSprOpen(files); }      // a moving GIF is a sprite
+  if (!swap && files.length === 1 && files[0].type === 'image/gif') { const g = await sprGif(files[0]); if (g && g.length > 1) return aniSprOpen(files); }
   for (const f of files) { if (!/^image\//.test(f.type)) { toast('Animation takes pictures: PNG, JPG, WebP or GIF.', 'bad'); continue; }
     try { const b = await createImageBitmap(f), c = imCanvas(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0); const t = pupTrim(c) || { c }; const id = aniAddImg(t.c);
       if (swap) { aniPush(); swap.imgs.push(id); aniUI(); aniDirty(); } else { const q = ANI.img[id]; const l = aniNewLayer('img', { imgs: [id], swap: 1, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40), s: aniFit(q.width, q.height, 0.6), moves: [{ k: 'bop', a: 1, every: 1, off: 0 }] }); if (aniIsBack(q)) aniAsBack(l); aniPut(l); } }
     catch (e) { toast('That picture could not be read.', 'bad'); } }
 }
-function aniPupRec() {                  // a copy of what stands in the Puppet tab now
+function aniPupRec() {
   const o = JSON.parse(pupSnap()), img = {}; for (const p of o.parts) for (const i of [p.img, p.alt]) if (i && PUP.img[i]) img[i] = PUP.img[i]; const wh = pupWH(); let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
   for (const p of o.parts) { const q = PUP.img[p.img]; if (!q || p.hide) continue; a = Math.min(a, p.x - p.px); b = Math.min(b, p.y - p.py); c = Math.max(c, p.x - p.px + q.width); d = Math.max(d, p.y - p.py + q.height); }
   const mx = (c - a) * 0.42, my = (d - b) * 0.16, x0 = Math.max(0, a - mx), y0 = Math.max(0, b - my), x1 = Math.min(wh[0], c + mx), y1 = Math.min(wh[1], d + 8); return { parts: o.parts, keys: o.keys, B: o.B, bpm: o.bpm, len: o.len, poses: o.poses, src: o.src, P: o.P, shape: o.shape, wh, box: [x0, y0, x1 - x0, y1 - y0], img, hc: {} };
@@ -242,7 +231,6 @@ async function aniSetSong(id, name, url) {
 }
 async function aniSongFile(f) { $('#ani-st').textContent = T('Loading song…'); try { const fd = new FormData(); fd.append('file', f); const j = await (await fetch('/api/audio', { method: 'POST', body: fd })).json(); if (!j.id) throw new Error(j.error); await aniSetSong(j.id, f.name.replace(/\.[^.]+$/, ''), j.url); } catch (e) { $('#ani-st').textContent = ''; toast('That song could not be read.', 'bad'); } }
 
-/* ---------- the panels */
 const aniRow = (n, k, v, a, b, st, h, u) => `<div class="srow"${h ? ` title="${esc(h)}"` : ''}><span class="sl">${n}</span><input type="range" data-f="${k}" min="${a}" max="${b}" step="${st}" value="${v}"><span class="val">${Math.round(v * 100) / 100}${u || ''}</span></div>`;
 const aniSeg = (k, v, O, cls) => `<div class="seg ani-seg ${cls || ''}" data-g="${k}">${(Array.isArray(O) ? O : Object.entries(O)).map(([a, n]) => `<button data-v="${a}" class="${String(v) === String(a) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
 const aniCol = (n, k, v) => `<label class="ani-col"><input type="color" data-f="${k}" value="${v}"><span>${n}</span></label>`;
@@ -282,7 +270,7 @@ function aniScenePanel(s) {
   const c = s.cam; $('#ani-scene').innerHTML = `${aniRow('Beats', 'len', s.len, 1, 64, 1)}<div class="ani-cols">${aniCol('Sky, top', 'bg.a', s.bg.a)}${aniCol('Sky, bottom', 'bg.b', s.bg.b)}</div><div class="lbl">How it starts</div>${aniSeg('tr', s.tr, ANI_TRANS)}${['iris', 'wipe', 'slide'].includes(s.tr) ? `<div class="ani-cols">${aniCol('Colour', 'tc', s.tc)}</div>` : ''}<div class="lbl">Camera</div>${aniRow('Zoom, start', 'cam.z0', c.z0, 1, 3, 0.02)}${aniRow('Zoom, end', 'cam.z1', c.z1, 1, 3, 0.02)}${aniRow('Sideways, start', 'cam.x0', c.x0, -1, 1, 0.02)}${aniRow('Sideways, end', 'cam.x1', c.x1, -1, 1, 0.02)}${aniRow('Up, start', 'cam.y0', c.y0, -1, 1, 0.02)}${aniRow('Up, end', 'cam.y1', c.y1, -1, 1, 0.02)}${aniRow('Push on the beat', 'cam.hit', c.hit, 0, 2, 0.1)}`;
 }
 const aniKeyAt = l => l.keys.findIndex(k => Math.abs(k.b - (ANI.t - aniStart(ANI.si))) < 0.13);
-function aniKeyFor(l) { if (!l.keys.length) return l; const i = aniKeyAt(l); if (i >= 0) return l.keys[i]; const b = Math.round((ANI.t - aniStart(ANI.si)) * 4) / 4, p = aniPlace(l, b), k = { b, x: p.x, y: p.y, s: p.s, rot: p.rot, op: p.op, e: 'soft' }; l.keys.push(k); l.keys.sort((a, c) => a.b - c.b); return k; }      // with stops, a change makes one at the playhead
+function aniKeyFor(l) { if (!l.keys.length) return l; const i = aniKeyAt(l); if (i >= 0) return l.keys[i]; const b = Math.round((ANI.t - aniStart(ANI.si)) * 4) / 4, p = aniPlace(l, b), k = { b, x: p.x, y: p.y, s: p.s, rot: p.rot, op: p.op, e: 'soft' }; l.keys.push(k); l.keys.sort((a, c) => a.b - c.b); return k; }
 function aniSet(root, path, v) { const P = path.split('.'); let o = root; while (P.length > 1) o = o[P.shift()]; o[P[0]] = v; }
 function aniWire(host, get) {
   host.addEventListener('input', e => { const f = e.target.dataset.f, o = get(); if (!f || !o || e.target.tagName === 'SELECT') return; aniPushSoft(); let v = e.target.type === 'range' ? +e.target.value : e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (f[0] === '@') aniKeyFor(o)[f.slice(1)] = v; else { if (f === 'off' && v >= aniScene().len) v = 0; aniSet(o, f, v); } const q = e.target.nextElementSibling; if (q && q.classList.contains('val')) q.textContent = Math.round(v * 100) / 100 + (f === '@rot' ? '°' : ''); if (f === 'len') { aniRows(aniScene()); aniSeek(Math.min(ANI.t, aniStart(ANI.si) + v - 0.01)); } aniDirty(); });
@@ -312,7 +300,6 @@ $('#ani-props').innerHTML = Object.entries(ANI_PROPS).map(([k, P]) => `<button d
 $('#ani-props').onclick = e => { const b = e.target.closest('[data-p]'); if (b) aniAddProp(b.dataset.p); };
 $('#ani-addimg').onclick = () => { ANI.swapTo = null; $('#ani-file').click(); }; $('#ani-file').onchange = e => { aniAddFiles([...e.target.files], ANI.swapTo); ANI.swapTo = null; e.target.value = ''; };
 $('#ani-addpup').onclick = () => aniAddPup(); $('#ani-addtxt').onclick = () => { const [W, H] = aniWH(); aniPut(aniNewLayer('text', { text: T('Text'), name: T('Text'), size: 160, font: 'Arial Black', c: ['#ffffff', '#2b2f55'], wave: true, x: W / 2, y: H * 0.42 })); };
-/* ---------- the layers: one row each, the front one on top; the bar is when it is on screen, the diamonds are its points */
 const ANI_COL = { spr: '#ff9d5c', pup: '#6ef0d0', img: '#a78bfa', prop: '#6bb8ff', text: '#ffc46b' }, ANI_EYE = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', ANI_LOCK = '<rect x="5.5" y="11" width="13" height="9" rx="2.4"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>';
 const aniIc = p => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">${p}</svg>`;
 const aniPicOf = q => q.kind === 'prop' ? aniPropPic(q.p) : q.kind === 'img' ? ANI.thumbs[q.imgs[0]] || '' : q.kind === 'pup' ? aniPupPic(q.pid) : ANI_TXT;
@@ -347,7 +334,7 @@ $('#ani-layers').querySelector('.al-hl').onclick = e => { const b = e.target.clo
     if (q.go) { q.l.keys.sort((a, b) => a.b - b.b); if (q.l.spr) q.l.spr.cues.sort((a, b) => a.b - b.b); aniUI(); aniDirty(); return; }
     if (q.what === 'key') aniSeek(aniStart(ANI.si) + Math.min(q.k.b, sc.len - 0.01)); else if (q.what === 'seek' || q.what === 'bar') { const r = $('#ani-ruler').getBoundingClientRect(); aniSeek(aniStart(ANI.si) + clamp(Math.round((e.clientX - r.left) / r.width * sc.len * 4) / 4, 0, sc.len - 0.01)); }
     aniPanel(aniLayer()); aniRowsSoft(); }); }
-function aniRowsSoft() { const sc = aniScene(), i = sc.layers.findIndex(q => q.id === ANI.sel); $('#ani-layers').querySelectorAll('.al-hl .al-b').forEach(b => { b.disabled = i < 0 || (b.dataset.l === 'up' && i === sc.layers.length - 1) || (b.dataset.l === 'down' && !i); }); }      // (the rows stay as they are, so a double click still lands on the same one)
+function aniRowsSoft() { const sc = aniScene(), i = sc.layers.findIndex(q => q.id === ANI.sel); $('#ani-layers').querySelectorAll('.al-hl .al-b').forEach(b => { b.disabled = i < 0 || (b.dataset.l === 'up' && i === sc.layers.length - 1) || (b.dataset.l === 'down' && !i); }); }
 { const G = $('#ani-grip'), box = $('#ani-layers'); let g = null; try { const v = +localStorage.getItem('kiru-ani-lh'); if (v) box.style.setProperty('--lh', clamp(v, 96, 460) + 'px'); } catch (e) {}
   G.addEventListener('pointerdown', e => { g = { y: e.clientY, h: box.offsetHeight }; G.setPointerCapture(e.pointerId); }); G.addEventListener('pointermove', e => { if (g) box.style.setProperty('--lh', clamp(g.h + g.y - e.clientY, 96, Math.min(460, innerHeight - 420)) + 'px'); }); G.addEventListener('pointerup', () => { g = null; try { localStorage.setItem('kiru-ani-lh', box.offsetHeight); } catch (e) {} }); }
 function aniGo(i) { aniPlay(false); ANI.si = Math.max(0, Math.min(ANI.scenes.length - 1, i)); ANI.sel = null; aniSeek(aniStart(ANI.si)); aniUI(); }
@@ -362,8 +349,6 @@ $('#ani-shape').onclick = e => { const b = e.target.closest('button'); if (!b ||
 $('#ani-songadd').onclick = () => $('#ani-songfile').click(); $('#ani-songfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) aniSongFile(f); }; $('#ani-songbs').onclick = async () => { if (!S.song) return; await fetch('/api/tl/adopt_song/' + S.song.id, { method: 'POST' }); aniSetSong(S.song.id, S.song.name.replace(/\.[^.]+$/, ''), S.song.url); };
 $('#ani-bpm').onchange = e => { aniPush(); ANI.bpm = clamp(+e.target.value || 120, 30, 300); aniUI(); aniDirty(); }; $('#ani-first').oninput = e => { aniPushSoft(); ANI.first = +e.target.value; $('#ani-first-v').textContent = ANI.first; aniSeek(ANI.t); aniDirty(); };
 $('#ani-fps').onclick = e => { const b = e.target.closest('button'); if (b) { ANI.fps = +b.dataset.v; aniUI(); aniDirty(); } };
-/* ---------- sprites: one sheet cut into frames, the frames grouped into actions (idle, run, jump), and the action changes along the scene.
-   A sprite is a picture layer with l.spr = { acts: [{ n, f: [frame numbers], by: 'beat' | 'fps', v, once }], cues: [{ b, a, f }] }: from beat b on it does action a, f = facing the other way */
 const aniCue = (l, b) => { const C = l.spr.cues; let c = C[0]; for (const q of C) if (q.b <= b + 1e-6) c = q; return c || { b: 0, a: 0 }; };
 function aniSprFrame(l, gb, lb, wob) {
   const S_ = l.spr, c = aniCue(l, lb), A = S_.acts[c.a] || S_.acts[0]; if (!A || !A.f.length) return l.imgs[0]; const s0 = gb - lb, b0 = c === S_.cues[0] ? Math.min(c.b, l.on) : c.b, n = A.f.length;
@@ -372,23 +357,23 @@ function aniSprFrame(l, gb, lb, wob) {
 const sprList = f => { const o = []; for (let i = 0; i < f.length;) { let j = i; const d = f[i + 1] - f[i]; if (Math.abs(d) === 1) while (j + 1 < f.length && f[j + 1] - f[j] === d) j++; o.push(j - i > 1 ? `${f[i] + 1}-${f[j] + 1}` : f.slice(i, j + 1).map(x => x + 1).join(', ')); i = j + 1; } return o.join(', '); };
 const sprParse = (t, n) => { const o = []; for (const p of String(t).split(/[,;\s]+/)) { const m = p.match(/^(\d+)(?:-(\d+))?$/); if (!m) continue; const a = +m[1], b = m[2] ? +m[2] : a, d = b < a ? -1 : 1; for (let i = a; d > 0 ? i <= b : i >= b; i += d) if (i >= 1 && i <= n && o.length < 400) o.push(i - 1); } return o; };
 const SPR = { on: false }, SPR_C = ['#6ef0d0', '#ffc46b', '#a78bfa', '#ff7d9c', '#6bb8ff', '#b7e36a', '#ff9d5c', '#e58cff'], SPR_N = ['Idle', 'Run', 'Jump', 'Hit'];
-function sprMask() {                    // what is a drawing and what is the colour behind it
+function sprMask() {
   const c = SPR.src, W = c.width, H = c.height, x = c.getContext('2d', { willReadFrequently: true }), im = x.getImageData(0, 0, W, H), d = im.data, n = W * H; let clear = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 40) clear++;
   if (SPR.key == null) { SPR.key = false; if (clear < n * 0.04) { const m = new Map(), add = i => { const k = d[i * 4] << 16 | d[i * 4 + 1] << 8 | d[i * 4 + 2]; m.set(k, (m.get(k) || 0) + 1); }; for (let i = 0; i < W; i++) { add(i); add(n - 1 - i); } for (let i = 0; i < H; i++) { add(i * W); add(i * W + W - 1); } const [k] = [...m].sort((a, b) => b[1] - a[1])[0]; SPR.key = [k >> 16, k >> 8 & 255, k & 255]; } }
   const M = new Uint8Array(n), k = SPR.key; for (let i = 0; i < n; i++) { const j = i * 4; M[i] = d[j + 3] > 40 && !(k && Math.abs(d[j] - k[0]) + Math.abs(d[j + 1] - k[1]) + Math.abs(d[j + 2] - k[2]) < 40) ? 1 : 0; }
   if (k) { for (let i = 0; i < n; i++) if (!M[i]) d[i * 4 + 3] = 0; SPR.cut = imCanvas(W, H); SPR.cut.getContext('2d').putImageData(im, 0, 0); } else SPR.cut = c; SPR.M = M;
 }
-function sprFind(gap) {                 // every drawing by itself: pixels that touch, or nearly touch, belong together
+function sprFind(gap) {
   const { M } = SPR, W = SPR.src.width, H = SPR.src.height, g = gap, D = M.slice();
   if (g > 0) { for (let y = 0; y < H; y++) { let l = -1e9; for (let x = 0; x < W; x++) { const i = y * W + x; if (M[i]) { if (x - l <= g + 1) for (let q = Math.max(l + 1, 0); q < x; q++) D[y * W + q] = 1; l = x; } } } for (let x = 0; x < W; x++) { let l = -1e9; for (let y = 0; y < H; y++) if (M[y * W + x]) { if (y - l <= g + 1) for (let q = Math.max(l + 1, 0); q < y; q++) D[q * W + x] = 1; l = y; } } }
   const seen = new Uint8Array(W * H), st = new Int32Array(W * H); let B = [];
   for (let i = 0; i < W * H; i++) { if (!D[i] || seen[i]) continue; let n = 0, a = W, b = H, c = 0, d = 0, m = 0; st[n++] = i; seen[i] = 1; while (n) { const p = st[--n], x = p % W, y = (p - x) / W; if (M[p]) m++; if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d) d = y; for (let yy = Math.max(0, y - 1); yy <= Math.min(H - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) { const q = yy * W + xx; if (D[q] && !seen[q]) { seen[q] = 1; st[n++] = q; } } } B.push({ x: a, y: b, w: c - a + 1, h: d - b + 1, m }); if (B.length > 3000) break; }
   let go = true, tries = 0; while (go && tries++ < 40) { go = false; for (let i = 0; i < B.length && !go; i++) for (let j = i + 1; j < B.length; j++) { const p = B[i], q = B[j]; if (p.x <= q.x + q.w + g && q.x <= p.x + p.w + g && p.y <= q.y + q.h + g && q.y <= p.y + p.h + g) { const x = Math.min(p.x, q.x), y = Math.min(p.y, q.y); B[i] = { x, y, w: Math.max(p.x + p.w, q.x + q.w) - x, h: Math.max(p.y + p.h, q.y + q.h) - y, m: p.m + q.m }; B.splice(j, 1); go = true; tries = 0; break; } } }
-  const hs = B.map(b => b.h).sort((a, b) => a - b), mh = hs[Math.floor(hs.length * 0.6)] || 1; B = B.filter(b => b.m > 6 && b.h > mh * 0.16); const R = [];      // rows: what stands at the same height
+  const hs = B.map(b => b.h).sort((a, b) => a - b), mh = hs[Math.floor(hs.length * 0.6)] || 1; B = B.filter(b => b.m > 6 && b.h > mh * 0.16); const R = [];
   for (const b of B.sort((p, q) => p.y + p.h - q.y - q.h)) { const r = R.find(r => { const o = Math.min(r.b, b.y + b.h) - Math.max(r.a, b.y); return o > Math.min(b.h, r.b - r.a) * 0.5; }); if (r) { r.L.push(b); r.a = Math.min(r.a, b.y); r.b = Math.max(r.b, b.y + b.h); } else R.push({ a: b.y, b: b.y + b.h, L: [b] }); }
   R.sort((p, q) => p.a - q.a); const o = []; R.forEach((r, i) => r.L.sort((p, q) => p.x - q.x).forEach(b => o.push({ ...b, r: i }))); return o;
 }
-function sprGridGuess() {               // most sheets are even: the most cells whose lines cut through nothing
+function sprGridGuess() {
   const { M } = SPR, W = SPR.src.width, H = SPR.src.height, colE = new Uint8Array(W + 1), rowE = new Uint8Array(H + 1); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (M[y * W + x]) { colE[x] = 1; rowE[y] = 1; }
   const hit = (E, n, i) => { const a = Math.round(i * n); return E[a] && E[a - 1]; }, own = SPR.auto || []; let best = null;
   for (let r = 1; r <= 24; r++) { if (H % r || H / r < 8) continue; let ok = true; for (let i = 1; i < r && ok; i++) if (hit(rowE, H / r, i)) ok = false; if (!ok) continue;
@@ -401,7 +386,7 @@ function sprCut(keep) {
   SPR.F = SPR.files ? SPR.files : SPR.mode === 'grid' ? sprGrid(SPR.c, SPR.r) : sprFind(SPR.gap); if (keep && SPR.acts.every(a => a.f.every(i => i < SPR.F.length))) return sprUI();
   const rows = [...new Set(SPR.F.map(b => b.r))]; SPR.acts = rows.slice(0, 24).map((r, i) => ({ n: T(SPR_N[i] || 'Action') + (SPR_N[i] ? '' : ' ' + (i + 1)), f: SPR.F.map((b, j) => b.r === r ? j : -1).filter(j => j >= 0), by: 'fps', v: 10, once: false })); if (!SPR.acts.length) SPR.acts = [{ n: T('Idle'), f: [], by: 'fps', v: 10, once: false }]; SPR.a = 0; SPR.t0 = performance.now(); sprUI();
 }
-function sprFrames() {                  // the frames as pictures of one size, so the feet stay where they are
+function sprFrames() {
   const F = SPR.F, src = SPR.cut, W = SPR.src.width, free = !SPR.files && SPR.mode !== 'grid'; if (!F.length) return []; let out;
   if (free) { const w = Math.max(...F.map(b => b.w)) + 2, h = Math.max(...F.map(b => b.h)) + 1; out = F.map(b => { const c = imCanvas(w, h), foot = sprFoot(b); c.getContext('2d').drawImage(src, b.x, b.y, b.w, b.h, Math.round(Math.max(0, Math.min(w - b.w, w / 2 - foot))), h - b.h, b.w, b.h); return c; }); }
   else { const w = Math.max(...F.map(b => b.w)), h = Math.max(...F.map(b => b.h)); out = F.map(b => { const c = imCanvas(w, h); c.getContext('2d').drawImage(b.cv || src, b.x, b.y, b.w, b.h, b.cv ? Math.round((w - b.w) / 2) : 0, h - b.h, b.w, b.h); return c; });
@@ -409,7 +394,7 @@ function sprFrames() {                  // the frames as pictures of one size, s
     if (y1 >= y0) { const nw = x1 - x0 + 1, nh = y1 - y0 + 1; out = out.map(c => { const o = imCanvas(nw, nh); o.getContext('2d').drawImage(c, -x0, -y0); return o; }); } }
   return out;
 }
-function sprFoot(b) { const { M } = SPR, W = SPR.src.width; let s = 0, n = 0; for (let y = b.y; y < b.y + b.h * 0.55; y++) for (let x = b.x; x < b.x + b.w; x++) if (M[Math.floor(y) * W + x]) { s += x - b.x; n++; } return n ? s / n + 0.5 : b.w / 2; }      // the middle of the upper body: legs and swords swing, that does not
+function sprFoot(b) { const { M } = SPR, W = SPR.src.width; let s = 0, n = 0; for (let y = b.y; y < b.y + b.h * 0.55; y++) for (let x = b.x; x < b.x + b.w; x++) if (M[Math.floor(y) * W + x]) { s += x - b.x; n++; } return n ? s / n + 0.5 : b.w / 2; }
 async function aniSprOpen(files) {
   files = [...files].filter(f => /^image\//.test(f.type)); if (!files.length) return toast('Animation takes pictures: PNG, JPG, WebP or GIF.', 'bad'); const bm = async f => { const b = await createImageBitmap(f), c = imCanvas(b.width, b.height); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0); return c; };
   try { let L = null; Object.assign(SPR, { name: files[0].name.replace(/\.[^.]+$/, '').slice(0, 40), files: null, key: null, mode: 'auto', gap: 2, c: 1, r: 1, fps: 10 });
@@ -453,7 +438,6 @@ $('#sprm-add').onclick = () => {
   const P = sprFrames(), acts = SPR.acts.filter(a => a.f.length), used = [...new Set(acts.flatMap(a => a.f))].sort((a, b) => a - b); if (!acts.length) return; const map = new Map(used.map((f, i) => [f, i])), ids = used.map(f => aniAddImg(P[f])), c = ANI.img[ids[0]], [, H] = aniWH();
   let s = aniFit(c.width, c.height, 0.45); if (c.height < 240) s = Math.max(1, Math.round(s)); aniPut(aniNewLayer('img', { imgs: ids, name: SPR.name, s, y: Math.round(H * 0.86), px: c.height < 240, spr: { acts: acts.map(a => ({ ...a, f: a.f.map(f => map.get(f)) })), cues: [{ b: 0, a: 0 }] } })); sprClose();
 };
-/* the panel of a sprite */
 const aniLb = () => Math.max(0, ANI.t - aniStart(ANI.si));
 function aniSprPanel(l) {
   const S_ = l.spr, lb = aniLb(), c = aniCue(l, lb), ci = S_.cues.indexOf(c), A = S_.acts[c.a] || S_.acts[0], ai = S_.acts.indexOf(A), here = Math.abs(c.b - Math.round(lb * 4) / 4) < 0.13;
@@ -472,7 +456,6 @@ $('#ani-layer').addEventListener('click', e => {
 });
 $('#ani-layer').addEventListener('change', e => { const i = e.target.dataset.frames, l = aniLayer(); if (i == null || !l || !l.spr) return; const f = sprParse(e.target.value, l.imgs.length); if (f.length) { aniPush(); l.spr.acts[+i].f = f; aniDirty(); } aniUI(); });
 const aniCueHtml = (q, n) => !q.spr ? '' : q.spr.cues.map((c, i) => { const a = q.spr.acts[c.a] || q.spr.acts[0], z = i + 1 < q.spr.cues.length ? q.spr.cues[i + 1].b : q.off || n, b = Math.max(q.on, c.b); return z <= b ? '' : `<div class="al-cue${i ? ' mv' : ''}" data-c="${i}" style="left:${b / n * 100}%;width:${(z - b) / n * 100}%;--c:${SPR_C[c.a % 8]}" title="${i ? 'What it does from here. Drag to change when' : ''}" data-noi18n>${c.f ? '&#8630; ' : ''}${esc(a.n)}</div>`; }).join('');
-/* the mouse on the stage */
 const aniPt = e => { const r = aniCv.getBoundingClientRect(), [W, H] = aniWH(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
 const aniLoc = (l, p) => { const b = aniBox(l), dx = p.x - b.x, dy = p.y - b.y, c = Math.cos(-b.r), s = Math.sin(-b.r); return { x: dx * c - dy * s, y: dx * s + dy * c, b }; };
 function aniHitTest(p) { const L = aniScene().layers, lb = ANI.t - aniStart(ANI.si); for (let i = L.length - 1; i >= 0; i--) { const l = L[i]; if (l.hide || l.lock || l.back || lb < l.on || (l.off && lb >= l.off) || ['rays', 'confetti', 'fireflies', 'roadahead', 'ground', 'road', 'hill', 'dots'].includes(l.p)) continue; const q = aniLoc(l, p); if (Math.abs(q.x) <= q.b.w / 2 && q.y <= 0 && q.y >= -q.b.h) { if (l.kind === 'img') { const c = ANI.img[l.spr ? aniSprFrame(l, ANI.t, lb, 0) : l.imgs[0]], u = Math.floor(((l.spr && aniCue(l, lb).f ? -1 : 1) * q.x / q.b.w + 0.5) * c.width), v = Math.floor((q.y / q.b.h + 1) * c.height); try { if (c.getContext('2d').getImageData(u, v, 1, 1).data[3] < 20) continue; } catch (e) {} } return l; } if (l.rep.k === 'row' && q.y <= 0 && q.y >= -q.b.h) return l; } return null; }
@@ -492,7 +475,6 @@ document.addEventListener('keydown', e => {
   else if (!l && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); aniGo(ANI.si + (k === 'arrowright' ? 1 : -1)); }
 });
 
-/* ---------- out: every picture of the film, then its song */
 async function aniBake(to) {
   if (ANI.busy) { ANI.stop = true; return; } if (!ANI.scenes.some(s => s.layers.length)) { toast('There is nothing to save yet. Add something to the scene first.', 'bad'); return; }
   if (PUP.cutUsed) { memRelease({ models: true }); PUP.cutUsed = false; } aniPlay(false); ANI.busy = true; ANI.stop = false; ANI.sel = null; aniUI(); const B = { file: '#ani-save', tl: '#ani-totl', bs: '#ani-tobs' }, all = Object.values(B).map(s => $(s)), old = $(B[to]).innerHTML; all.forEach(b => b.disabled = b !== $(B[to])); $(B[to]).textContent = T('Stop');
@@ -513,37 +495,37 @@ async function aniBake(to) {
 $('#ani-save').onclick = () => aniBake('file'); $('#ani-totl').onclick = () => aniBake('tl'); $('#ani-tobs').onclick = () => aniBake('bs');
 $('#ani-new').onclick = () => { aniPush(); aniPlay(false); ANI.scenes = [aniNewScene()]; ANI.cp_ = null; aniGo(0); aniDirty(); toast('A new, empty film. Undo brings the old one back.', 'ok'); };
 $('#ani-example').onclick = () => { aniPush(); ANI.scenes = aniExample(); ANI.cp_ = null; aniGo(0); aniDirty(); aniPlay(true); };
-function aniExample() {                 // a walk down a road, to take apart
+function aniExample() {
   const [W, H] = aniWH(), P = (k, o) => aniNewLayer('prop', { p: k, name: T(ANI_PROPS[k][0]), c: ANI_PROPS[k][3].slice(), ...o }), R = o => ({ k: 'row', gap: 1, v: 0, wave: 0, vary: 0, spread: 1, ...o }), M = (k, a, every) => ({ k, a: a || 1, every: every || 1, off: 0 });
   return [aniNewScene({ len: 32, bg: { a: '#7fd3ff', b: '#e8fbff' }, cam: { z0: 1, z1: 1.08, x0: 0, x1: 0, y0: 0, y1: 0, hit: 0.3 }, layers: [P('sun', { x: W * 0.8, y: H * 0.4, front: 0.2, s: 0.8, moves: [M('float')] }), P('cloud', { y: H * 0.3, front: 0.3, s: 0.8, rep: R({ gap: 2.2, v: 40, vary: 0.8 }) }), P('hill', { y: H * 0.8, front: 0.5, rep: R({ gap: 0.72, v: 80 }) }), P('tree', { y: H * 0.78, front: 0.8, s: 0.9, rep: R({ gap: 2, v: 240, vary: 0.6, wave: 1 }), moves: [M('sway', 0.4)] }), P('fence', { y: H * 0.78, rep: R({ v: 300 }) }), P('ground', { y: H * 1.13, rep: R({ v: 300 }) }), P('road', { y: H * 1.12, s: 0.86, rep: R({ v: 300, gap: 1 }) }), P('flower', { y: H * 1.03, s: 0.95, rep: R({ gap: 2, v: 420, vary: 0.5, wave: 1 }), moves: [M('bop', 1.3)], front: 1.2 }), P('mushroom', { x: W * 0.45, y: H * 0.95, s: 1.7, moves: [M('hop', 0.8)] })] })];
 }
 
-/* ---------------------------------------------------------------- switching between the editors */
-function memRelease(o, beacon) {            // tell the engine what this page no longer needs (see /api/mem/release)
+function memRelease(o, beacon) {
   const body = JSON.stringify(o); try { if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/mem/release', new Blob([body], { type: 'application/json' }));
     else fetch('/api/mem/release', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {}); } catch (e) {} }
-window.addEventListener('pagehide', () => {         // the tab is being closed (or Kiru is): stop what only this page was waiting for, free the models
+window.addEventListener('pagehide', () => {
   if (KNEST) return; let rj = null; try { rj = typeof job === 'string' && job && !$('#overlay').classList.contains('hidden') ? job : null; } catch (e) {}
   memRelease({ render: rj, track: TRK.job || null, models: true, voice: true }, true); });
 function setAppMode(m) {
-  if (m !== 'timeline' && m !== 'image' && m !== 'puppet' && m !== 'animation') m = 'video';
-  if (m !== 'timeline') $('#tl-export').classList.add('hidden');      // (the Timeline's export window belongs to the Timeline)            // (Beat Sync, Timeline and Image Editor are the three modes)
-  const tl = m === 'timeline', img = m === 'image', voice = m === 'voice', manga = m === 'manga', pup = m === 'puppet', ani = m === 'animation';
+  if (m !== 'timeline' && m !== 'image' && m !== 'puppet' && m !== 'animation' && m !== 'downloads') m = 'video';
+  if (m !== 'timeline') $('#tl-export').classList.add('hidden');
+  const tl = m === 'timeline', img = m === 'image', voice = m === 'voice', manga = m === 'manga', pup = m === 'puppet', ani = m === 'animation', dl = m === 'downloads';
   if (!ani && ANI.playing) aniPlay(false);
   if (!pup && PUP.playing) pupPlay(false);
-  if ((document.body.classList.contains('img') && !img) || (PUP.cutUsed && !pup && !ani)) { memRelease({ models: true }); PUP.cutUsed = false; }          // leaving the Image Editor: its cut-out models can go (they come back on the next cut-out)
-  if (tl || img || voice || manga || pup || ani) { if (S.tap) stopTap(); if (S.tapcut) tapCutStop(); if (S.playing) pause(); }
+  if ((document.body.classList.contains('img') && !img) || (PUP.cutUsed && !pup && !ani)) { memRelease({ models: true }); PUP.cutUsed = false; }
+  if (tl || img || voice || manga || pup || ani || dl) { if (S.tap) stopTap(); if (S.tapcut) tapCutStop(); if (S.playing) pause(); }
   if (!tl && TL.playing) tlPause();
-  if (!tl && document.body.classList.contains('tl')) {            // leaving the Timeline: its video decoders and scratch pictures are let go (they come back on demand)
+  if (!tl && document.body.classList.contains('tl')) {
     for (const [, r] of tlEls) { try { r.el.pause(); r.el.removeAttribute('src'); r.el.load(); } catch (e) {} } tlEls.clear(); TR3L.clear(); tlCtabs.clear(); }
-  document.body.classList.toggle('tl', tl); document.body.classList.toggle('img', img); document.body.classList.toggle('voice', voice); document.body.classList.toggle('mstudio', manga); document.body.classList.toggle('pup', pup); document.body.classList.toggle('ani', ani); document.body.classList.toggle('alt', tl || img || voice || manga || pup || ani);
-  $('#tlapp').classList.toggle('hidden', !tl); $('#imgapp').classList.toggle('hidden', !img); $('#ttsapp').classList.toggle('hidden', !voice); $('#msapp').classList.toggle('hidden', !manga); $('#pupapp').classList.toggle('hidden', !pup); $('#aniapp').classList.toggle('hidden', !ani);
+  document.body.classList.toggle('tl', tl); document.body.classList.toggle('img', img); document.body.classList.toggle('voice', voice); document.body.classList.toggle('mstudio', manga); document.body.classList.toggle('pup', pup); document.body.classList.toggle('ani', ani); document.body.classList.toggle('dl', dl); document.body.classList.toggle('alt', tl || img || voice || manga || pup || ani || dl);
+  $('#tlapp').classList.toggle('hidden', !tl); $('#imgapp').classList.toggle('hidden', !img); $('#ttsapp').classList.toggle('hidden', !voice); $('#msapp').classList.toggle('hidden', !manga); $('#pupapp').classList.toggle('hidden', !pup); $('#aniapp').classList.toggle('hidden', !ani); $('#dlapp').classList.toggle('hidden', !dl);
   $('#appmode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-  document.title = ani ? 'Kiru - Animation' : pup ? 'Kiru - Puppet' : tl ? 'Kiru - Timeline' : img ? 'Kiru - Image Editor' : voice ? 'Kiru - Voice' : manga ? 'Kiru - Manga Layout Studio' : 'Kiru - AMV maker';
-  $('#mode-t').textContent = ani ? 'Animation' : pup ? 'Puppet' : m === 'manga' ? 'Manga Layout Studio' : img ? 'Image Editor' : voice ? 'Voice' : 'Timeline'; $('#mode-s').textContent = ani ? 'scenes and music videos that move to the beat' : pup ? 'cut-out characters that bounce to the beat' : m === 'manga' ? 'manga, webtoon and comic pages: panels, bubbles, export' : img ? 'layers, cut-outs, text, paint' : voice ? 'text to speech with captions' : 'manual multi-track editor';
+  document.title = dl ? 'Kiru - Downloads' : ani ? 'Kiru - Animation' : pup ? 'Kiru - Puppet' : tl ? 'Kiru - Timeline' : img ? 'Kiru - Image Editor' : voice ? 'Kiru - Voice' : manga ? 'Kiru - Manga Layout Studio' : 'Kiru - AMV maker';
+  $('#mode-t').textContent = dl ? 'Downloads' : ani ? 'Animation' : pup ? 'Puppet' : m === 'manga' ? 'Manga Layout Studio' : img ? 'Image Editor' : voice ? 'Voice' : 'Timeline'; $('#mode-s').textContent = dl ? 'videos, sound and pictures from almost any site' : ani ? 'scenes and music videos that move to the beat' : pup ? 'cut-out characters that bounce to the beat' : m === 'manga' ? 'manga, webtoon and comic pages: panels, bubbles, export' : img ? 'layers, cut-outs, text, paint' : voice ? 'text to speech with captions' : 'manual multi-track editor';
   if (manga) msShow();
   if (pup) pupShow();
   if (ani) aniShow();
+  dlShow(dl);
   vxSync();
   if (img) { imSetTool(IM.tool); imPanel(); requestAnimationFrame(() => { if (IM.doc && IM.view.fitted !== false) imFit(); if (!IM.looping) imLoop(); }); }
   else imEndText();

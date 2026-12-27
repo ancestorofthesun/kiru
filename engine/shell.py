@@ -15,6 +15,7 @@ import uuid
 
 from flask import Response, jsonify, request
 
+from .video_colors import tags_for
 from . import config
 from .page import PAGE, SHELL
 from .config import app, BASE_DIR, CLIPS, FPS, JOBS, PHOTO_SECONDS, PORT, SONGS, UPLOAD_DIR, WORK_DIR
@@ -30,11 +31,6 @@ from .transitions import has_filter, IMAGE_EXT, retime
 from .cutouts import _REFINE_AI
 from .routes import locale_dirs, locale_read, SETTINGS_FILE, settings_load
 
-# ---------------------------------------------------------------------------
-# The window's own page: the tab bar and one frame per tab. Every tab is a complete Kiru (Beat Sync, Timeline, Image
-# Editor) with its own project; switching tabs only shows another frame, nothing is reloaded. This page also shows the
-# question that is asked when Kiru is started while it is already open.
-# ---------------------------------------------------------------------------
 
 SHELL_Q = {"seq": 0, "cmds": [], "answers": {}, "seen": 0.0}
 SHELL_LOCK = threading.Lock()
@@ -59,9 +55,6 @@ def api_shell_cmd():
     return jsonify(id=cid, shell=time.time() - SHELL_Q["seen"] < 3.0)
 
 
-# ---- Discord status ("Using Timeline" on your profile). Off unless a file discord.txt with a Discord Application ID is
-# there: next to Kiru, or next to kiru.spec when Kiru is built (it is then packed into the app). It talks only to the Discord
-# program on this PC, and says only which tool is open: never a project, song or file name.
 PRESENCE_TEXT = {
     "video": ("Using Beat Sync", "Cutting an edit to the beat"),
     "timeline": ("Using Timeline", "Editing a video"),
@@ -111,7 +104,7 @@ class PresencePipe:
                         sk.connect(os.path.join(base, f"discord-ipc-{n}"))
                         self.f = sk.makefile("rwb", buffering=0)
                     finally:
-                        sk.close()                              # (the file keeps the connection)
+                        sk.close()
                 break
             except OSError:
                 continue
@@ -136,7 +129,7 @@ class PresencePipe:
 
     def send(self, op, body):
         raw = json.dumps(body).encode("utf-8")
-        self.f.write(op.to_bytes(4, "little") + len(raw).to_bytes(4, "little") + raw)      # one write: Discord reads it as one message
+        self.f.write(op.to_bytes(4, "little") + len(raw).to_bytes(4, "little") + raw)
 
     def ask(self, op, body):
         self.send(op, body)
@@ -144,7 +137,7 @@ class PresencePipe:
             head = self._read(8)
             got, raw = int.from_bytes(head[:4], "little"), self._read(int.from_bytes(head[4:], "little"))
             data = json.loads(raw or b"{}")
-            if got != 3:                                        # 3 = Discord asks whether we are still there
+            if got != 3:
                 return got, data
             self.send(4, data)
 
@@ -171,16 +164,16 @@ def presence_loop():
         try:
             if pipe is None:
                 pipe, shown = PresencePipe(PRESENCE["id"]), ""
-            if PRESENCE["mode"] != shown or time.time() - at > 20:          # (again now and then: that is how a restarted Discord is noticed)
+            if PRESENCE["mode"] != shown or time.time() - at > 20:
                 shown = PRESENCE["mode"]
                 pipe.show(shown)
                 at = time.time()
-                time.sleep(3)                                               # Discord takes 5 changes in 20 seconds
+                time.sleep(3)
         except Exception:
             if pipe is not None:
                 pipe.close()
             pipe = None
-            time.sleep(12)                                                  # Discord is closed: look again in a while
+            time.sleep(12)
         time.sleep(1)
 
 
@@ -210,7 +203,7 @@ def api_shell_answer():
     except ValueError:
         cid = 0
     t0 = time.time()
-    while time.time() - t0 < 20:                           # (the launcher waits here while the question is on screen)
+    while time.time() - t0 < 20:
         if cid in SHELL_Q["answers"]:
             return jsonify(answer=SHELL_Q["answers"].pop(cid))
         time.sleep(0.15)
@@ -316,7 +309,7 @@ def api_cache_purge():
     for cid, c in list(CLIPS.items()):
         sc = c.get("scrub") or {}
         if any((st or {}).get("status") == "processing" for st in sc.values()):
-            continue                                        # (one is being made right now: left alone)
+            continue
         for h in list(sc):
             drop(os.path.join(UPLOAD_DIR, f"{cid}_s{h}.mp4"))
         c["scrub"] = {}
@@ -333,7 +326,7 @@ def api_cache_purge():
     except OSError:
         pass
     try:
-        vp = os.path.join(BASE_DIR, "_cache", "voice_preview")       # "Hello, this is how I sound." clips: made again on the next click
+        vp = os.path.join(BASE_DIR, "_cache", "voice_preview")
         for fn in os.listdir(vp):
             drop(os.path.join(vp, fn))
     except OSError:
@@ -373,7 +366,7 @@ def default_language():
     """The language Kiru starts in until you pick one in Settings: the one chosen in the installer (language.txt next to
     Kiru), otherwise the language of the computer if Kiru has it, otherwise English."""
     for d in (BASE_DIR, os.path.dirname(os.path.abspath(sys.executable))):
-        for fn in ("language.ini", "language.txt"):          # the installer writes language.ini ([Kiru] language=sv)
+        for fn in ("language.ini", "language.txt"):
             try:
                 with open(os.path.join(d, fn), encoding="utf-8-sig", errors="replace") as fh:
                     txt = fh.read()
@@ -424,7 +417,7 @@ def api_i18n(code):
 @app.route("/api/status")
 def api_status():
     return jsonify({
-        "app": "kiru", "version": "1.3.3", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
+        "app": "kiru", "version": "1.4.0", "port": PORT, "pid": os.getpid(), "shell": time.time() - SHELL_Q["seen"] < 3.0,
         "ffmpeg": tool_version("ffmpeg"),
         "ffprobe": tool_version("ffprobe"),
         "librosa": importlib.util.find_spec("librosa") is not None,
@@ -504,7 +497,7 @@ def system_specs():
             sp["gpu"], sp["vram_mb"] = name.strip(), int(float(mem.strip() or 0))
     except Exception:
         pass
-    if not sp["gpu"] and os.name == "nt":                 # Intel / AMD: the names Windows itself shows, from the registry (nothing is started)
+    if not sp["gpu"] and os.name == "nt":
         try:
             import winreg
             names = []
@@ -521,7 +514,7 @@ def system_specs():
                                 pass
                 except OSError:
                     continue
-            names.sort(key=lambda n: 0 if re.search(r"RTX|GTX|Radeon RX|Radeon Pro|Arc", n, re.I) else 1)      # (a laptop with two: the strong one counts)
+            names.sort(key=lambda n: 0 if re.search(r"RTX|GTX|Radeon RX|Radeon Pro|Arc", n, re.I) else 1)
             sp["gpu"] = names[0] if names else ""
         except Exception:
             pass
@@ -580,7 +573,7 @@ def api_project_locate():
         if str(it.get("key")) not in found:
             want.setdefault(str(it["name"]).lower(), []).append(it)
     if want:
-        index, seen = {}, 0                      # file name -> paths, from the given folder (deep) and the known ones (flat)
+        index, seen = {}, 0
         roots = ([(folder, 6)] if folder else []) + [(d, 0) for d in dirs[:12]]
         for root, depth in roots:
             base = root.rstrip(os.sep).count(os.sep)
@@ -637,7 +630,7 @@ def api_song_analyze(sid):
     if not song:
         return err("Song not found - load it again.", 404)
     body = request.get_json(force=True) or {}
-    if song.get("silent"):                             # nothing to analyse: one section, no beats
+    if song.get("silent"):
         a0 = max(0.0, _fnum(body.get("start"), 0, 0, 1e6))
         b0 = min(song["duration"], _fnum(body.get("end"), song["duration"], 0, 1e6))
         return jsonify({"a0": a0, "b0": b0, "bpm": 0, "beats": [], "macros": [{"start": a0, "end": b0, "label": "Template", "energy": 0.5}]})
@@ -739,7 +732,7 @@ def api_clip():
                   "codec": v.get("codec_name", ""), "pct": 0, "v0": 0 if mime else video_offset(info, v),
                   "status": "ready" if mime else "processing", "alpha_video": video_has_alpha(v)}
     if mime and wants_light_preview(w, h, CLIPS[uid]["fps"], request.form.get("tier", "")):
-        light = True                                   # plays as it is, but this PC is better off with a small copy
+        light = True
         CLIPS[uid].update(status="processing", v0=video_offset(info, v))
     make_thumb(uid)
     if not mime or light:
@@ -764,7 +757,7 @@ def manga_panels(img, rtl=True):
         c3 = cv2.resize(c3, (int(W0 * k), int(H0 * k)), interpolation=cv2.INTER_AREA)
     H, W = c3.shape[:2]
     edge = np.concatenate([c3[:6].reshape(-1, 3), c3[-6:].reshape(-1, 3), c3[:, :6].reshape(-1, 3), c3[:, -6:].reshape(-1, 3)])
-    page = np.median(edge, axis=0)                          # the page's own colour: white, black, or a tinted paper
+    page = np.median(edge, axis=0)
     gut = (np.abs(c3.astype(np.int16) - page.astype(np.int16)).max(axis=2) < 26).astype(np.uint8)
     n, lab = cv2.connectedComponents(gut, connectivity=4)
     on_edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
@@ -772,7 +765,7 @@ def manga_panels(img, rtl=True):
     if not len(on_edge):
         return []
     solid = (~np.isin(lab, on_edge)).astype(np.uint8)
-    solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))     # single stray pixels
+    solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))
     MIN_W, MIN_H, MIN_A = 0.12 * W, 0.07 * H, 0.022 * W * H
 
     def trim(x0, y0, x1, y1):
@@ -789,7 +782,7 @@ def manga_panels(img, rtl=True):
     def cut(x0, y0, x1, y1, depth=0):
         sub = solid[y0:y1, x0:x1]
         if depth < 6 and sub.size:
-            for axis in (1, 0):                             # rows first (a page reads top to bottom), then columns
+            for axis in (1, 0):
                 prof = sub.mean(axis=axis)
                 free, ln = prof < 0.3, len(prof)
                 need = max(4, 0.006 * (H if axis == 1 else W))
@@ -807,10 +800,10 @@ def manga_panels(img, rtl=True):
                         out += cut(x0, y0 + prev, x1, y0 + c, depth + 1) if axis == 1 else cut(x0 + prev, y0, x0 + c, y1, depth + 1)
                         prev = c
                     return out
-        cs, _h = cv2.findContours(np.ascontiguousarray(sub), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)       # no straight gutter left: separate shapes
+        cs, _h = cv2.findContours(np.ascontiguousarray(sub), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         big = [cv2.boundingRect(c) for c in cs]
         big = [b for b in big if b[2] >= MIN_W and b[3] >= MIN_H and b[2] * b[3] >= MIN_A]
-        if len(big) >= 2:                                   # each keeps its outline, so the crop can leave the neighbour out
+        if len(big) >= 2:
             return [[x0 + b[0], y0 + b[1], x0 + b[0] + b[2], y0 + b[1] + b[3], c + np.array([[[x0, y0]]])]
                     for c, b in ((c, cv2.boundingRect(c)) for c in cs) if b[2] >= MIN_W and b[3] >= MIN_H and b[2] * b[3] >= MIN_A]
         t = trim(x0, y0, x1, y1)
@@ -818,9 +811,9 @@ def manga_panels(img, rtl=True):
 
     bx = [b for b in cut(0, 0, W, H) if (b[2] - b[0]) >= MIN_W and (b[3] - b[1]) >= MIN_H and (b[2] - b[0]) * (b[3] - b[1]) >= MIN_A]
     if len(bx) == 1 and (bx[0][2] - bx[0][0]) * (bx[0][3] - bx[0][1]) > 0.8 * W * H:
-        return []                                           # one picture that fills the page: not a page of panels
+        return []
     bx.sort(key=lambda b: b[1])
-    rows = []                                               # reading order: rows from the top, inside a row right to left (manga) or left to right
+    rows = []
     for b in bx:
         for r in rows:
             top, bot = min(q[1] for q in r), max(q[3] for q in r)
@@ -872,7 +865,7 @@ def api_manga_panels():
             raise RuntimeError("That picture could not be read.")
         boxes = manga_panels(img, request.form.get("rtl", "1") != "0")
         stem = os.path.splitext(os.path.basename(f.filename))[0][:60]
-        if len(boxes) < 2:                                  # not a page of panels: it stays one picture
+        if len(boxes) < 2:
             cid = still_clip(path, f.filename, ORIGIN.get(uid))
             return jsonify({"panels": [clip_json(cid)], "found": 0})
         d = os.path.join(ASSET_DIR, "panels")
@@ -883,7 +876,7 @@ def api_manga_panels():
         for i, (x, y, w, h, cnt, gcol) in enumerate(boxes):
             p = os.path.join(d, f"{tag}_p{i + 1:02d}.png")
             crop = img[max(0, y):y + h, max(0, x):x + w].copy()
-            if cnt is not None:                             # a panel with a slanted side: what lies outside its outline becomes gutter
+            if cnt is not None:
                 import numpy as np
                 m = np.zeros(crop.shape[:2], dtype=np.uint8)
                 cv2.drawContours(m, [cnt - np.array([[[x, y]]], dtype="int32")], -1, 255, -1)
@@ -933,7 +926,7 @@ def api_reveal():
             subprocess.Popen(["open", "-R", path])
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(path)])
-    except Exception as e:                                  # noqa: BLE001
+    except Exception as e:
         return err("Could not open the folder: " + str(e))
     return jsonify(ok=True, path=path, original=mid in ORIGIN)
 
@@ -943,8 +936,6 @@ def api_clip_frame_png(cid):
     """Export one source-resolution RGBA frame, merging Kiru's existing removal matte when requested."""
     from .background import parse_bgr
     clip = CLIPS.get(cid)
-    # Ordinary uploaded video records omit `kind`; clip_json intentionally
-    # exposes those records as video by default. Keep the same default here.
     if not clip or clip.get("status") != "ready" or clip.get("kind", "video") != "video":
         state = "missing" if not clip else f"status={clip.get('status')}, kind={clip.get('kind', 'video')}"
         return err(f"Frame export needs a ready video clip ({state}).")
@@ -965,7 +956,6 @@ def extract_video_frame_png(cid, clip, t, bgr=None):
     source_seek = float(t) + float(clip.get("v0") or 0)
     cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{source_seek:.6f}", "-i", clip["path"]]
     if bgr:
-        # Reuse the normal RVM matte cache and wait for its exact refined version.
         state = matte_state(cid, bgr["expand"], bgr["clean"], start=True, model=bgr.get("model", "auto"))
         deadline = time.monotonic() + 600
         while state.get("status") == "processing" and time.monotonic() < deadline:
@@ -1057,7 +1047,7 @@ def api_audio_peaks(aid):
 
 
 SCRUB_H = (540, 270)
-SCRUB_SEM = threading.Semaphore(1)       # one at a time, so editing stays responsive
+SCRUB_SEM = threading.Semaphore(1)
 
 
 def make_scrub(cid, h):
@@ -1074,7 +1064,7 @@ def make_scrub(cid, h):
         vf = f"scale=-2:'min({h},ih)':flags=bilinear,scale=trunc(iw/2)*2:trunc(ih/2)*2"
         cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{c.get('v0', 0):.6f}", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?",
                "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "fastdecode", "-crf", "27" if h > 300 else "25",
-               "-g", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart",
+               "-g", "1", "-pix_fmt", "yuv420p", *tags_for(c["path"]), "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart",
                "-progress", "pipe:1", "-nostats", out]
         dur = max(0.1, float(c.get("duration") or 0))
         try:
@@ -1108,7 +1098,7 @@ def api_clip_scrub(cid, h):
     if c.get("kind", "video") not in ("video", "gif") or c.get("status") != "ready":
         return jsonify({"status": "none"})
     if (c.get("height") or 0) <= h * 1.15 and not c.get("play_path") != c.get("path"):
-        return jsonify({"status": "same"})                 # already small: the normal preview is the scrub copy
+        return jsonify({"status": "same"})
     st = c.setdefault("scrub", {}).get(h)
     if not st or st.get("status") == "error":
         c["scrub"][h] = {"status": "processing", "pct": 0}
@@ -1117,7 +1107,7 @@ def api_clip_scrub(cid, h):
     return jsonify({"status": st["status"], "pct": st.get("pct", 0), "url": f"/media/scrub/{cid}/{h}"})
 
 
-FLOW_JOBS = {}            # preview optical flow: key -> {"status", "path"} (the same cached files the export uses)
+FLOW_JOBS = {}
 _flow_q = []
 _flow_lock = threading.Lock()
 
@@ -1158,13 +1148,13 @@ def api_flow():
     path = c["path"] if os.path.isabs(c["path"]) else os.path.join(UPLOAD_DIR, os.path.basename(c["path"]))
     import hashlib
     key = hashlib.sha1(json.dumps([path, v0, [round(x, 4) for x in tt], mode]).encode()).hexdigest()[:20]
-    if own[0]:                                              # you moved a slider: what this page asked for before and nobody started yet is dropped
+    if own[0]:
         with _flow_lock:
             for q in [q for q in _flow_q if q[8][0] == own[0] and q[8][1] < own[1] and q[0] != key]:
                 _flow_q.remove(q)
                 FLOW_JOBS.pop(q[0], None)
     st = FLOW_JOBS.get(key)
-    if st and st.get("status") == "ready" and not os.path.exists(st.get("path") or ""):      # the cache was cleaned meanwhile
+    if st and st.get("status") == "ready" and not os.path.exists(st.get("path") or ""):
         st = None
     if not st:
         st = FLOW_JOBS[key] = {"status": "processing"}
@@ -1172,7 +1162,7 @@ def api_flow():
             job = (key, path, v0, dur, tt, c.get("fps", 30.0), mode, small, own)
             if mode == "flow":
                 _flow_q.append(job)
-            else:                                           # the quick copies first
+            else:
                 _flow_q.insert(sum(1 for q in _flow_q if q[6] != "flow"), job)
             start = not FLOW_JOBS.get("_running")
             FLOW_JOBS["_running"] = True

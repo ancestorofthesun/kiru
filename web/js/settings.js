@@ -1,13 +1,3 @@
-/* ============================================================ Settings: theme, language, performance, audio devices, the guide
-   Kept in this window's store AND in settings.json next to the program, so they survive either one being cleared. */
-/* ================================================================================================================
-   A .kiru project dropped into Kiru: it comes in as a part of what you are working on, in the mode you are in.
-     Timeline      Nested Clip (the project rendered into one flat clip)   |  Layers / Clips (all its clips, editable)
-     Beat Sync     Overlay (the project rendered, as one video layer)      |  Cuts as Beat Markers (its cut timings on your song)
-     Image Editor  Flattened image (one picture)                           |  With Layers (all its layers)
-   The dropped project is opened out of sight by a helper page (this same page with ?nest=1, in a frame nobody sees):
-   it loads the project's media exactly like Open Project does and hands back a render plan, a timeline, a picture or layers.
-   ================================================================================================================ */
 const kSleep = ms => new Promise(r => setTimeout(r, ms));
 if (KNEST) {
   window.confirm = () => true; window.alert = () => {};
@@ -17,8 +7,8 @@ if (KNEST) {
   const tlMid = () => { const vs = TL.clips.filter(c => tlIsV(c.track) && !c.adj); if (!vs.length) return 0; const a = Math.min(...vs.map(c => c.start)), b = Math.max(...vs.map(c => c.start + c.dur)); return Math.floor((a + b) / 2); };
   window.KNEST_API = {
     ready: true,
-    async open(F, part, lite) {      // -> { song: is the song there, missing: [file names that were not found], empty: cuts without a clip }.  lite: only its timing is wanted, no media
-      F = JSON.parse(F); N.part = part; N.F = F; const out = { song: true, missing: [], empty: 0 };      // (text in, text out: objects of another page are not plain objects here)
+    async open(F, part, lite) {
+      F = JSON.parse(F); N.part = part; N.F = F; const out = { song: true, missing: [], empty: 0 };
       if (lite) { if (part === 'tl') { const o = JSON.parse(F.timeline.snap); TL.clips = o.clips || []; } else if (part === 'bs') projApply(F.beat, Object.assign({}, F.beat.song, { id: null, url: '' }), {}); return out; }
       try { await projFat(F); } catch (e) {}
       if (part === 'tl') await tlProjLoad(F.timeline);
@@ -30,12 +20,12 @@ if (KNEST) {
     },
     info() { return JSON.stringify(this.info_()); },
     info_() { return N.part === 'tl' ? { secs: tlSeqEnd() / FPS, w: tlW(), h: tlH() } : N.part === 'img' ? { secs: 0, w: IM.doc.w, h: IM.doc.h } : { secs: S.sections.length ? S.sections[S.sections.length - 1].f1 / FPS : 0, w: OW, h: OH }; },
-    cuts() {                          // seconds from the project's start to each of its cuts
+    cuts() {
       if (N.part === 'bs') return S.sections.slice(1).map(s => s.f0 / FPS);
       if (N.part === 'tl') return [...new Set(TL.clips.filter(c => tlIsV(c.track) && !c.adj).map(c => c.start))].filter(f => f > 0).sort((a, b) => a - b).map(f => f / FPS);
       return [];
     },
-    async plan(still) {               // what the renderer needs. still: only three frames from the middle (for a picture of the project)
+    async plan(still) {
       if (N.part === 'bs' && still) { TL.clips = []; await bsToTimeline(); N.part = 'tl'; }
       if (N.part === 'tl') {
         let clips = TL.clips;
@@ -47,7 +37,7 @@ if (KNEST) {
       if (S.sections.some(s => !readyOf(s))) throw new Error('some of its cuts have no clip (or their files were not found). Open the project with Open Project (Ctrl+O) to fix that');
       const p = bsPlan(); delete p.export; return JSON.stringify({ url: '/api/render', plan: p });
     },
-    async timeline() {                // the project as Timeline clips (a Beat Sync edit is converted the same way "Send to Timeline" does it)
+    async timeline() {
       if (N.part === 'bs') { if (!S.song || !S.song.id) throw new Error('its song was not found on this PC. Open the project once with Open Project (Ctrl+O) and show Kiru the song; then drop it again');
         TL.clips = []; await bsToTimeline(); await settle(120000); N.part = 'tl'; }
       return JSON.stringify(tlProjSnap());
@@ -55,7 +45,7 @@ if (KNEST) {
     mid() { return tlMid(); },
     flat() { return imFlatten(); },
     image() { return JSON.stringify(imProjSnap()); },
-    layers() {                        // every visible layer alone, each on a canvas of the document's size (so they line up again when stacked)
+    layers() {
       const keep = IM.layers.map(L => L.visible), out = [];
       IM.layers.forEach((L, i) => { if (!keep[i] || L.opacity <= 0) return; IM.layers.forEach((x, j) => { x.visible = j === i; }); const was = L.clip; L.clip = false;
         out.push({ name: L.name || 'Layer ' + (i + 1), cv: imFlatten() }); L.clip = was; });
@@ -65,7 +55,7 @@ if (KNEST) {
 }
 const KIMP = { F: null, name: '', part: 'bs', parts: [], busy: false, frame: null, cancel: false, jid: null };
 const KIMP_NAME = { bs: 'Beat Sync edit', tl: 'Timeline', img: 'Picture' };
-function kimpOptions(target, src) {            // [id, title, what it does, why it cannot be done (or '')]
+function kimpOptions(target, src) {
   const vid = src !== 'img';
   if (target === 'tl') return [
     ['nest', 'Nested Clip', vid ? 'The whole project rendered into <b>one flat clip</b> at the playhead. Light to work with; to change what is inside, open the project itself.' : 'The picture as <b>one flat clip</b> at the playhead.', ''],
@@ -89,7 +79,7 @@ function kimpPaint() {
 function kimpProg(p, msg) { $('#kimp-fill').style.width = (clamp(p, 0, 1) * 100).toFixed(1) + '%'; if (msg != null) $('#kimp-msg').textContent = msg; }
 function kimpOpen(F, name) {
   if (!F || F.app !== 'kiru') { toast('That file is not a Kiru project.', 'bad'); return; }
-  if (!(F.v >= 2 || 'beat' in F || 'timeline' in F || 'image' in F)) F = { app: 'kiru', v: 2, mode: 'bs', beat: F };      // (a project file of the first kind: only a Beat Sync edit)
+  if (!(F.v >= 2 || 'beat' in F || 'timeline' in F || 'image' in F)) F = { app: 'kiru', v: 2, mode: 'bs', beat: F };
   let nclips = 0; try { nclips = F.timeline && F.timeline.snap ? (JSON.parse(F.timeline.snap).clips || []).length : 0; } catch (e) {}
   const parts = [F.beat && F.beat.song && 'bs', nclips && 'tl', F.image && F.image.doc && 'img'].filter(Boolean);
   if (!parts.length) { toast('That project is empty: there is nothing in it to import.', 'bad'); return; }
@@ -110,7 +100,7 @@ function kimpFrame() {
     f.onerror = () => rej(new Error('the helper page did not start')); document.body.appendChild(f); KIMP.frame = f; });
 }
 const kimpStop = () => { if (KIMP.cancel) throw new Error('stopped'); };
-async function kimpRender(req, label, name) {            // render a plan -> the finished file, kept next to Kiru: { path, size, name }
+async function kimpRender(req, label, name) {
   req = JSON.parse(req); const r = await fetch(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req.plan) }), j = await r.json();
   if (!r.ok) throw new Error(j.error === 'A render is already running.' ? 'an export is running right now. Wait until it is done, then drop the project again' : (j.error || 'the render could not start'));
   KIMP.jid = j.id;
@@ -120,11 +110,11 @@ async function kimpRender(req, label, name) {            // render a plan -> the
       if (s.status === 'done') break; if (s.status !== 'queued' && s.status !== 'rendering') throw new Error(s.status === 'cancelled' ? 'stopped' : (s.error || 'the render failed').slice(-400)); }
   } catch (e) { fetch(`/api/render/${j.id}/cancel`, { method: 'POST' }).catch(() => {}); setTimeout(() => fetch('/api/render/' + j.id, { method: 'DELETE' }).catch(() => {}), 1500); KIMP.jid = null; throw e; }
   KIMP.jid = null;
-  if (!name) { const bl = await (await fetch(`/api/render/${j.id}/download`)).blob(); return { url: URL.createObjectURL(bl) }; }      // (only needed for a moment: nothing is kept)
+  if (!name) { const bl = await (await fetch(`/api/render/${j.id}/download`)).blob(); return { url: URL.createObjectURL(bl) }; }
   const a = await fetch(`/api/render/${j.id}/adopt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).then(x => x.json());
   if (a.error) throw new Error(a.error); return a;
 }
-function kimpPlace(m) {            // a bin item onto a track that is free at the playhead (a new track when none is)
+function kimpPlace(m) {
   const f = tlFrame(), dur = m.kind === 'photo' ? 5 * FPS : Math.max(1, Math.round(m.dur * FPS)), tr = tlFreeTrack(m.kind === 'audio' ? 'A' : 'V', f, f + dur);
   if (!tr) throw new Error('there is no free track left for it');
   return tlDropMedia(m.lid, tr, f);
@@ -134,17 +124,17 @@ const kimpTlWait = files => new Promise((res, rej) => { const before = new Set(T
 async function kimpBinWait(file) { const e = addToBin(file); refreshClipUI(); const t0 = Date.now();
   while (e.status !== 'ready') { if (e.status === 'error') throw new Error(e.error || 'the file could not be read'); if (Date.now() - t0 > 900000) throw new Error('reading the file took too long'); await kSleep(250); kimpStop(); }
   return e; }
-async function kimpFrameGrab(url, t) {            // one frame of a video file as a canvas
+async function kimpFrameGrab(url, t) {
   const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url;
   await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('the video could not be read')); });
   v.currentTime = clamp(t, 0, Math.max(0, (v.duration || 0) - 0.02)); await new Promise(res => { v.onseeked = res; setTimeout(res, 5000); });
   const cv = imCanvas(v.videoWidth, v.videoHeight); cv.getContext('2d').drawImage(v, 0, 0); v.removeAttribute('src'); v.load(); return cv;
 }
-function kimpAddLayer(cv, name) {            // a canvas as a new layer of the picture (or as the picture, when there is none yet)
+function kimpAddLayer(cv, name) {
   if (!IM.doc) { IM.doc = { w: cv.width, h: cv.height }; IM.comp = imCanvas(cv.width, cv.height); IM.layers = []; imFit(); }
   const k = Math.min(1, IM.doc.w / cv.width, IM.doc.h / cv.height); imAdd(imNewLayer('image', { name: String(name).slice(0, 40) || 'Image', cv, sx: k, sy: k }));
 }
-async function kimpMergeTimeline(T) {             // the project's clips onto free tracks at the playhead; its media into the Project bin
+async function kimpMergeTimeline(T) {
   const snap = JSON.parse(T.snap), src = (snap.clips || []).filter(c => c && c.track); if (!src.length) throw new Error('there are no clips on its timeline');
   let chk = {}; try { chk = await fetch('/api/project/check', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clips: T.media.filter(m => m.kind !== 'audio').map(m => m.id).filter(Boolean), audios: T.media.filter(m => m.kind === 'audio').map(m => m.id).filter(Boolean) }) }).then(r => r.json()); } catch (e) {}
@@ -248,7 +238,6 @@ async function kimpRun(op) {
   } finally { $('#kimp-x').textContent = 'Cancel'; }
 }
 function imPushSafe() { if (IM.doc) imPush(); }
-/* a .kiru file dropped anywhere on the window (any mode, any panel) */
 if (!KNEST) {
   window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); }, true);
   window.addEventListener('drop', e => {
@@ -258,10 +247,10 @@ if (!KNEST) {
     if (KIMP.busy) return;
     k.text().then(tx => { let F = null; try { F = JSON.parse(tx); } catch (er) {} if (!F) { toast('Could not read that project file.', 'bad'); return; } kimpOpen(F, k.name); });
   }, true);
-  window.addEventListener('drop', e => { if (!e.defaultPrevented && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });      // a file dropped beside a drop zone must never replace the app with that file
-  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!KTAB && /^kiru\.(autosave|timeline)\.(t[0-9a-z]+|nest)$/.test(k)) localStorage.removeItem(k); } } catch (e) {}      // (browser-side saves of tabs that are long closed)
+  window.addEventListener('drop', e => { if (!e.defaultPrevented && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!KTAB && /^kiru\.(autosave|timeline)\.(t[0-9a-z]+|nest)$/.test(k)) localStorage.removeItem(k); } } catch (e) {}
 }
-const SET_KEY = 'kiru.settings', SET_MIRROR = ['kiru.settings', 'kiru.theme', 'kiru.accent', 'kiru.device', 'videoedit.perf', 'kiru.assist', 'kiru.fxPresets', 'videoedit.tlpres', 'kiru.tlPresets', 'kiru.tour', 'kiru.fe', 'kiru.styles', 'kiru.edits'];
+const SET_KEY = 'kiru.settings', SET_MIRROR = ['kiru.settings', 'kiru.look', 'kiru.theme', 'kiru.accent', 'kiru.device', 'videoedit.perf', 'kiru.assist', 'kiru.fxPresets', 'videoedit.tlpres', 'kiru.tlPresets', 'kiru.tour', 'kiru.fe', 'kiru.styles', 'kiru.edits'];
 const SET = Object.assign({ lang: '', out: '', mic: '', vol: 100, mute: false, recent: [], undo: 80, fps: 30, keyLayout: 'kiru', keys: {}, customTrans: [], macros: [], scrubLow: false, layout: '' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) { return {}; } })());
 let setTm = 0, setSent = '';
 function setSave() {
@@ -276,8 +265,7 @@ function setMirror() {
 }
 setInterval(setMirror, 15000); window.addEventListener('beforeunload', setMirror);
 function setPaint() {
-  const th = document.documentElement.dataset.theme || 'dark';
-  document.querySelectorAll('#set-theme button').forEach(b => b.classList.toggle('on', b.dataset.th === th));
+  themePaint();
   document.querySelectorAll('#set-perf button').forEach(b => b.classList.toggle('on', DEV.choice === 'auto' ? b.dataset.dev === 'auto' : b.dataset.dev === DEV.tier));
   $('#set-perf-note').innerHTML = (DEV.choice === 'auto' ? `Kiru looked at this PC and picked <b>${TIER_NAME[DEV.tier]}</b>. ` : `You chose <b>${TIER_NAME[DEV.tier]}</b>. `) + DEV_TEXT[DEV.tier] + ' Exported videos are identical on every setting.';
   $('#set-vol').value = SET.vol; $('#set-vol-v').textContent = SET.vol + '%'; $('#set-lang').value = I18N.lang;
@@ -285,8 +273,6 @@ function setPaint() {
   $('#set-undo').value = undoMax(); $('#set-undo-v').textContent = undoMax() + ' steps';
   document.querySelectorAll('#set-fps button').forEach(b => b.classList.toggle('on', +b.dataset.fps === tlFps()));
   document.querySelectorAll('#set-keylay button').forEach(b => b.classList.toggle('on', b.dataset.kl === keyLayout()));
-  { let ac = 'mint'; try { ac = localStorage.getItem('kiru.accent') || 'mint'; } catch (e) {}
-    $('#set-accent').innerHTML = ACCENTS.map(a => `<button class="set-acc${a[0] === ac ? ' on' : ''}" data-acc="${a[0]}" title="${a[1]}" style="--c:${a[2] || '#6ef0d0'}"><i></i><span>${a[1]}</span></button>`).join(''); }
   document.querySelectorAll('#set-layout button').forEach(b => b.classList.toggle('on', b.dataset.lay === SET.layout));
   $('#set-macros').innerHTML = (SET.macros || []).length ? SET.macros.map((m, i) => `<div class="set-macro"><input class="set-mname" data-mi="${i}" value="${esc(m.name)}" spellcheck="false" maxlength="40"><span class="set-msteps" title="${esc(m.steps.map(actName).join(' → '))}">${m.steps.length} step${m.steps.length === 1 ? '' : 's'}: ${esc(m.steps.map(actName).join(' → '))}</span><button class="btn sm${SETK.waitM === i ? ' primary' : ''}" data-mk="${i}">${SETK.waitM === i ? 'Press a key&hellip;' : (m.key ? comboLabel(m.key) : 'Set a key')}</button><button class="btn sm" data-md="${i}" title="Delete this macro">&#10005;</button></div>`).join('') : '<div class="set-note">No macros yet.</div>';
   $('#set-keys').innerHTML = KEY_ACTS.map(([a, lab]) => `<div class="set-key"><span>${lab}</span><button class="btn sm${SETK.wait === a ? ' primary' : ''}" data-ka="${a}">${SETK.wait === a ? 'Press a key&hellip;' : (keyLabel(a) || '&mdash;')}</button></div>`).join('');
@@ -302,13 +288,19 @@ function tlLayout(n, say) {
 if (SET.layout) tlLayout(SET.layout, false);
 $('#tl-scrubq').classList.toggle('on', !!SET.scrubLow);
 $('#set-layout').onclick = e => { const b = e.target.closest('button'); if (!b) return; tlLayout(b.dataset.lay, true); setSave(); setPaint(); };
-$('#set-accent').onclick = e => { const b = e.target.closest('[data-acc]'); if (!b) return; accentSet(b.dataset.acc); setPaint(); setSave(); };
+$('#set-accent').onclick = e => { const b = e.target.closest('[data-acc]'); if (!b) return; lookSet({ accent: b.dataset.acc }); themePaint(); setSave(); };
+$('#set-main').addEventListener('input', e => { lookSet({ main: e.target.value }); setSave(); }); $('#set-main').addEventListener('change', themePaint);
+$('#set-accown').addEventListener('input', e => { lookSet({ accent: e.target.value }); setSave(); }); $('#set-accown').addEventListener('change', themePaint);
+$('#set-ownmode').onclick = e => { const b = e.target.closest('button'); if (!b) return; lookSet({ light: b.dataset.v === 'light' }); themePaint(); setSave(); };
+$('#set-grad').onchange = e => { lookSet({ grad: e.target.checked }); setSave(); };
+$('#set-cb').onclick = e => { const b = e.target.closest('button'); if (!b) return; lookSet({ cb: b.dataset.cb }); cbPaint(); setSave(); };
+$('#set-cbk').addEventListener('input', e => { lookSet({ cbk: +e.target.value }); cbPaint(); setSave(); });
 $('#set-macrorec').onclick = () => macroStart();
 $('#set-macros').addEventListener('input', e => { const i = e.target.dataset.mi; if (i == null) return; SET.macros[+i].name = e.target.value.slice(0, 40) || 'Macro'; setSave(); });
 $('#set-macros').addEventListener('click', e => { const k = e.target.closest('[data-mk]'), d = e.target.closest('[data-md]');
   if (k) { SETK.waitM = SETK.waitM === +k.dataset.mk ? null : +k.dataset.mk; SETK.wait = null; setPaint(); }
   if (d) { SET.macros.splice(+d.dataset.md, 1); SETK.waitM = null; setSave(); setPaint(); } });
-window.addEventListener('keydown', e => {            // Settings is open and waiting for the key of a macro
+window.addEventListener('keydown', e => {
   if (SETK.waitM == null || $('#settings').classList.contains('hidden') || (e.target && e.target.classList && e.target.classList.contains('set-mname'))) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.key === 'Escape') { SETK.waitM = null; setPaint(); return; }
@@ -335,7 +327,7 @@ $('#set-keylay').onclick = e => { const b = e.target.closest('button'); if (!b) 
   toast(`Timeline keys: <b>${b.textContent}</b> layout.`, 'ok'); };
 $('#set-keyreset').onclick = () => { if (SET.keys) delete SET.keys[keyLayout()]; SETK.wait = null; setSave(); setPaint(); keysPaint(); };
 $('#set-keys').onclick = e => { const b = e.target.closest('[data-ka]'); if (!b) return; SETK.wait = SETK.wait === b.dataset.ka ? null : b.dataset.ka; setPaint(); };
-window.addEventListener('keydown', e => {            // Settings is open and waiting for the new key of one action
+window.addEventListener('keydown', e => {
   if (!SETK.wait || $('#settings').classList.contains('hidden')) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.key === 'Escape') { SETK.wait = null; setPaint(); return; }

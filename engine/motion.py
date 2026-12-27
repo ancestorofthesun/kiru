@@ -14,12 +14,6 @@ from .text_layers import (
     _MExpr, _MNum, FX, TXA_BLUR, TXA_EO, TXA_IN, TXA_LOOP, TXA_OUT, TXA_PERSP, TXA_PICS_IN, TXA_S0, TXA_S1,
     TXA_SIGMAX, TXA_SLIDE)
 
-# ---------------------------------------------------------------------------
-# Motion feel: how a move travels between two keyframes. One set of curves for every move in Kiru
-# (keyframes, animations, camera), picked by feel instead of a graph. dir: 'in' = starts slow (speeds up),
-# 'out' = ends slow (lands softly), 'io' = both. amt 0..100 = how much overshoot / bounce / velocity.
-# The page has the same maths line for line (feelCurve).
-# ---------------------------------------------------------------------------
 FEELS = ("linear", "smooth", "glide", "snappy", "whip", "overshoot", "elastic", "bounce", "flow")
 
 
@@ -49,12 +43,12 @@ def _feel_out(M, f, a, q):
     if f == "whip":
         return (1 - M.exp(-(5 + 5 * a / 100) * q)) / (1 - _math.exp(-(5 + 5 * a / 100)))
     if f == "overshoot":
-        k = 0.6 + 3.4 * a / 100                          # 1.70158 = the classic back ease (a ~ 32)
+        k = 0.6 + 3.4 * a / 100
         u = q - 1
         return 1 + (k + 1) * u * u * u + k * u * u
     if f == "elastic":
-        n = 1.5 + 3 * a / 100                            # half-swings before it settles
-        d = 7 - 3 * a / 100                              # how fast the swing dies away
+        n = 1.5 + 3 * a / 100
+        d = 7 - 3 * a / 100
         return 1 - M.exp(-d * q) * M.cos(n * _math.pi * q) * (1 - q)
     if f == "bounce":
         n1, d1 = 7.5625, 2.75
@@ -69,7 +63,7 @@ def feel_curve(M, f, d, a, q):
     """Progress 0..1 at q 0..1 for feel f, direction d, amount a. M = _MNum (numbers) or _MExpr (FFmpeg text)."""
     if f == "linear":
         return q
-    if f == "flow":                                      # velocity: fast - slow - fast (the speed dips in the middle)
+    if f == "flow":
         k = 0.5 + 0.45 * a / 100
         return q + k * M.sin(2 * _math.pi * q) / (2 * _math.pi)
     if f == "smooth" and d == "io":
@@ -78,7 +72,7 @@ def feel_curve(M, f, d, a, q):
         return _feel_out(M, f, a, q)
     if d == "in":
         return 1 - _feel_out(M, f, a, 1 - q)
-    L = M.lt(q, 0.5)                                     # both: the first half starts slow, the second ends slow
+    L = M.lt(q, 0.5)
     return L * (0.5 - 0.5 * _feel_out(M, f, a, 1 - 2 * q)) + (1 - L) * (0.5 + 0.5 * _feel_out(M, f, a, 2 * q - 1))
 
 
@@ -137,9 +131,9 @@ def txa_motion(M, a, u, L, size):
             sc = sc * txa_spring(M, qi)
         elif ti == "flipup":
             fa = fa + 90 * (1 - txa_eo(M, qi))
-        elif ti == "bounce":                     # drops in from above and bounces to rest
+        elif ti == "bounce":
             dy = dy - 1.4 * TXA_SLIDE * M.abs(M.cos(3 * _math.pi * qi)) * (1 - qi) * (1 - qi)
-        elif ti == "glitch":                     # jitters sideways, settling as it lands (a new offset every 2 frames)
+        elif ti == "glitch":
             dx = dx + 0.35 * size * (1 - qi) * (2 * txa_hash(M, M.floor(u * 15 + 1e-6)) - 1)
     if dout > 0:
         vo = M.clip((u + 1.0 / FPS - (L - dout)) / dout, 0, 1)
@@ -152,7 +146,7 @@ def txa_motion(M, a, u, L, size):
         sc = sc * (1 + 0.05 * (0.5 - 0.5 * M.cos(2 * _math.pi * u / P)))
     elif tl == "wave":
         dy = dy - 0.12 * size * M.sin(2 * _math.pi * u / P)
-    elif tl == "glitch":                         # a short sideways burst at the start of every cycle
+    elif tl == "glitch":
         ph = u / P - M.floor(u / P)
         dx = dx + 0.3 * size * M.clip((0.18 - ph) * 1e6, 0, 1) * (2 * txa_hash(M, M.floor(u * 15 + 1e-6)) - 1)
     return dx, dy, sc, fa
@@ -197,7 +191,7 @@ def txa_look(a, u, L):
             bl += TXA_BLUR * txa_eio(M, vo)
     if a["loop"]["type"] == "flicker":
         al *= txa_flicker(u, a["loop"]["dur"])
-    elif a["loop"]["type"] == "neon":            # a neon tube: breathes, with the odd dropout
+    elif a["loop"]["type"] == "neon":
         P = a["loop"]["dur"]
         al *= 0.86 + 0.14 * _math.sin(2 * _math.pi * u / P)
         if txa_hash(M, _math.floor(u / (P / 8) + 1e-9) + 3) < 0.07:
@@ -218,7 +212,7 @@ def txa_pad(sig):
 def txa_chars(a, k, L, n):
     """Typewriter: how many characters show on clip-local frame k."""
     din, _ = txa_durs(a, L)
-    if a["in"]["type"] in TXA_PICS_IN and din > 0 and n > 0:        # Letter Scatter: n pictures of the letters settling, spread over the In time
+    if a["in"]["type"] in TXA_PICS_IN and din > 0 and n > 0:
         nin = max(1, int(_math.floor(din * FPS + 0.5)))
         return n if k >= nin else min(n - 1, int(k * n // nin))
     if a["in"]["type"] != "typewriter" or din <= 0 or n <= 0:
@@ -260,7 +254,7 @@ def _png_from_data_url(url, path):
 
 def _link(src, dst):
     try:
-        if os.path.lexists(dst):          # (a part that is rendered a second time)
+        if os.path.lexists(dst):
             os.remove(dst)
         os.link(src, dst)
     except OSError:
@@ -282,14 +276,11 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
     if not vid:
         _png_from_data_url(t["img"], full)
     a, L = t["anim"], N / FPS
-    ss = float(t.get("ss") or 1)          # the page draws the text at this many times its size (supersampled): finer edges once it is placed
-    # animations made of pictures (Typewriter, Letter Scatter in / out): one linked picture per frame of the clip
+    ss = float(t.get("ss") or 1)
     din, dout = txa_durs(a, L)
     nin = min(N, max(1, int(_math.floor(din * FPS + 0.5)))) if a["in"]["type"] in ("typewriter",) + TXA_PICS_IN and t["tw"] and din > 0 else 0
     nout = min(N - nin, max(1, int(_math.floor(dout * FPS + 0.5)))) if a["out"]["type"] == "scatterout" and t.get("two") and dout > 0 else 0
     if vid:
-        # a video layer: the file is read from where this part starts (never decoded from its beginning for every part of a long
-        # render); empty frames stand in for what was skipped, so the animation still counts its frames from the layer's start
         inputs.extend(["-ss", f"{vid.get('v0', 0) + skip / FPS:.4f}", "-t", f"{max(1, N - skip) / FPS + 1:.4f}", "-i", os.path.basename(vid["path"])
                        if os.path.dirname(os.path.abspath(vid["path"])) == os.path.abspath(UPLOAD_DIR) else os.path.abspath(vid["path"])])
         idx = n_in[0]
@@ -328,7 +319,6 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
         idx = n_in[0]
         n_in[0] += 1
         ch = f"[{idx}:v]format=rgba,loop=loop=-1:size=1,trim=end_frame={N + 1},setpts=PTS-STARTPTS"
-    # per-frame opacity + blur (only written when they change)
     frames = [txa_frame(c, k) for k in range(N)]
     blur = any(f[1] or f[2] for f in frames)
     cmd = f"{tag}_tx{li}_cmd.txt"
@@ -344,22 +334,18 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
                 parts += [f"gblur@tb{li} sigma {cur[1] * ss:.3f}", f"gblur@tb{li} sigmaV {cur[2] * ss:.3f}"]
             fh.write(f"{k / FPS:.6f} " + ", ".join(parts) + ";\n")
     op0 = frames[0][0]
-    still = not (vid or nin or nout or blur)            # one picture that only moves and fades
+    still = not (vid or nin or nout or blur)
     ch += ",premultiply=inplace=1" if still else f",sendcmd=f='{rel(cmd)}',premultiply=inplace=1"
-    # a clear margin all round: the blur never hits the edge, and the warp below (which goes on with the outermost pixels outside the
-    # picture) has nothing to smear over the frame when a shadow reaches the edge
     E = max(4, txa_pad(max(max(f[1], f[2]) for f in frames)) if blur else 4)
     Ep = int(round(E * ss))
     ch += f",pad=iw+{2 * Ep}:ih+{2 * Ep}:{Ep}:{Ep}:color=black@0"
     W0, H0 = W0 + 2 * E, H0 + 2 * E
     if blur:
         ch += f",gblur@tb{li}=sigma={frames[0][1] * ss:.3f}:sigmaV={frames[0][2] * ss:.3f}:steps=3"
-    # (premultiplied: scaling colour and alpha together is the opacity, with no dark fringes)
     if not still:
         ch += f",colorchannelmixer@ta{li}=rr={op0:.4f}:gg={op0:.4f}:bb={op0:.4f}:aa={op0:.4f}"
     CW, CH = max(W, W0), max(H, H0)
     ch += f",scale={CW}:{CH}:flags={'area' if ss > 1 and W0 * ss > CW and H0 * ss > CH else 'bicubic'}"
-    # corners of the text picture: scale -> 3D tilt about X (perspective) -> rotation -> position
     def warp(Tl_s):
         Tl = FX(Tl_s)
         M = _MExpr
@@ -379,7 +365,7 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
         return ",perspective=" + ":".join(f"x{i}='{cx}':y{i}='{cy}'" for i, (cx, cy) in enumerate(corners)) + \
             ":sense=destination:eval=frame:interpolation=linear"
     segs = [(0, N + 1, 1)]
-    if c.get("mb"):                       # Motion Blur (sampled): how far the text's corners travel per frame
+    if c.get("mb"):
         def _box(k_):
             dx, dy, sc, fa = txa_motion(_MNum, a, k_ / FPS, L, t["size"])
             p_ = kf_value(c, "pos", k_)
@@ -393,14 +379,13 @@ def tl_text_layer(c, W, H, inputs, n_in, chains, li, tag, skip=0):
             disp.append(_math.hypot(x1_ - x0_, y1_ - y0_) + 0.5 * _math.hypot(w1_ - w0_, h1_ - h0_) + abs(r1_ - r0_) * _math.pi / 180 * R_)
         segs = mb_segments(disp, c["mb"], max(W, H))
     ch = subframe_warp(chains, ch, warp, segs, c["mb"]["a"] if c.get("mb") else 0, f"mbt{li}", still)
-    if still:                                # (opacity after the move: on premultiplied colour it is the same thing)
+    if still:
         ch += f",sendcmd=f='{rel(cmd)}',colorchannelmixer@ta{li}=rr={op0:.4f}:gg={op0:.4f}:bb={op0:.4f}:aa={op0:.4f}"
     if skip:
         ch += f",trim=start_frame={skip},setpts=PTS-STARTPTS"
-    ch += ",unpremultiply=inplace=1" + tl_place(c) + f"[ly{li}]"     # (setpts truncates: round to the frame)
+    ch += ",unpremultiply=inplace=1" + tl_place(c) + f"[ly{li}]"
     chains.append(ch)
     return f"[ly{li}]", "0", "0"
-
 
 
 @app.get("/api/leak")

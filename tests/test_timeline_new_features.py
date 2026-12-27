@@ -522,11 +522,11 @@ class MatteAlphaCompositionTests(unittest.TestCase):
 class ReleaseVersionTests(unittest.TestCase):
     def test_api_and_all_packaging_metadata_report_the_release(self):
         response = app.app.test_client().get("/api/status")
-        self.assertEqual(response.get_json()["version"], "1.3.3")
+        self.assertEqual(response.get_json()["version"], "1.4.0")
         root = Path(app.__file__).parent
         for path in (root / "kiru.spec", root / "scripts" / "build_installer.py", root / "scripts" / "installer.iss",
                      root / "scripts" / "version_info.txt"):
-            self.assertIn("1.3.3", path.read_text(encoding="utf-8"), str(path))
+            self.assertIn("1.4.0", path.read_text(encoding="utf-8"), str(path))
 
 
 class GpuCheckConsoleTests(unittest.TestCase):
@@ -796,7 +796,7 @@ class TimelineColorAdjustmentTests(unittest.TestCase):
         idx = ((9 * 33 + 15) * 33 + 21)
         page = app.app.test_client().get("/?solo=1").get_data(as_text=True)
         start = page.index("const GR_LUTS = new Map();")
-        end = page.index("/* ---- the panel", start)
+        end = page.index("const GR_CV0 =", start)
         grade_js = page[start:end]
         script = """const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)); const grCvOn=()=>false; const grHslOn=()=>false; const grCurveFn=()=>v=>v; const gradeArrays=()=>null; const TL={luts:{}};\n""" + grade_js + f"""\nconst q=grLut({json.dumps({'adj': adj, 'auto': auto})},false); const i=((9*33+15)*33+21)*3; console.log(JSON.stringify(Array.from(q.data.slice(i,i+3))));"""
         result = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, timeout=30)

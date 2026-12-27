@@ -1,23 +1,23 @@
 <section id="aniapp" class="hidden">
-  <aside class="pup-side pup-left">
-    <div class="tl-ph"><b>Add to the scene</b></div>
-    <div class="pup-addrow ani-add">
-      <button class="btn sm primary" id="ani-addimg" title="Your own artwork: PNG, JPG or WebP. Drop it anywhere on this tab">&#65291; Picture</button>
-      <button class="btn sm" id="ani-addspr" title="A sprite sheet, a moving GIF or a set of frames, like in an old game: it is cut into frames for you">&#65291; Sprite</button><input type="file" id="ani-sprfile" accept="image/*" multiple hidden>
-      <button class="btn sm" id="ani-addpup" title="The character that stands in the Puppet tab">&#65291; Puppet</button>
-      <button class="btn sm" id="ani-addtxt" title="Letters that can hop to the beat">&#65291; Text</button>
-      <input type="file" id="ani-file" accept="image/*" multiple hidden><input type="file" id="ani-songfile" accept="audio/*,.m4a,.mp3,.wav,.flac,.ogg" hidden><audio id="ani-audio" class="aux" preload="auto"></audio>
-    </div>
-    <details class="adv ani-propbox" open><summary>Props</summary><div class="ani-props" id="ani-props"></div></details>
+  <aside class="pup-side pup-left desk">
+    <div class="vtabs"><button class="on"><svg class="ph" aria-hidden="true"><use href="#ph-plus-circle"/></svg><span>Add</span></button><button class="btn sm" id="ani-find" title="Search character art and free sprites online and put them straight in"><svg class="ph" aria-hidden="true"><use href="#ph-globe-hemisphere-west"/></svg><span>Find</span></button><button class="btn sm" id="ani-example" title="A walk down a road, to take apart and learn from"><svg class="ph" aria-hidden="true"><use href="#ph-film-script"/></svg><span>Example</span></button><button class="btn sm" id="ani-new" title="Starts an empty film"><svg class="ph" aria-hidden="true"><use href="#ph-file-plus"/></svg><span>New</span></button></div>
+    <div class="im-lpane ani-lp"><div class="tiles"><button class="gt" id="ani-addimg" title="Your own artwork: PNG, JPG or WebP. Drop it anywhere on this tab"><svg class="ph" aria-hidden="true"><use href="#ph-image"/></svg><span>Picture</span></button><button class="gt" id="ani-addspr" title="A sprite sheet, a moving GIF or a set of frames, like in an old game: it is cut into frames for you"><svg class="ph" aria-hidden="true"><use href="#ph-grid-nine"/></svg><span>Sprite</span></button><button class="gt" id="ani-addpup" title="The character that stands in the Puppet tab"><svg class="ph" aria-hidden="true"><use href="#ph-person-simple-tai-chi"/></svg><span>Puppet</span></button><button class="gt" id="ani-addtxt" title="Letters that can hop to the beat"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></button></div><input type="file" id="ani-sprfile" accept="image/*" multiple hidden><input type="file" id="ani-file" accept="image/*" multiple hidden><input type="file" id="ani-songfile" accept="audio/*,.m4a,.mp3,.wav,.flac,.ogg" hidden><audio id="ani-audio" class="aux" preload="auto"></audio>
+      <h4>Props</h4><div class="ani-props" id="ani-props"></div></div>
   </aside>
-  <div class="pup-center">
-    <div class="im-bar pup-bar">
-      <div class="seg" id="ani-shape" title="The shape of the film"><button data-s="landscape" class="on">16:9</button><button data-s="square">1:1</button><button data-s="portrait">9:16</button></div>
-      <button class="btn sm" id="ani-new" title="Starts an empty film">New</button><button class="btn sm" id="ani-example" title="A walk down a road, to take apart and learn from">Example</button>
-      <span class="sub" id="ani-st"></span><span class="spacer"></span>
-      <span class="pup-send"><button class="btn sm" id="ani-save" title="Save the film as a video file, with its song">&#11015; Save</button><button class="btn sm" id="ani-totl" title="Puts the film in the Timeline's Project panel">&#10148; Timeline</button><button class="btn sm primary" id="ani-tobs" title="Puts the film in Beat Sync's clip bin">&#10148; Beat Sync</button></span>
-    </div>
+  <div class="pup-center desk darkzone">
     <div class="pup-view" id="ani-view"><canvas id="ani-cv"></canvas></div>
+    <div class="im-foot"><div><div class="seg mini" id="ani-shape" title="The shape of the film"><button data-s="landscape" class="on">16:9</button><button data-s="square">1:1</button><button data-s="portrait">9:16</button></div></div><div><span class="sub" id="ani-st"></span></div><div><button class="btn sm" id="ani-totl" title="Puts the film in the Timeline's Project panel"><svg class="ph" aria-hidden="true"><use href="#ph-film-strip"/></svg><span>Timeline</span></button><button class="btn sm primary" id="ani-tobs" title="Puts the film in Beat Sync's clip bin"><svg class="ph" aria-hidden="true"><use href="#ph-metronome"/></svg><span>Beat Sync</span></button></div></div>
+  </div>
+  <aside class="pup-side pup-right desk">
+    <div class="vtabs" id="ani-ectabs"><button data-e="layer" class=on><svg class="ph" aria-hidden="true"><use href="#ph-cursor"/></svg><span>Selected</span></button><button data-e="scene"><svg class="ph" aria-hidden="true"><use href="#ph-video-camera"/></svg><span>Scene</span></button><button data-e="song"><svg class="ph" aria-hidden="true"><use href="#ph-music-notes"/></svg><span>Song</span></button></div>
+    <div class="pup-scroll" id="ani-scroll" data-ec="layer"><div class="advbody" id="ani-layer" data-ec="layer"></div><div class="advbody" id="ani-scene" data-ec="scene"></div><div class="advbody" data-ec="song"><div class="ani-song" id="ani-song"></div><div class="row wrap"><button class="btn sm" id="ani-songadd">Choose a song</button><button class="btn sm" id="ani-songbs" hidden>Take Beat Sync&rsquo;s song</button></div>
+      <div class="srow" id="ani-bpmrow"><span class="sl">Tempo</span><input type="number" class="pup-num" id="ani-bpm" min="30" max="300" value="120"><span class="val">BPM</span></div>
+      <div class="srow" id="ani-firstrow" title="Which beat of the song the film starts on" hidden><span class="sl">Starts on beat</span><input type="range" id="ani-first" min="0" max="64" step="1" value="0"><span class="val" id="ani-first-v">0</span></div>
+      <div class="lbl">Pictures a second</div><div class="seg ani-seg" id="ani-fps"><button data-v="30">30</button><button data-v="60">60</button></div>
+    </div></div>
+  </aside>
+  <div class="desk tray2 darkzone"><div class="pup-transport"><button class="tl-playbtn" id="ani-play" title="Play or stop (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button><button class="ib" id="ani-one" title="Play only this scene, round and round"><svg class="ph" aria-hidden="true"><use href="#ph-repeat"/></svg></button><span class="pup-time"><span id="ani-time"></span><span class="sub" id="ani-len"></span></span>
+      <div class="pp-strip ani-strip"><div class="pp-cards" id="ani-cards"></div><div class="ani-scbtn"><button class="btn sm primary" id="ani-addsc" title="An empty scene after this one"><svg class="ph" aria-hidden="true"><use href="#ph-plus"/></svg><span>Scene</span></button><button class="btn sm" id="ani-dupsc" title="A copy of this scene after it"><svg class="ph" aria-hidden="true"><use href="#ph-copy"/></svg><span>Copy scene</span></button></div></div><span class="slot-vol"></span></div>
     <div class="ani-layers" id="ani-layers">
       <div class="al-grip" id="ani-grip" title="Drag up or down: more or less room for the layers"></div>
       <div class="al-head"><div class="al-hl"><b>Layers</b><span class="tl-sub" id="ani-n">0</span><span class="spacer"></span>
@@ -25,24 +25,8 @@
         <div class="al-ruler" id="ani-ruler" title="Where you are in this scene, in beats. Click or drag to go there"></div></div>
       <div class="al-rows" id="ani-list"></div>
       <div class="al-ph" id="ani-ph"></div><div class="al-drop hidden" id="ani-drop"></div>
-    </div>
-    <div class="pup-transport">
-      <button class="tl-playbtn" id="ani-play" title="Play or stop (Space)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
-      <button class="btn sm" id="ani-one" title="Play only this scene, round and round">&#8635;</button>
-      <div class="pp-strip ani-strip"><div class="pp-cards" id="ani-cards"></div><div class="ani-scbtn"><button class="btn sm primary" id="ani-addsc" title="An empty scene after this one">&#65291; Scene</button><button class="btn sm" id="ani-dupsc" title="A copy of this scene after it">Copy scene</button></div></div>
-      <span class="pup-time"><span id="ani-time"></span><br><span class="sub" id="ani-len"></span></span>
-    </div>
-  </div>
-  <aside class="pup-side pup-right"><div class="pup-scroll">
-    <details class="adv" open><summary>Selected</summary><div class="advbody" id="ani-layer"></div></details>
-    <details class="adv" open><summary>This scene</summary><div class="advbody" id="ani-scene"></div></details>
-    <details class="adv" open><summary>Song</summary><div class="advbody">
-      <div class="ani-song" id="ani-song"></div><div class="row wrap"><button class="btn sm" id="ani-songadd">Choose a song</button><button class="btn sm" id="ani-songbs" hidden>Take Beat Sync&rsquo;s song</button></div>
-      <div class="srow" id="ani-bpmrow"><span class="sl">Tempo</span><input type="number" class="pup-num" id="ani-bpm" min="30" max="300" value="120"><span class="val">BPM</span></div>
-      <div class="srow" id="ani-firstrow" title="Which beat of the song the film starts on" hidden><span class="sl">Starts on beat</span><input type="range" id="ani-first" min="0" max="64" step="1" value="0"><span class="val" id="ani-first-v">0</span></div>
-      <div class="lbl">Pictures a second</div><div class="seg ani-seg" id="ani-fps"><button data-v="30">30</button><button data-v="60">60</button></div>
-    </div></details>
-  </div></aside>
+    </div></div>
+  <div class="hidden"><button class="btn sm" id="ani-save" title="Save the film as a video file, with its song">&#11015; Save</button></div>
 </section>
 <div id="sprm" class="overlay hidden"><div class="modal bgb-modal sprm" role="dialog" aria-labelledby="sprm-t">
   <div class="row" style="gap:10px;align-items:center"><h2 id="sprm-t" style="margin:0">Sprite sheet</h2><span class="sub"><b id="sprm-n">0</b> frames found</span><span class="spacer"></span><button class="btn sm" id="sprm-close">Close</button></div>

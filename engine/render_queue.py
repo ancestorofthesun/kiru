@@ -16,10 +16,6 @@ from .helpers import err
 from .transitions import validate_plan
 from .look import run_render
 
-# ---------------------------------------------------------------------------
-# Render Queue: Beat Sync edits and Timeline sequences rendered one after another (e.g. overnight).
-# Finished videos are saved straight into  VideoEditor/Exports/  (never auto-deleted).
-# ---------------------------------------------------------------------------
 QUEUE = []
 QSTATE = {"running": False}
 QUEUE_DIR = os.path.join(BASE_DIR, "Exports")

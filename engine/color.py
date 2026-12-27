@@ -7,9 +7,6 @@ import re
 from .config import FPS, UPLOAD_DIR
 from .helpers import spare_name, _fnum
 
-# ---------------------------------------------------------------------------
-# Timeline colour: Lift / Gamma / Gain (per R, G, B) + a .cube LUT (FFmpeg lut3d)
-# ---------------------------------------------------------------------------
 LUTS = {}
 
 
@@ -109,7 +106,7 @@ def grade_lut_file(cv, hsl, adj=None, auto=None, N=33):
     if os.path.exists(path):
         return path
     g = np.linspace(0, 1, N)
-    B, G, R = np.meshgrid(g, g, g, indexing="ij")                    # r runs fastest in a .cube file
+    B, G, R = np.meshgrid(g, g, g, indexing="ij")
     r, gg, b = R.ravel(), G.ravel(), B.ravel()
     ag, al = auto.get("gain", [1, 1, 1]), auto.get("lift", [0, 0, 0])
     r, gg, b = np.clip(r * ag[0] + al[0], 0, 1), np.clip(gg * ag[1] + al[1], 0, 1), np.clip(b * ag[2] + al[2], 0, 1)
@@ -193,9 +190,8 @@ def grade_filters(gr):
     return out
 
 
-
-DUCK_THRESHOLD, DUCK_RATIO, DUCK_ATTACK_MS, DUCK_RELEASE_MS = 0.012, 16, 20, 500     # Auto-duck (music under the video's sound)
-DUCK_GAIN = 0.18                                     # what the page's preview turns the music down to (about -15 dB)
+DUCK_THRESHOLD, DUCK_RATIO, DUCK_ATTACK_MS, DUCK_RELEASE_MS = 0.012, 16, 20, 500
+DUCK_GAIN = 0.18
 
 
 def kf_ease(c, prop, k0, k1):
@@ -204,7 +200,7 @@ def kf_ease(c, prop, k0, k1):
     from .motion import feel_parse
     ke = (c.get("ke") or {}).get(prop) or {}
     fe = feel_parse(ke.get(k0, ke.get(str(k0))))
-    if fe:                                               # a motion feel set on the keyframe the move leaves from
+    if fe:
         return fe
     out0, in1 = ke.get(k0) in ("out", "io"), ke.get(k1) in ("in", "io")
     return "io" if out0 and in1 else "out" if out0 else "in" if in1 else "lin"
@@ -249,7 +245,7 @@ def kf_expr(c, prop, T, comp=None):
         if abs(dv) < 1e-9:
             continue
         q = f"clip(({T}-{k0 / FPS:.6f})/{(k1 - k0) / FPS:.6f},0,1)"
-        mode = kf_ease(c, prop, k0, k1)                  # (the same curves as kf_curve, written out for FFmpeg)
+        mode = kf_ease(c, prop, k0, k1)
         if isinstance(mode, tuple):
             terms.append(f"{dv:.6f}*{FX.s(feel_curve(_MExpr, *mode, FX(q)))}")
             continue

@@ -1,5 +1,3 @@
-/* ================================================================ Fix the cut-out: say on any frame what stays and what goes (a click takes the
-   whole thing under it, the brush takes exactly what you paint); Kiru then follows it through the shot, forwards and backwards. */
 const CUTFIX = { e: null, f: 0, n: 1, fps: 30, img: null, m: null, tool: 'keep', br: 34, size: 1, undo: [], last: null, seq: 0, view: 'dim', busy: 0, draw: null, changed: false, job: null };
 const cfxC = (k, w, h) => { const c = CUTFIX['c' + k] || (CUTFIX['c' + k] = document.createElement('canvas')); if (w && (c.width !== w || c.height !== h)) { c.width = w; c.height = h; } return c; };
 function cutFixDom() {
@@ -51,14 +49,14 @@ const cutFixTc = () => { const F = CUTFIX; $('#cfx-tc').textContent = `${(F.f / 
 function cutFixOpen(e, t, b) { if (!e || !e.id || !ready(e)) { toast('Give this cut a clip first.', 'bad'); return; } try { pause(); } catch (x) {} try { if (TL.playing) tlPause(); } catch (x) {}
   const d = cutFixDom(), F = CUTFIX; Object.assign(F, { e, b: b || BGR0(), undo: [], last: null, changed: false, m: null, img: null, tool: F.tool || 'keep' }); d.classList.remove('hidden'); $('#cfx-name').textContent = e.name;
   bgrEnsure(e, F.b); cutFixLoad(0, Math.max(0, t || 0)); }
-function cutEnsureAll(id) {                          // every place that shows this clip cut out gets the new cut-out
+function cutEnsureAll(id) {
   const go = (e, b) => { if (e && e.id === id && b && b.on) bgrEnsure(e, Object.assign(BGR0(), b)); };
   for (const k in S.cut) { const r = S.cut[k]; if (!r) continue; go(S.binById[r.b], r.bgr); if (r.co && r.co.on && r.bgr) go(S.binById[r.b], { ...r.bgr, on: true }); (r.ovs || []).forEach(v => v && go(S.binById[v.lid], v.bgr)); }
   TL.clips.forEach(c => c.p && c.p.bgr && c.p.bgr.on && go(tlMediaOf(c), c.p.bgr)); }
 function cutFixClose() { const F = CUTFIX, e = F.e; if (F.changed) cutFixStore(); F.e = null; F.seq++; $('#cutfix').classList.add('hidden'); if (e) cutEnsureAll(e.id); try { if (!S.playing && selSec()) S.t = S.t + 0; TL.dirtyTL = true; } catch (x) {} for (const k in BGR_RP) { try { BGR_RP[k](); } catch (x) {} } }
 const cutFixImg = u => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = u; });
 function cutFixBusy(t) { const el = $('#cfx-busy'); el.textContent = t || ''; el.classList.toggle('hidden', !t); }
-async function cutFixLoad(f, t) {                    // a frame: its picture, and what stays on it (the user's own mark, else what Kiru follows)
+async function cutFixLoad(f, t) {
   const F = CUTFIX, e = F.e; if (!e) return; if (F.changed) cutFixStore(); const my = ++F.seq; cutFixBusy(T('loading…'));
   try {
     const tt = t != null ? t : f / F.fps + 0.001, r = await fetch(`/api/clip/${e.id}/cutframe?t=${tt.toFixed(4)}`), j = await r.json(); if (my !== F.seq) return; if (!r.ok) throw new Error(j.error || 'failed');
@@ -80,12 +78,12 @@ async function cutFixClick(p, keep, more) { const F = CUTFIX, my = F.seq; F.busy
   try { const r = await fetch(`/api/clip/${F.e.id}/cutclick`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ f: F.f, drop: !keep, pts: more || [[p[0], p[1], 1]] }) }), j = await r.json(); if (my !== F.seq) return; if (!r.ok) throw new Error(j.error || 'failed');
     if (!j.masks.length) { toast('Nothing to take there. Use the brush for this spot.', 'bad'); return; }
     const im = await Promise.all(j.masks.map(cutFixImg)); if (my !== F.seq) return; const w = F.m.width, h = F.m.height;
-    if (more) { const u = F.undo.pop(); if (u) cutFixSetM(u); }          // (the same pick, better)
+    if (more) { const u = F.undo.pop(); if (u) cutFixSetM(u); }
     F.last = { keep, pts: more || [[p[0], p[1], 1]], base: null, th: im.map(x => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(x, 0, 0, w, h); cutFixAlpha(g, w, h); return c; }) };
     cutFixSnap(); F.last.base = F.undo[F.undo.length - 1]; F.size = clamp(j.at | 0, 0, F.last.th.length - 1); F.has = true; cutFixTake();
   } catch (x) { if (my === F.seq) toast(esc(x.message), 'bad'); } finally { F.busy = 0; if (my === F.seq) cutFixBusy(''); } }
 function cutFixTake() { const F = CUTFIX, L = F.last; if (!L) return; cutFixSetM(L.base); const g = F.m.getContext('2d'); g.save(); g.globalCompositeOperation = L.keep ? 'source-over' : 'destination-out'; g.drawImage(L.th[Math.min(F.size, L.th.length - 1)], 0, 0); g.restore(); F.changed = true; cutFixPaint(); }
-function cutFixStore() {                             // the mark of this frame, small, with the clip
+function cutFixStore() {
   const F = CUTFIX; if (!F.e || !F.m || !F.changed) return; const k = Math.min(1, 720 / Math.max(F.m.width, F.m.height)), c = document.createElement('canvas'); c.width = Math.round(F.m.width * k); c.height = Math.round(F.m.height * k); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(F.m, 0, 0, c.width, c.height);
   const m = { t: Math.round((F.f + 0.0) / F.fps * 1e5) / 1e5, m: c.toDataURL('image/png') }; cutSetMarks(F.e, [...cutMarks(F.e).filter(x => cutFixFr(x) !== F.f), m]); F.changed = false; F.own = true; autosaveSoon(); }
 function cutFixGo() { const F = CUTFIX; if (!F.e) return; cutFixStore(); cutFixRun(); }

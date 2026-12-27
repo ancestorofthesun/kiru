@@ -33,7 +33,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.3.3"
+VERSION = "1.4.0"
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 OUT = os.path.join(ROOT, "dist", "installer")
 
@@ -58,10 +58,11 @@ def find_ffmpeg(required):
     return out
 
 
-# The cut-out models every install needs from the first click: (folder, file, url, md5 or None, size in MB)
 MODELS = (
     ("background_removal", "isnet-general-use.onnx", "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
      "fc16ebd8b0c10d971d3513d564d01e29", 171),
+    ("background_removal", "isnet-anime.onnx", "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx",
+     "6f184e756bb3bd901c8849220a83e38e", 168),
     ("background_removal", "rvm_mobilenetv3_fp32.onnx", "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx",
      None, 15),
 )
@@ -138,17 +139,22 @@ def fetch_models():
 
 
 def add_payload(folder):
-    """Next to the program: the cut-out models (when present), built-in templates, licence. (FFmpeg is bundled by kiru.spec.)"""
-    models = os.path.join(ROOT, "background_removal")     # both cut-out models: pictures / any subject (rembg reads it from here) and video
-    if os.path.isdir(models):                           # (voices install themselves on the user's PC and are never packed into the app; your cloned-voice clips stay yours)
+    """Next to the program: the cut-out models (when present), the languages, the licence. (FFmpeg and the templates are bundled by kiru.spec.)"""
+    models = os.path.join(ROOT, "background_removal")
+    if os.path.isdir(models):
         skip = lambda d, names: [n for n in names if n in ("gpu_check.log", "gpu_options.json", "gpu_force_cpu.txt", "voice") or n.startswith("gpu_tried_")
                                  or n.startswith("gpu_inference_check") or n.endswith(".part")]
         shutil.copytree(models, os.path.join(folder, "background_removal"), dirs_exist_ok=True, ignore=skip)
     else:
         print("[build] note: no background_removal/ folder - the installed app downloads the cut-out models on first use (run Kiru once from source to fetch them, then build again for a fully offline installer).")
-    for name in ("templates", "locales"):               # built-in templates, the language files (Settings > Language)
-        if os.path.isdir(os.path.join(ROOT, name)):
-            shutil.copytree(os.path.join(ROOT, name), os.path.join(folder, name), dirs_exist_ok=True)
+    shutil.copytree(os.path.join(ROOT, "locales"), os.path.join(folder, "locales"), dirs_exist_ok=True)
+    for d, dirs, files in os.walk(os.path.join(ROOT, "templates")):
+        for f in files:
+            if not f.endswith((".json", ".ttf", ".otf", ".woff2", ".jpg", ".png", ".webp", ".svg")) and f not in ("preview.mp4", "LICENSES.txt", "README.txt"):
+                raise SystemExit(f"[build] stopped: {os.path.join(d, f)} does not belong in the installer.")
+    for name in ("private", "private_templates", "my_templates", "add-yourself"):
+        if os.path.exists(os.path.join(folder, name)) or os.path.exists(os.path.join(folder, "_internal", name)):
+            raise SystemExit(f"[build] stopped: the folder {name} is only for your own PC.")
     for name in ("LICENSE", "README.md"):
         shutil.copy2(os.path.join(ROOT, name), folder)
 
@@ -165,7 +171,7 @@ FFMPEG_HELP = """
 
 
 def build_app():
-    if WIN:                                               # stop early, with words, when FFmpeg is not there to bundle
+    if WIN:
         vend = os.path.join(ROOT, "vendor", "ffmpeg")
         gone = [e for e in ("ffmpeg.exe", "ffprobe.exe") if not os.path.isfile(os.path.join(vend, e))]
         if gone:
@@ -203,7 +209,7 @@ def check_packaged_gpu(exe, folder):
     notes = os.path.join(folder, "background_removal")
     log = os.path.join(notes, "gpu_check.log")
     report = open(log, encoding="utf-8", errors="replace").read() if os.path.isfile(log) else ""
-    if os.path.isdir(notes):                              # the test's notes never go into the installer
+    if os.path.isdir(notes):
         for n in os.listdir(notes):
             if n.startswith("gpu_") or n.endswith(".part"):
                 try:
@@ -228,7 +234,7 @@ def installer_windows():
     iss = os.path.join(ROOT, "scripts", "installer.iss")
     try:
         run([iscc, f"/DAppVersion={VERSION}", iss], cwd=ROOT)
-    except subprocess.CalledProcessError:                 # never lose the installer over its optional script part
+    except subprocess.CalledProcessError:
         print("[build] the installer script's [Code] part did not compile here - building the installer without it.")
         run([iscc, f"/DAppVersion={VERSION}", "/DNoCode", iss], cwd=ROOT)
 

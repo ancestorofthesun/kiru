@@ -1,11 +1,3 @@
-/* ============================================================ Manga Layout Studio
-   Pages for manga (B5, read right to left), comics (A4, left to right) and webtoons (800 px wide, vertical scroll), assembled from
-   pictures made elsewhere. A page is a tree that cuts its live area into panels, so panels always tile it: no holes, no overlaps.
-     { t: 'split', dir: 'row' | 'col', parts: [{ f, n }] }   rows (stacked) / columns (side by side), f = share of the room
-     { t: 'cut', a: [u, v], b: [u, v], n: [A, B] }           a straight cut (any angle) through the region, in parts of its box
-     { t: 'panel', id, img }                                  img = { aid, w, h, s (zoom), ox, oy (shift, page px), fit }
-   Every panel is its region shrunk by half the gutter on every side (convex shapes stay convex), so a slice always gets a clean,
-   even gutter. Sizes are print pixels at 300 DPI: B5 2150 x 3035, A4 2480 x 3508; a webtoon page is 800 px wide. */
 const MS_FMT = {
   manga: { name: 'Manga (B5)', w: 2150, h: 3035, mx: 140, my: 160, g: 44, bw: 6, rtl: true, dpi: 300 },
   comic: { name: 'Comic (A4)', w: 2480, h: 3508, mx: 150, my: 150, g: 50, bw: 7, rtl: false, dpi: 300 },
@@ -14,7 +6,7 @@ const MS_FMT = {
 const msP = () => ({ t: 'panel', id: 'p' + (++MS.seq) });
 const msR = (f, ...n) => ({ t: 'split', dir: 'row', parts: n.map((x, i) => ({ f: f[i] || 1, n: x })) });
 const msC = (f, ...n) => ({ t: 'split', dir: 'col', parts: n.map((x, i) => ({ f: f[i] || 1, n: x })) });
-const msX = (a, b, A, B) => {                 // a cut for a template: A is the part above (a flat-ish cut) or left of it (an upright-ish one)
+const msX = (a, b, A, B) => {
   const flat = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]); if ((flat && a[0] < b[0]) || (!flat && a[1] > b[1])) [a, b] = [b, a];
   return { t: 'cut', a, b, n: [A, B] }; };
 const MS_TPL = {
@@ -45,8 +37,7 @@ const MS_TPL = {
 };
 const MS = { fmt: 'manga', pages: [], cur: 0, seq: 0, sel: [], selB: null, tool: 'select', btype: 'speech', view: 1, undo: [], redo: [], drag: null, imgs: new Map(),
   wm: { on: false, kind: 'text', text: '© Your name', logo: null, pos: 'br', scope: 'page', op: 60, size: 16, margin: 40, pages: 'all', only: null } };
-/* ---- geometry */
-function msClip(poly, nx, ny, c) {            // keep the part where nx*x + ny*y >= c
+function msClip(poly, nx, ny, c) {
   const out = [], n = poly.length; if (!n) return out;
   for (let i = 0; i < n; i++) { const P = poly[i], Q = poly[(i + 1) % n], dp = nx * P[0] + ny * P[1] - c, dq = nx * Q[0] + ny * Q[1] - c;
     if (dp >= 0) out.push(P); if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); } }
@@ -54,7 +45,7 @@ function msClip(poly, nx, ny, c) {            // keep the part where nx*x + ny*y
 }
 const msArea = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 const msBox = P => { const xs = P.map(p => p[0]), ys = P.map(p => p[1]); const x0 = Math.min(...xs), y0 = Math.min(...ys); return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 }; };
-function msInset(P, d) {                       // a convex polygon, every edge moved inwards by d
+function msInset(P, d) {
   if (P.length < 3) return null; let Q = P.slice(); if (msArea(Q) < 0) Q.reverse();
   Q = Q.filter((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.01; }); if (Q.length < 3) return null;
   const L = Q.map((p, i) => { const q = Q[(i + 1) % Q.length], ex = q[0] - p[0], ey = q[1] - p[1], len = Math.hypot(ex, ey), nx = -ey / len, ny = ex / len; return [nx, ny, nx * p[0] + ny * p[1] + d]; });
@@ -63,7 +54,7 @@ function msInset(P, d) {                       // a convex polygon, every edge m
   return Math.abs(msArea(R)) > 4 ? R : null;
 }
 function msInside(P, x, y) { if (!P) return false; let s = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], c = (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]); if (Math.abs(c) < 1e-9) continue; if (!s) s = Math.sign(c); else if (Math.sign(c) !== s) return false; } return true; }
-function msCutPlanes(node, R) {                 // the two half-planes of a cut node over its region R
+function msCutPlanes(node, R) {
   const b = msBox(R), A = [b.x + node.a[0] * b.w, b.y + node.a[1] * b.h], B = [b.x + node.b[0] * b.w, b.y + node.b[1] * b.h], nx = -(B[1] - A[1]), ny = B[0] - A[0], c = nx * A[0] + ny * A[1];
   return [[nx, ny, c], [-nx, -ny, -c]];
 }
@@ -80,11 +71,10 @@ function msWalk(node, R, out, parent, idx) {
 function msLeaves(pg) {
   const R = [[pg.mx, pg.my], [pg.w - pg.mx, pg.my], [pg.w - pg.mx, pg.h - pg.my], [pg.mx, pg.h - pg.my]];
   const L = msWalk(pg.root, R, []); L.forEach(l => { l.P = msInset(l.R, pg.g / 2); l.box = l.P ? msBox(l.P) : msBox(l.R); });
-  const rtl = MS_FMT[MS.fmt].rtl, cy = l => l.box.y + l.box.h / 2, cx = l => l.box.x + l.box.w / 2, tol = pg.h * 0.06;            // reading order
+  const rtl = MS_FMT[MS.fmt].rtl, cy = l => l.box.y + l.box.h / 2, cx = l => l.box.x + l.box.w / 2, tol = pg.h * 0.06;
   const ord = L.slice().sort((a, b) => Math.abs(cy(a) - cy(b)) > Math.max(tol, Math.min(a.box.h, b.box.h) / 2) ? cy(a) - cy(b) : rtl ? cx(b) - cx(a) : cx(a) - cx(b));
   ord.forEach((l, i) => { l.no = i + 1; }); return ord;
 }
-/* ---- pages */
 function msPage(tplId, fmt) {
   fmt = fmt || MS.fmt; const F = MS_FMT[fmt], T = MS_TPL[fmt].find(t => t.id === tplId) || MS_TPL[fmt][fmt === 'manga' ? 1 : 0];
   return { id: 'g' + (++MS.seq), w: F.w, h: T.h || F.h, mx: T.mx != null ? T.mx : F.mx, my: T.my != null ? T.my : F.my, g: T.g != null ? T.g : F.g, bw: F.bw, bc: '#111111', bg: '#ffffff', root: T.make(), bubbles: [], tpl: T.id };
@@ -97,7 +87,6 @@ function msReplace(old, nw) { const pg = msPg(); if (pg.root === old) { pg.root 
   const p = n.parts.find(x => x.n === old); if (p) { p.n = nw; return true; } return n.parts.some(x => walk(x.n)); }; walk(pg.root); }
 function msParentOf(node, cur) { cur = cur || msPg().root; if (cur.t === 'panel') return null; const kids = cur.t === 'cut' ? cur.n : cur.parts.map(p => p.n);
   if (kids.includes(node)) return cur; for (const k of kids) { const r = msParentOf(node, k); if (r) return r; } return null; }
-/* ---- undo / autosave */
 const msSnap = () => JSON.stringify({ fmt: MS.fmt, pages: MS.pages, cur: MS.cur, seq: MS.seq, wm: MS.wm });
 function msPush() { MS.undo.push(msSnap()); if (MS.undo.length > 60) MS.undo.shift(); MS.redo = []; msSaveSoon(); }
 function msLoad(js) { const o = JSON.parse(js); Object.assign(MS, { fmt: o.fmt, pages: o.pages, cur: clamp(o.cur | 0, 0, o.pages.length - 1), seq: o.seq || MS.seq, wm: Object.assign(MS.wm, o.wm || {}) }); MS.sel = []; MS.selB = null; }
@@ -105,7 +94,6 @@ function msUndo() { if (!MS.undo.length) return; MS.redo.push(msSnap()); msLoad(
 function msRedo() { if (!MS.redo.length) return; MS.undo.push(msSnap()); msLoad(MS.redo.pop()); msAll(); }
 let msSaveTm = 0;
 function msSaveSoon() { clearTimeout(msSaveTm); msSaveTm = setTimeout(() => { try { localStorage.setItem('kiru.mstudio' + (typeof KSFX === 'string' ? KSFX : ''), msSnap()); } catch (e) {} }, 600); }
-/* ---- pictures (kept in Kiru's picture store, so the layout file stays small) */
 function msImg(aid) { let im = MS.imgs.get(aid); if (!im) { im = new Image(); im.onload = () => msDrawSoon(); im.src = '/api/asset/' + aid; MS.imgs.set(aid, im); } return im.complete && im.naturalWidth ? im : null; }
 async function msUpload(file) {
   const r = await fetch('/api/asset', { method: 'POST', headers: { 'Content-Type': file.type || 'image/png' }, body: file }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'could not store it');
@@ -119,7 +107,6 @@ async function msFill(panelIds, files) {
     try { hit.node.img = await msUpload(f); n++; } catch (e) { toast(esc(e.message), 'bad'); } }
   msAll(); if (n) toast(n === 1 ? 'Picture placed: drag it to move it inside the panel, scroll to zoom.' : `${n} pictures placed, in reading order.`, 'ok');
 }
-/* ---- drawing (the editor, the reader and the export all use this) */
 function msBubblePath(x, b) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2, ry = b.h / 2, T = b.tail;
   const tailTri = () => { if (!T || b.type === 'narr') return null; const a = Math.atan2(T[1] - cy, T[0] - cx), sp = 0.22;
@@ -147,7 +134,7 @@ function msBubbleDraw(x, b) {
   lines.forEach((ln, i) => x.fillText(ln, xx, y0 + i * lh));
 }
 function msWrap(x, text, w) {
-  const out = [], split = word => { const bits = []; let cur = '';           // a word wider than the bubble is broken, with a hyphen
+  const out = [], split = word => { const bits = []; let cur = '';
     for (const ch of word) { if (cur && x.measureText(cur + ch + '-').width > w) { bits.push(cur + '-'); cur = ch; } else cur += ch; } bits.push(cur); return bits; };
   for (const para of String(text).split('\n')) { let line = '';
     for (const w0 of para.split(/\s+/).filter(Boolean)) for (const word of x.measureText(w0).width > w ? split(w0) : [w0]) { const t = line ? line + ' ' + word : word;
@@ -155,7 +142,6 @@ function msWrap(x, text, w) {
     out.push(line); }
   return out;
 }
-/* the text box inside a bubble, and the size the text is drawn at: it shrinks a little (to 70%) before it would spill out */
 function msBubbleFit(x, b) {
   const iw = b.w * (b.type === 'narr' ? 0.88 : b.type === 'shout' ? 0.6 : b.type === 'thought' ? 0.62 : 0.7), ih = b.h * (b.type === 'narr' ? 0.82 : 0.62);
   let size = b.size, lines = [], fits = false;
@@ -163,7 +149,6 @@ function msBubbleFit(x, b) {
     const wide = Math.max(0, ...lines.map(l => x.measureText(l).width)); fits = lines.length * size * 1.15 <= ih && wide <= iw + 0.5; if (fits || size <= b.size * 0.7 + 1e-6) break; size = Math.max(b.size * 0.7, size * 0.94); }
   return { iw, ih, size, lines, fits };
 }
-/* long text: the bubble grows taller (about its centre) until the text fits */
 function msBubbleGrow(b) {
   if (!b || !b.text) return false; const x = document.createElement('canvas').getContext('2d'); let grew = false;
   for (let k = 0; k < 40 && !msBubbleFit(x, b).fits; k++) { const cy = b.y + b.h / 2; b.h *= 1.08; if (b.w < b.h * 0.9) b.w *= 1.04; b.y = cy - b.h / 2; grew = true; }
@@ -179,7 +164,7 @@ function msWmDraw(x, pg, leaves) {
     let ww, hh; if (im) { ww = W; hh = W * im.naturalHeight / im.naturalWidth; } else { const fs = Math.max(8, W / Math.max(4, String(w.text).length) * 1.8); x.font = `700 ${fs}px "Segoe UI", system-ui, sans-serif`; ww = x.measureText(w.text).width; hh = fs; }
     let X = w.pos === 'bl' ? b.x + m : w.pos === 'br' ? b.x + b.w - m - ww : b.x + (b.w - ww) / 2, Y = w.pos === 'c' ? b.y + (b.h - hh) / 2 : b.y + b.h - m - hh;
     if (P) { const Q = msInset(P, Math.max(1, m * 0.5)) || P, ok = (X, Y) => [[X, Y], [X + ww, Y], [X + ww, Y + hh], [X, Y + hh]].every(c => msInside(Q, c[0], c[1]));
-      if (!ok(X, Y)) { const sx = w.pos === 'bl' ? 1 : w.pos === 'br' ? -1 : 0, st = Math.max(2, Math.min(b.w, b.h) / 120); let found = false;      // slide in from the corner until it sits inside
+      if (!ok(X, Y)) { const sx = w.pos === 'bl' ? 1 : w.pos === 'br' ? -1 : 0, st = Math.max(2, Math.min(b.w, b.h) / 120); let found = false;
         for (let i = 1; i < 240 && !found; i++) for (const [fx, fy] of [[1, 1], [1, 0], [0, 1], [1, 2], [2, 1]]) { const tx = X + sx * fx * i * st, ty = Y - (w.pos === 'c' ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) : fy * i) * st; if (ok(tx, ty)) { X = tx; Y = ty; found = true; break; } } } }
     if (im) x.drawImage(im, X, Y, ww, hh);
     else { x.textBaseline = 'top'; x.textAlign = 'left'; x.lineWidth = Math.max(1, hh * 0.08); x.strokeStyle = 'rgba(0,0,0,.55)'; x.strokeText(w.text, X, Y); x.fillStyle = '#ffffff'; x.fillText(w.text, X, Y); }
@@ -200,14 +185,13 @@ function msDrawPage(x, pg, ui) {
     x.restore();
     if (pg.bw > 0) { x.strokeStyle = pg.bc; x.lineWidth = pg.bw; x.lineJoin = 'miter'; x.beginPath(); l.P.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0], p[1])); x.closePath(); x.stroke(); }
   }
-  if (ui && ui.px) for (const l of leaves) { if (!l.P) continue; const px = ui.px;          // the reading order (editor only), under the bubbles
+  if (ui && ui.px) for (const l of leaves) { if (!l.P) continue; const px = ui.px;
     x.fillStyle = 'rgba(20,22,30,.72)'; x.beginPath(); x.arc(l.box.x + 18 * px, l.box.y + 18 * px, 11 * px, 0, 7); x.fill();
     x.fillStyle = '#fff'; x.font = `700 ${12 * px}px "Segoe UI", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(l.no), l.box.x + 18 * px, l.box.y + 18.5 * px); }
   for (const b of pg.bubbles) msBubbleDraw(x, b);
   msWmDraw(x, pg, leaves);
   return leaves;
 }
-/* ---- the editor canvas */
 const msCv = () => $('#ms-cv');
 function msK() { const pg = msPg(), st = $('#ms-stage'), W = Math.max(200, st.clientWidth - 48), H = Math.max(200, st.clientHeight - 48);
   const fit = MS.fmt === 'webtoon' ? Math.min(1, W / pg.w) : Math.min(W / pg.w, H / pg.h); return fit * MS.view; }
@@ -218,7 +202,7 @@ function msDraw() {
   const k = msK(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(pg.w * k), H = Math.round(pg.h * k);
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
   const x = cv.getContext('2d'); x.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
-  const px = 1 / k;                                       // one screen pixel in page units
+  const px = 1 / k;
   const leaves = msDrawPage(x, pg, { px }); MS.leaves = leaves;
   for (const l of leaves) { if (!l.P) continue; const sel = MS.sel.includes(l.node.id);
     if (sel) { x.strokeStyle = '#6ef0d0'; x.lineWidth = 4 * px; x.setLineDash([]); x.beginPath(); l.P.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0], p[1])); x.closePath(); x.stroke(); } }
@@ -236,11 +220,10 @@ function msBubbleAt(p) { const pg = msPg(), px = 1 / msK();
     if (b.id === MS.selB && Math.abs(p[0] - (b.x + b.w)) < 12 * px && Math.abs(p[1] - (b.y + b.h)) < 12 * px) return { b, part: 'size' };
     if (p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h) return { b, part: 'move' }; }
   return null; }
-/* ---- the Slice tool: a straight cut through one panel, at any angle; the new edge gets the page's gutter */
 function msSlice(a, b, snap) {
   let dx = b[0] - a[0], dy = b[1] - a[1]; if (Math.hypot(dx, dy) < 12) return false;
   const ang = Math.atan2(dy, dx), st = snap ? Math.PI / 12 : 0;
-  let A = ang; for (const t of [0, Math.PI / 2, Math.PI, -Math.PI / 2, -Math.PI]) if (Math.abs(ang - t) < 0.06) A = t;      // nearly flat / upright: exactly
+  let A = ang; for (const t of [0, Math.PI / 2, Math.PI, -Math.PI / 2, -Math.PI]) if (Math.abs(ang - t) < 0.06) A = t;
   if (st) A = Math.round(ang / st) * st;
   const len = Math.hypot(dx, dy), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; dx = Math.cos(A) * len; dy = Math.sin(A) * len;
   const p0 = [mid[0] - dx / 2, mid[1] - dy / 2], p1 = [mid[0] + dx / 2, mid[1] + dy / 2];
@@ -253,18 +236,16 @@ function msSlice(a, b, snap) {
   const n = { t: 'cut', a: u(p0), b: u(p1), n: Math.abs(msArea(s1)) >= Math.abs(msArea(s2)) ? [keep, other] : [other, keep] };
   msReplace(L.node, n); MS.sel = [other.id]; msAll(); return true;
 }
-/* ---- delete / merge / replace */
 function msDelete(ids) {
   ids = ids.filter(id => msFind(id)); if (!ids.length) return;
   msPush(); let n = 0;
   for (const id of ids) { const h = msFind(id); if (!h) continue; const pg = msPg(), par = msParentOf(h.node);
-    if (!par) { delete h.node.img; continue; }                       // the only panel: just empty it
+    if (!par) { delete h.node.img; continue; }
     if (par.t === 'cut') msReplace(par, par.n[0] === h.node ? par.n[1] : par.n[0]);
     else { par.parts = par.parts.filter(p => p.n !== h.node); if (par.parts.length === 1) msReplace(par, par.parts[0].n); }
     n++; void pg; }
   n += msPrune(); MS.sel = []; msAll(); if (n) toast(n === 1 ? 'Panel deleted: the panels next to it grew into its place.' : `${n} panels deleted.`, 'ok');
 }
-/* a panel squeezed too small to hold the gutter (after a delete or merge stretched the slices around it) would be invisible: fold it into its neighbour */
 function msPrune() { let n = 0;
   for (let k = 0; k < 40; k++) { const L = msLeaves(msPg()); if (L.length < 2) break; const z = L.find(l => !l.P); if (!z) break; const par = msParentOf(z.node); if (!par) break;
     const img = z.node.img;
@@ -284,8 +265,6 @@ function msMerge() {
     const lo = Math.min(ia, ib); pa.parts.splice(lo, 2, { f: pa.parts[ia].f + pa.parts[ib].f, n: keep }); if (pa.parts.length === 1) msReplace(pa, keep); }
   msPrune(); MS.sel = [keep.id]; msAll(); toast('Merged into one panel.', 'ok');
 }
-/* two panels in neighbouring rows (or columns) whose edges line up: regroup that part of the layout so the two sit side by side in one split, then merge them.
-   The page looks exactly the same before the merge. */
 function msMergeAcross(A, B, pa, pb) {
   if (pa.t !== 'split' || pb.t !== 'split' || pa.dir !== pb.dir) return false;
   const G = msParentOf(pa); if (!G || G.t !== 'split' || G.dir === pa.dir || msParentOf(pb) !== G) return false;
@@ -321,7 +300,6 @@ function msUseTemplate(tid, target) {
     msLeaves(pg).forEach((l, i) => { if (imgs[i]) l.node.img = imgs[i]; }); MS.pages[MS.cur] = pg; MS.sel = []; }
   $('#ms-tpl').classList.add('hidden'); msAll();
 }
-/* ---- UI */
 function msShow() { if (!MS.pages.length) msInit(); msAll(); setTimeout(msDrawSoon, 30); }
 function msInit() {
   let saved = null; try { saved = localStorage.getItem('kiru.mstudio' + (typeof KSFX === 'string' ? KSFX : '')); } catch (e) {}
@@ -381,7 +359,6 @@ function msEditText(b) {
 }
 function msEditDone() { const ta = $('#ms-ta'); if (ta.classList.contains('hidden')) return; const b = msPg().bubbles.find(x => x.id === ta.dataset.b); ta.classList.add('hidden');
   if (b && b.text !== ta.value) { msPush(); b.text = ta.value; if (msBubbleGrow(b)) toast('The bubble grew to fit the text. Drag its square to reshape it.', 'ok'); msAll(); } }
-/* ---- the reader */
 function msReader(open) {
   const R = $('#ms-reader'); if (!open) { R.classList.add('hidden'); $('#ms-view').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === 'edit')); return; }
   $('#ms-view').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === 'prev'));
@@ -392,11 +369,10 @@ function msReader(open) {
   $('#ms-rnav').classList.toggle('hidden', MS.fmt === 'webtoon'); msReaderPaint(); R.classList.remove('hidden'); R.focus();
 }
 function msReaderGo(d) { const n = MS.pages.length, i = clamp((MS.rp || 0) + d, 0, n - 1); if (i === MS.rp) return; const pages = $('#ms-rbody').querySelectorAll('.ms-rpage'), rtl = MS_FMT[MS.fmt].rtl;
-  const out = pages[MS.rp], inn = pages[i], dir = (d > 0) !== rtl ? 1 : -1;           // a manga page turns the other way
+  const out = pages[MS.rp], inn = pages[i], dir = (d > 0) !== rtl ? 1 : -1;
   out.classList.remove('on'); out.classList.add(dir > 0 ? 'out-l' : 'out-r'); inn.classList.remove('out-l', 'out-r'); inn.classList.add('on', dir > 0 ? 'in-r' : 'in-l');
   setTimeout(() => { out.classList.remove('out-l', 'out-r'); inn.classList.remove('in-r', 'in-l'); }, 460); MS.rp = i; msReaderPaint(); }
 function msReaderPaint() { $('#ms-rcount').textContent = MS.fmt === 'webtoon' ? '' : `${(MS.rp || 0) + 1} / ${MS.pages.length}` + (MS_FMT[MS.fmt].rtl ? ' · right to left: ← is the next page' : ''); }
-/* ---- export */
 function msExportOpen() {
   const F = MS.fmt, opts = F === 'webtoon' ? [['slices', 'WEBTOON slices', 'ZIP of JPGs, 800 px wide, at most 1280 px tall each (WEBTOON Canvas)'], ['long_png', 'One long PNG', 'the whole episode as one picture'], ['long_jpg', 'One long JPG', 'smaller file']]
     : F === 'manga' ? [['pdf', 'PDF (print)', `B5, single pages, ${MS_FMT.manga.dpi} DPI`], ['cbz', 'CBZ (digital readers)', 'sequential JPG pages, right-to-left reading set']]
@@ -428,7 +404,6 @@ async function msExport() {
   } catch (e) { $('#ms-xst').textContent = 'Export failed: ' + e.message; }
   finally { $('#ms-xgo').disabled = false; }
 }
-/* ---- wiring */
 (function msWire() {
   if (!$('#msapp')) return;
   $('#ms-fmt').onchange = e => { const f = e.target.value; if (f === MS.fmt) return;
@@ -449,18 +424,15 @@ async function msExport() {
     else if (e.key === 'ArrowRight') msReaderGo(MS_FMT[MS.fmt].rtl ? -1 : 1); else if (e.key === 'ArrowLeft') msReaderGo(MS_FMT[MS.fmt].rtl ? 1 : -1); });
   $('#ms-xbtn').onclick = msExportOpen; $('#ms-xgo').onclick = msExport; $('#ms-xx').onclick = () => $('#ms-export').classList.add('hidden');
   $('#ms-export').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) $('#ms-export').classList.add('hidden'); });
-  // pages
   $('#ms-pagelist').onclick = e => { const d = e.target.closest('[data-i]'); if (!d) return; MS.cur = +d.dataset.i; MS.sel = []; MS.selB = null; msAll(); };
   $('#ms-padd').onclick = () => { msPush(); const pg = msPage(msPg() ? msPg().tpl : null); MS.pages.splice(MS.cur + 1, 0, pg); MS.cur++; MS.sel = []; msAll(); };
   $('#ms-pdel').onclick = () => { if (MS.pages.length < 2) return; msPush(); MS.pages.splice(MS.cur, 1); MS.cur = Math.min(MS.cur, MS.pages.length - 1); MS.sel = []; msAll(); };
   $('#ms-pup').onclick = () => { if (!MS.cur) return; msPush(); const i = MS.cur; [MS.pages[i - 1], MS.pages[i]] = [MS.pages[i], MS.pages[i - 1]]; MS.cur--; msAll(); };
   $('#ms-pdown').onclick = () => { if (MS.cur >= MS.pages.length - 1) return; msPush(); const i = MS.cur; [MS.pages[i + 1], MS.pages[i]] = [MS.pages[i], MS.pages[i + 1]]; MS.cur++; msAll(); };
-  // page props
   const pgIn = (id, k) => { $('#' + id).addEventListener('input', e => { if (!msPgIn.p) { msPush(); msPgIn.p = true; } const pg = msPg(), F = MS_FMT[MS.fmt];
       pg[k] = e.target.type === 'range' ? +e.target.value : e.target.value; if (k === 'mx') pg.my = Math.max(0, Math.round(+e.target.value * F.my / F.mx)); msAll(); });
     $('#' + id).addEventListener('change', () => { msPgIn.p = false; }); };
   const msPgIn = {}; pgIn('ms-g', 'g'); pgIn('ms-bw', 'bw'); pgIn('ms-bc', 'bc'); pgIn('ms-bg', 'bg'); pgIn('ms-m', 'mx');
-  // panel props
   $('#ms-ppic').onclick = () => { if (MS.sel.length) { MS.fileFor = MS.sel.slice(); $('#ms-file').click(); } };
   $('#ms-file').onchange = e => { const fs = [...(e.target.files || [])]; const ids = (MS.fileFor && MS.fileFor.length ? MS.fileFor : MS.sel || []).filter(id => msFind(id)); e.target.value = ''; if (!fs.length) return; if (!ids.length) { toast('Pick a panel first, then add the picture.', 'bad'); return; }
     const rest = (MS.leaves || []).map(l => l.node.id).filter(id => !ids.includes(id) && !msFind(id).node.img); msFill(ids.concat(rest), fs); };
@@ -471,7 +443,6 @@ async function msExport() {
   $('#ms-pz').oninput = e => { const h = msFind(MS.sel[0]); if (!h || !h.node.img) return; h.node.img.s = +e.target.value / 100; $('#ms-pz-v').textContent = e.target.value + '%'; msDrawSoon(); msSaveSoon(); };
   $('#ms-prep').onclick = () => { if (MS.sel.length === 1) msTplOpen(MS.sel[0]); };
   $('#ms-pdelete').onclick = () => msDelete(MS.sel.slice());
-  // bubble props
   const B = () => msPg().bubbles.find(b => b.id === MS.selB);
   const bIn = (id, k, num) => { const el = $('#' + id); el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', e => { const b = B(); if (!b) return; if (!bIn.p) { msPush(); bIn.p = true; setTimeout(() => { bIn.p = false; }, 500); }
     b[k] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; if (k === 'type' && b.type !== 'narr' && !b.tail) b.tail = [b.x + b.w * 0.25, b.y + b.h * 1.4]; msAll(); }); };
@@ -481,14 +452,12 @@ async function msExport() {
   $('#ms-bdel').onclick = () => { const pg = msPg(); if (MS.selB == null) return; msPush(); pg.bubbles = pg.bubbles.filter(b => b.id !== MS.selB); MS.selB = null; msAll(); };
   $('#ms-bfont').innerHTML = ['Comic Sans MS', ...(typeof IM_FONTS !== 'undefined' ? IM_FONTS : [])].filter((f, i, A) => A.indexOf(f) === i).map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
   $('#ms-ta').addEventListener('blur', msEditDone); $('#ms-ta').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); $('#ms-ta').blur(); } });
-  // watermark
   const W = MS.wm, wIn = (id, k, num) => { $('#' + id).addEventListener(id === 'ms-wm-on' ? 'change' : 'input', e => { W[k] = e.target.type === 'checkbox' ? e.target.checked : num ? +e.target.value : e.target.value; msAll(); }); };
   wIn('ms-wm-on', 'on'); wIn('ms-wm-text', 'text'); wIn('ms-wm-op', 'op', 1); wIn('ms-wm-size', 'size', 1); wIn('ms-wm-m', 'margin', 1);
   for (const [id, k] of [['ms-wm-kind', 'kind'], ['ms-wm-pos', 'pos'], ['ms-wm-scope', 'scope'], ['ms-wm-pages', 'pages']])
     $('#' + id).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; W[k] = b.dataset.v; if (k === 'pages') W.only = msPg().id; msAll(); };
   $('#ms-wm-logobtn').onclick = () => $('#ms-wm-file').click();
   $('#ms-wm-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await msUpload(f); W.logo = im.aid; W.kind = 'logo'; W.on = true; msAll(); } catch (x) { toast(esc(x.message), 'bad'); } };
-  // canvas
   const cv = msCv(), stage = $('#ms-stage');
   cv.addEventListener('pointerdown', e => {
     if (e.button === 2) return; msEditDone(); const p = msPt(e);
@@ -549,7 +518,5 @@ async function msExport() {
   });
   window.addEventListener('resize', msDrawSoon);
 })();
-/* this page is a tab: when another tab is shown, whatever plays here stops (two projects must not sound at once) */
 window.kiruTabHide = () => { try { if (S.playing) pause(); } catch (e) {} try { if (TL.playing) tlPause(); } catch (e) {} };
-/* this page is a tab: tell the window it is ready (a duplicated tab gets its project now) */
 if (KFRAME) setTimeout(() => { try { const b = kShell(); if (b) b.ready(); } catch (e) {} }, 300);

@@ -1,11 +1,8 @@
-/* ============================================================ projects: autosave, save, open
-   A project is the edit itself (cuts, clips per cut, transitions, text, look...) as JSON. Media is never stored:
-   after a restart the song is asked for again and clips snap back by file name. */
 const KSFX = KNEST ? '.nest' : KTAB ? '.' + KTAB : '', PROJ_KEY = 'kiru.autosave' + KSFX;
 const PROJ_FIELDS = ['macros', 'msel', 'a', 'b', 'cut', 'mbase', 'trans', 'topt', 'macroTrans', 'transDefault', 'tflash', 'macroFlash', 'tlen', 'mgEase', 'tcol', 'twin', 'wins', 'feel', 'pulse', 'vis', 'audio', 'markers', 'exp',
   'intro', 'orient', 'smoothSlow', 'slowMode', 'vel', 'vholds', 'polish', 'blur', 'lastFill', 'govs', 'selPane', 'scaffold', 'vo'];
 const PROJ = { last: '', tm: 0, busy: false, pending: null };
-const plainObj = x => { const p = Object.getPrototypeOf(x); return p === null || p === Object.prototype || Object.getPrototypeOf(p) === null; };       // (also an object that was made in another tab's page)
+const plainObj = x => { const p = Object.getPrototypeOf(x); return p === null || p === Object.prototype || Object.getPrototypeOf(p) === null; };
 const plain = v => { if (v === undefined) return undefined; const j = JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) && !plainObj(x)) ? undefined : x); return j === undefined ? undefined : JSON.parse(j); };
 function projSnapshot() {
   if (!S.song || !S.an || !S.macros.length) return null;
@@ -24,8 +21,6 @@ function autosaveNow() {
 }
 setInterval(() => { if (!S.playing) autosaveNow(); }, 4000);
 window.addEventListener('beforeunload', () => autosaveNow());
-/* A .kiru file is the whole session: the Beat Sync edit, the Timeline and the Image Editor document, with the name, size and
-   (when Kiru knows it) the place of every media file. Media itself is never stored in it. */
 function tlProjSnap() {
   if (!TL.clips.length && !TL.media.length) return null;
   return { snap: tlSnap(), orient: TL.orient, seq: TL.seq, markIn: TL.markIn == null ? null : TL.markIn, markOut: TL.markOut == null ? null : TL.markOut,
@@ -66,19 +61,18 @@ async function tlProjLoad(T) {
   }
   TL.seq = Math.max(TL.seq, T.seq || 0, ...TL.media.map(m => +String(m.lid).slice(1) || 0)); TL.orient = ASPECTS[T.orient] ? T.orient : 'landscape'; TL.markIn = T.markIn; TL.markOut = T.markOut;
   tlRestore(T.snap); TL.undo = []; TL.redo = []; tlPaintUndo(); TL.t = 0; TLW.cur = null;
-  for (const m of TL.media.filter(x => x.status === 'missing' && x.sfx)) {            // built-in sounds are simply made again
+  for (const m of TL.media.filter(x => x.status === 'missing' && x.sfx)) {
     try { const j = await fetch('/api/sfx/' + m.sfx, { method: 'POST' }).then(r => r.json()); if (j.id) { Object.assign(m, { id: j.id, url: j.url, dur: j.duration, peaks: j.peaks, peakRate: j.peakRate, status: 'ready' }); TL.sfx[m.sfx] = m.lid; } } catch (e) {}
   }
   tlFreezeRemakeAll(); tlChanged();
 }
-/* ---- the whole session as one object (= a .kiru file); unsaved changes; the auto-save file; recent projects ---- */
 function projFile() {
   const P = projSnapshot(), T = tlProjSnap(), I = imProjSnap(), U = pupProjSnap(), A = aniProjSnap(); if (!P && !T && !I && !U && !A) return null;
   if (P) P.song = { ...P.song };
   return { app: 'kiru', v: 2, saved: new Date().toISOString(), mode: gMode(), beat: P, timeline: T, image: I, puppet: U, animation: A };
 }
 const projInfo = F => [F.beat && 'Beat Sync', F.timeline && 'Timeline', F.image && 'Image', F.puppet && 'Puppet', F.animation && 'Animation'].filter(Boolean).join(' + ');
-function projSig() {            // changes whenever the edit changes (not when you only move the playhead or select something)
+function projSig() {
   try { const b = S.song && S.an ? JSON.stringify([S.song.name, S.bin.map(e => e.lid + (e.id || '')), PROJ_FIELDS.filter(k => k !== 'msel' && k !== 'selPane' && k !== 'exp' && k !== 'lastFill').map(k => plain(S[k]))]) : '';
     const t = TL.clips.length || TL.media.length ? JSON.stringify([TL.clips, TL.markers, TL.tracks, TL.media.map(m => m.lid + m.name)]) : '';
     return b.length + ':' + hash32(b) + '|' + t.length + ':' + hash32(t) + '|' + (IM.doc ? (IM.rev || 0) + ':' + IM.layers.length : ''); } catch (e) { return PROJ.clean || ''; }
@@ -89,20 +83,19 @@ function projMarkClean() { PROJ.clean = projSig(); projDirtyTell(); fetch(AS_URL
 function projDirtyTell() { const d = projDirty(); if (d === PROJ.told) return; PROJ.told = d;
   try { if (window.pywebview && window.pywebview.api && window.pywebview.api.set_dirty) window.pywebview.api.set_dirty(d); } catch (e) {}
   try { const b = kShell(); if (b) b.dirty(d); } catch (e) {} }
-async function projAutoFile() {            // every 2 minutes, only while something is unsaved: the whole session into the auto-save file next to Kiru
+async function projAutoFile() {
   if (KNEST || PROJ.recover || !projDirty()) return; const sig = projSig(); if (sig === PROJ.fileSig) return;
   const F = projFile(); if (!F) return;
   asShow(true);
   try { const r = await fetch(AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(F) }); if (r.ok) PROJ.fileSig = sig; asShow(false, r.ok); } catch (e) { asShow(false, false); }
 }
-/* the small auto-save sign in the top bar: a turning ring while Kiru writes, then "Saved" for a moment */
 let asTm = 0, asT0 = 0;
 function asShow(on, ok) { const el = $('#as-ind'); if (!el) return; clearTimeout(asTm);
   if (on) { asT0 = performance.now(); el.className = 'as-ind on'; $('#as-txt').textContent = 'Saving\u2026'; return; }
   const done = () => { el.className = 'as-ind on ' + (ok === false ? 'bad' : 'done'); $('#as-txt').textContent = ok === false ? 'Not saved' : 'Saved'; asTm = setTimeout(() => { el.className = 'as-ind'; }, 1600); };
-  asTm = setTimeout(done, Math.max(0, 700 - (performance.now() - asT0))); }            // (shown for at least 0.7 s, so it can be seen)
+  asTm = setTimeout(done, Math.max(0, 700 - (performance.now() - asT0))); }
 setInterval(projAutoFile, 120000); setInterval(() => { if (!S.playing && !TL.playing) projDirtyTell(); }, 5000);
-window.addEventListener('beforeunload', e => {            // in a browser tab: the browser's own "leave this page?" box (the desktop window asks with a Windows dialog)
+window.addEventListener('beforeunload', e => {
   let test = false; try { test = !!localStorage.getItem('kiru.noRestore'); } catch (er) {}
   if (KNEST || KFRAME || test || (window.pywebview && window.pywebview.api) || !projDirty()) return; e.preventDefault(); e.returnValue = 'You have unsaved changes. Are you sure you want to close?'; return e.returnValue; });
 async function projRemember(name, F) { try { await fetch('/api/recent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, data: F, info: projInfo(F) }) }); } catch (e) {} recentPaint(); }
@@ -120,9 +113,6 @@ async function recentOpen(i) {
   try { const r = await fetch('/api/recent/' + encodeURIComponent(p.file)); if (!r.ok) throw new Error((await r.json()).error); const F = await r.json(); await projectOpen(F, p.name); }
   catch (e) { toast('That project could not be opened: ' + esc(e.message || ''), 'bad'); }
 }
-/* A saved project stays tiny: every picture inside it (Image Editor layers, overlay pictures...) is stored once as a file of its own
-   in  project_assets/  next to Kiru, and the .kiru only keeps its name. Opening a project puts the pictures back.
-   (Settings > Editing > "Keep pictures inside the project file" writes them into the .kiru instead: bigger, but one file to carry.) */
 const PROJ_ASSET = new Map();
 async function projSlim(F) {
   const jobs = [], walk = o => { if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { const v = o[k]; if (typeof v === 'string') { if (v.length > 1500 && v.startsWith('data:image/')) jobs.push([o, k, v]); } else walk(v); } };
@@ -160,7 +150,7 @@ async function projectOpen(F, name, keepDirty) {
   PROJ.recentOff = true; $('#recent').classList.add('hidden');
   if (name) projRemember(name, F);
   try { await projFat(F); } catch (e) {}
-  if (!keepDirty) { const mark = () => { PROJ.clean = projSig(); PROJ.fileSig = PROJ.clean; projDirtyTell(); }; setTimeout(mark, 1500); setTimeout(mark, 4000); }      // (once everything has settled) this is the saved state
+  if (!keepDirty) { const mark = () => { PROJ.clean = projSig(); PROJ.fileSig = PROJ.clean; projDirtyTell(); }; setTimeout(mark, 1500); setTimeout(mark, 4000); }
   if (F.v >= 2 || 'beat' in F || 'timeline' in F) {
     if (F.puppet) { try { await pupProjLoad(F.puppet); } catch (e) { toast('The Puppet part of this project could not be read.', 'bad'); } }
     if (F.animation) { try { ANI.loaded = true; await aniProjLoad(F.animation); aniDirty(); if (gMode() === 'ani') aniUI(); } catch (e) { toast('The Animation part of this project could not be read.', 'bad'); } }
@@ -171,22 +161,21 @@ async function projectOpen(F, name, keepDirty) {
     else { setAppMode(m === 'video' ? (F.timeline ? 'timeline' : 'image') : m); if (F.timeline) requestAnimationFrame(() => tlFit()); missAuto(); toast('Project opened.', 'ok'); }
   } else { PROJ.after = missAuto; if (await projLoad(F)) { PROJ.after = null; missAuto(); } }
 }
-/* ---- missing media: found again by path, by folder or by picking the files */
 const missItems = () => [...S.bin.filter(e => e.status === 'missing').map(e => ({ key: 'b:' + e.lid, name: e.name, size: e.size || 0, path: e.path || '', where: 'Beat Sync' })),
   ...TL.media.filter(m => m.status === 'missing').map(m => ({ key: 't:' + m.lid, name: m.name, size: m.size || 0, path: m.path || '', where: 'Timeline' }))];
-function missFeed(key, file) {              // file: a File, or { name, size, localPath }
-  const named = n => file.name === n ? file : file.localPath ? { ...file, name: n } : new File([file], n, { type: file.type });      // a stand-in file takes the missing one's name
+function missFeed(key, file) {
+  const named = n => file.name === n ? file : file.localPath ? { ...file, name: n } : new File([file], n, { type: file.type });
   if (key[0] === 'b') { const e = S.binById[key.slice(2)]; if (e && e.status === 'missing') addToBin(named(e.name)); }
   else { const m = TL.mediaById[key.slice(2)]; if (m && m.status === 'missing') tlImport([named(m.name)]); }
 }
-async function missLocate(folder) {         // -> how many were found
+async function missLocate(folder) {
   const items = missItems(); if (!items.length) return 0;
   const j = await fetch('/api/project/locate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, folder: folder || '' }) }).then(r => r.json());
   if (j.error) throw new Error(j.error);
   let n = 0; for (const it of items) { const f = (j.found || {})[it.key]; if (f) { n++; missFeed(it.key, { name: it.name, size: f.size, localPath: f.path }); } }
   return n;
 }
-async function missAuto() {                 // after opening: silently take what is still at its old place, then ask for the rest
+async function missAuto() {
   try { await missLocate(''); } catch (e) {}
   setTimeout(() => { if (missItems().length) missOpen(); }, 500);
   for (const t of [1500, 6000]) setTimeout(() => { try { bgrStartAll(); } catch (e) {} }, t);
@@ -214,12 +203,12 @@ $('#miss-scan').onclick = async () => {
   $('#miss-busy').classList.add('hidden'); setTimeout(missPaint, 300);
 };
 setInterval(() => { if (!$('#miss').classList.contains('hidden')) missPaint(); }, 1200);
-async function projLoad(P) {            // -> true when the edit is on screen
+async function projLoad(P) {
   if (!P || P.app !== 'kiru' || !P.song || !P.an || !Array.isArray(P.macros)) { toast('That file is not a Kiru project.', 'bad'); return false; }
   let chk = { song: false, clips: {} };
   try { chk = await fetch('/api/project/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song: P.song.id, clips: (P.bin || []).map(e => e.id).filter(Boolean) }) }).then(r => r.json()); } catch (e) {}
   if (chk.song && (P.song.peaks || []).length) { projApply(P, P.song, chk.clips || {}); return true; }
-  if (P.song.path) {                       // the song is still where it was: load it straight from there
+  if (P.song.path) {
     try { const fd = new FormData(); fd.append('local_path', P.song.path);
       const r = await fetch('/api/song', { method: 'POST', body: fd }), j = await r.json();
       if (r.ok && Math.abs(j.duration - P.song.duration) <= 1.0) { projApply(P, j, chk.clips || {}); return true; } } catch (e) {}
@@ -287,24 +276,24 @@ $('#file-proj').onchange = async ev => { const f = ev.target.files[0]; ev.target
   let F = null; try { F = JSON.parse(await f.text()); } catch (e) { toast('Could not read that project file.', 'bad'); return; }
   await projectOpen(F, f.name); };
 $('#g-save').onclick = () => projectSave(); $('#g-open').onclick = () => $('#file-proj').click();
-window.addEventListener('keydown', e => {                 // Ctrl+S / Ctrl+O in every editor
+window.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return; const k = e.key.toLowerCase();
   if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); projectSave(); }
   else if (k === 'o' && !document.querySelector('.overlay:not(.hidden)')) { e.preventDefault(); e.stopImmediatePropagation(); $('#file-proj').click(); }
 }, true);
-(function projOffer() {                 // on start: offer the autosaved edit
+(function projOffer() {
   let rec = null; try { if (localStorage.getItem('kiru.noRestore')) return; rec = JSON.parse(localStorage.getItem(PROJ_KEY) || 'null'); } catch (e) {}
   if (!rec || !rec.P || !rec.P.song) return;
   const P = rec.P, mins = Math.max(0, Math.round((Date.now() - (rec.saved || 0)) / 60000));
   const ago = mins < 1 ? 'just now' : mins < 60 ? mins + ' min ago' : mins < 1440 ? Math.round(mins / 60) + ' h ago' : Math.round(mins / 1440) + ' days ago';
   $('#rs-sub').textContent = `${P.song.name} · ${(P.bin || []).length} clip${(P.bin || []).length === 1 ? '' : 's'} · saved ${ago}`;
-  $('#restore').classList.remove('hidden'); PROJ.busy = true;                 // do not overwrite the autosave until you decide
+  $('#restore').classList.remove('hidden'); PROJ.busy = true;
   $('#rs-yes').onclick = async () => { $('#restore').classList.add('hidden'); closeWelcome(); PROJ.busy = false; PROJ.last = JSON.stringify(P); await projLoad(P); };
   $('#rs-no').onclick = () => { $('#restore').classList.add('hidden'); PROJ.busy = false; };
 })();
 $('#recent-x').onclick = () => { PROJ.recentOff = true; $('#recent').classList.add('hidden'); };
 $('#recent-list').onclick = e => { const b = e.target.closest('.rc-it'); if (b) recentOpen(+b.dataset.i); };
-(async function projRecoverOffer() {            // on start: did Kiru crash with unsaved work? Then its auto-save file is still there
+(async function projRecoverOffer() {
   PROJ.clean = projSig();
   let test = false; try { test = !!localStorage.getItem('kiru.noRestore') && !localStorage.getItem('kiru.testRecover'); } catch (e) {}
   let a = null; try { a = test || KNEST ? null : await fetch(AS_URL).then(r => r.json()); } catch (e) {}
@@ -319,7 +308,6 @@ $('#recent-list').onclick = e => { const b = e.target.closest('.rc-it'); if (b) 
     PROJ.recover = false; };
   $('#rcv-no').onclick = () => { $('#recover').classList.add('hidden'); PROJ.recover = false; fetch(AS_URL, { method: 'DELETE' }).catch(() => {}); recentPaint(); };
 })();
-/* ---- markers + audio + export controls ---- */
 $('#mk-add').onclick = () => addMarker(); $('#mk-cut').onclick = cutAtMarkers; $('#mk-clear').onclick = () => { S.markers = []; paintMarkers(); autosaveSoon(); };
 $('#mk-list').onclick = e => { const b = e.target.closest('button'); if (!b) return; const t = S.markers[+b.dataset.i]; if (e.shiftKey) delMarker(t); else { pause(); seek(t); } };
 function paintExport() {
@@ -351,6 +339,5 @@ $('#lk-segs').onclick = e => { const b = e.target.closest('[data-g]'); if (b) { 
   if (e.target.id === 'lk-one' && confirm('Use one look for the whole edit?\n\nThe look of the part you have selected is kept and used everywhere.')) { const L = lookEdit(); for (const k of LOOK_KEYS) S.polish.look[k] = L[k]; delete S.polish.look.segs; paintLook(); autosaveSoon(); } };
 let autosaveTm = 0;
 function autosaveSoon() { clearTimeout(autosaveTm); autosaveTm = setTimeout(() => { if (typeof autosaveNow === 'function') autosaveNow(); }, 1500); }
-/* ---------------------------------------------------------------- text + shape layers draw themselves */
 const imFont = t => `${t.italic ? 'italic ' : ''}${t.weight || (t.bold ? '700' : '400')} ${t.size}px "${t.font}"`;
 const imRGBA = (hex, a) => { const c = hexRGB(hex); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };

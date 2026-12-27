@@ -10,9 +10,6 @@ import uuid
 from .config import BASE_DIR, log, WORK_DIR
 from .helpers import spare_name, _fnum, _rm, NO_WINDOW, run
 
-# ---------------------------------------------------------------------------
-# librosa (imported lazily - it's slow; warmed up in the background on start)
-# ---------------------------------------------------------------------------
 _librosa = None
 _librosa_lock = threading.Lock()
 
@@ -21,7 +18,7 @@ def get_librosa():
     global _librosa
     with _librosa_lock:
         if _librosa is None:
-            import librosa  # noqa
+            import librosa
             _librosa = librosa
     return _librosa
 
@@ -38,11 +35,8 @@ def warm_up_librosa():
         BOOT["warm"] = True
 
 
-# ---------------------------------------------------------------------------
-# Song analysis
-# ---------------------------------------------------------------------------
-PEAK_DIR = os.path.join(BASE_DIR, "_cache", "waveforms")      # waveforms survive a restart: a file that was imported once is not decoded again
-PEAK_LOW = 25                                                 # values per second of the small waveform (the full one has 100)
+PEAK_DIR = os.path.join(BASE_DIR, "_cache", "waveforms")
+PEAK_LOW = 25
 
 
 def _peak_key(path):
@@ -111,7 +105,7 @@ def _decode_peaks(path):
     import numpy as np
     sr = 8000
     bucket = sr // 100
-    step = bucket * 4 * 6000                    # one minute of sound at a time
+    step = bucket * 4 * 6000
     proc = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     parts, samples, rest = [], 0, b""
@@ -138,7 +132,7 @@ def _decode_peaks(path):
     return peaks, sr / bucket, samples / sr
 
 
-AFX_TAPS = (1.0, 1.53, 2.11, 2.87, 3.71, 4.63)      # the reverb's echoes: each one later (times the first delay) and quieter
+AFX_TAPS = (1.0, 1.53, 2.11, 2.87, 3.71, 4.63)
 
 
 def parse_afx(a):
@@ -176,7 +170,7 @@ def afx_filter(a):
     return "," + ",".join(f) if f else ""
 
 
-MACRO_MIN_SEC = 4.0      # a Macro Section is never shorter than this (or 8 beats)
+MACRO_MIN_SEC = 4.0
 
 
 def label_macros(energy):
@@ -212,7 +206,7 @@ def novelty_bounds(sync, ibi, min_len, half=8):
     n = sync.shape[1]
     if n < 2 * half + 2:
         return []
-    d = np.empty((n, n), dtype=sync.dtype)          # beat-to-beat distances, a block of rows at a time: all at once is features x beats x beats (gigabytes for a long song)
+    d = np.empty((n, n), dtype=sync.dtype)
     for r0 in range(0, n, 64):
         d[r0:r0 + 64] = np.linalg.norm(sync[:, r0:r0 + 64, None] - sync[:, None, :], axis=0)
     S = np.exp(-(d ** 2) / (np.median(d ** 2) + 1e-9))
@@ -229,7 +223,7 @@ def novelty_bounds(sync, ibi, min_len, half=8):
     gap = max(2, int(round(min_len / max(ibi, 1e-3))))
     thr = max(0.25, nov.mean() + 0.5 * nov.std())
     picks = []
-    for i in np.argsort(-nov):           # strongest first, keep spacing
+    for i in np.argsort(-nov):
         if nov[i] < thr:
             break
         if all(abs(i - p) >= gap for p in picks):
@@ -237,7 +231,7 @@ def novelty_bounds(sync, ibi, min_len, half=8):
     return sorted(p for p in picks if gap // 2 <= p <= n - gap // 2)
 
 
-LONG_AUDIO_SEC = 300      # a range longer than this is measured a block at a time (see _long_features)
+LONG_AUDIO_SEC = 300
 
 
 def _long_features(librosa, np, y, sr, hop):
@@ -290,7 +284,7 @@ def analyze_song(path, a, b):
     if out.returncode != 0:
         raise RuntimeError("Could not decode audio: " + out.stderr[-400:])
     try:
-        try:                                       # (the file is already mono 22050 Hz: read it as it is, without the extra copies of the general loader)
+        try:
             import soundfile as _sf
             y, sr = _sf.read(wav, dtype="float32", always_2d=False)
             if y.ndim != 1 or sr != 22050:
@@ -313,13 +307,12 @@ def analyze_song(path, a, b):
         onset_env = librosa.onset.onset_strength(S=logmel, sr=sr, hop_length=hop)
     else:
         onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
-    # trim=False: the default trims "weak" beats at both ends (drops quiet intros)
     tempo, beats = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr,
                                            hop_length=hop, trim=False)
     tempo = float(np.atleast_1d(tempo)[0]) if np.size(tempo) else 0.0
     beats = np.asarray(beats, dtype=int)
     rms = rms_l if long_ else librosa.feature.rms(y=y, hop_length=hop)[0]
-    if len(beats):   # ...but no markers on silence
+    if len(beats):
         n_rms = len(rms)
         level = np.array([rms[max(0, x - 2):min(n_rms, x + 3)].mean() for x in beats])
         beats = beats[level >= 0.02 * rms.max()]
@@ -337,7 +330,14 @@ def analyze_song(path, a, b):
         beat_list = [[round(float(t) + a, 4), round(float(s), 3), bool(h)]
                      for t, s, h in zip(beat_times, strength, heavy)]
 
-    # --- Macro Sections: big energy / timbre changes, cut on beats --------
+    if len(beat_times) > 16:
+        gap = np.diff(beat_times)
+        near = gap[np.abs(gap - np.median(gap)) < 0.12 * np.median(gap)]
+        if len(near) > 0.7 * len(gap):
+            tempo = 60.0 / float(near.mean())
+            if abs(tempo - round(tempo)) < 0.25:
+                tempo = float(round(tempo))
+
     ibi = float(np.median(np.diff(beat_times))) if len(beat_times) > 1 else 0.5
     min_len = max(MACRO_MIN_SEC, 8 * ibi)
     bounds = [0.0]
@@ -350,19 +350,18 @@ def analyze_song(path, a, b):
         def z(arr):
             return (arr - arr.mean(axis=1, keepdims=True)) / (arr.std(axis=1, keepdims=True) + 1e-6)
 
-        # energy weighted strongest, timbre next, harmony least
         feat = np.vstack([z(mfcc[:, :m]) / np.sqrt(13) * 1.0,
                           z(chroma[:, :m]) / np.sqrt(12) * 0.6,
                           z(rms_db[:, :m]) * 1.8])
         bsel = beats[beats < m]
-        sync = librosa.util.sync(feat, bsel, aggregate=np.median)[:, 1:]   # column j = beat j
+        sync = librosa.util.sync(feat, bsel, aggregate=np.median)[:, 1:]
         sync = median_filter(sync, size=(1, 3), mode="nearest")
         bounds += [float(beat_times[j]) for j in novelty_bounds(sync, ibi, min_len)]
     else:
         bounds += [i * 15.0 for i in range(1, int(dur // 15.0))]
     bounds = sorted(set(round(x, 4) for x in bounds if 0 <= x < dur - 0.5))
     bounds.append(round(dur, 4))
-    changed = True                      # merge anything shorter than min_len
+    changed = True
     while changed and len(bounds) > 2:
         changed = False
         for i in range(len(bounds) - 1):

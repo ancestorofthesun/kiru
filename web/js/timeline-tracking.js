@@ -1,49 +1,43 @@
-/* ================================================================ Motion tracking (Timeline)
-   A video clip carries trackers: a square that follows something in the picture. c.trk = [{ id, name, fr (source fps), w, h (the square,
-   media px), smp: { source frame index: [centre x, centre y, scale, turn (deg), ok] }, key: { index: 1 } (placed by hand), sm (smoothing 0..100), v }].
-   Samples are tied to the SOURCE frames, so trimming, moving or retiming the clip never breaks them.
-   Any other layer can follow one: c.follow = { tid, fi0 (source frame it was linked on), sc, rot }. Following writes the move into the
-   layer's own Position / Scale / Rotation (on top of its keyframes, like the Animation box), so the preview and the export are the same. */
 const MTK = { sel: null, job: null, drag: null }, MTKC = new WeakMap(), MTKS = new WeakMap();
 let MTK_DEPTH = 0;
 const mtkOwnOk = c => !!c && !c.text && !c.adj && !c.audioOnly && (tlMediaOf(c) || {}).kind === 'video';
-const mtkFi = (A, T, j) => (A.in + tlSrcOff(A, j / FPS)) * T.fr;                  // A-local frame -> source frame index (fractional)
+const mtkFi = (A, T, j) => (A.in + tlSrcOff(A, j / FPS)) * T.fr;
 function mtkAll() { const out = []; for (const A of TL.clips) for (const T of (A.trk || [])) out.push({ A, T }); return out; }
-function mtkFind(tid, near) {                         // the clip holding tracker tid (after a split both halves do: the one under `near`)
+function mtkFind(tid, near) {
   const hits = mtkAll().filter(h => h.T.id === tid); if (!hits.length) return null; if (hits.length === 1 || !near) return hits[0];
   const ov = h => Math.max(0, Math.min(h.A.start + h.A.dur, near.start + near.dur) - Math.max(h.A.start, near.start));
   return hits.sort((a, b) => ov(b) - ov(a))[0];
 }
-function mtkSeries(T) {                               // sorted sample indices + (smoothed) values, cached per version
+function mtkSeries(T) {
   const sig = T.v + '|' + (T.sm || 0), hit = MTKS.get(T); if (hit && hit.sig === sig) return hit;
   const idx = Object.keys(T.smp || {}).map(Number).sort((a, b) => a - b), raw = idx.map(i => T.smp[i]);
   let val = raw.map(r => r.slice(0, 4));
   const sg = (T.sm || 0) / 100 * 5;
   if (sg > 0.05 && idx.length > 2) { const R = Math.ceil(sg * 2.5);
-    const L = idx.length - 1, at = m => m < 0 ? raw[0].map((v, d) => 2 * v - raw[Math.min(L, -m)][d]) : m > L ? raw[L].map((v, d) => 2 * v - raw[Math.max(0, 2 * L - m)][d]) : raw[m];   // (mirrored through the ends: no lag there)
+    const L = idx.length - 1, at = m => m < 0 ? raw[0].map((v, d) => 2 * v - raw[Math.min(L, -m)][d]) : m > L ? raw[L].map((v, d) => 2 * v - raw[Math.max(0, 2 * L - m)][d]) : raw[m];
     val = idx.map((i, n) => { if (T.key && T.key[i]) return raw[n].slice(0, 4); let w = 0; const a = [0, 0, 0, 0];
       for (let m = n - R; m <= n + R; m++) { const im = m < 0 ? 2 * idx[0] - idx[-m > L ? L : -m] : m > L ? 2 * idx[L] - idx[Math.max(0, 2 * L - m)] : idx[m]; if (Math.abs(im - i) > R) continue;
         const q = Math.exp(-((im - i) ** 2) / (2 * sg * sg)), r = at(m); w += q; for (let d = 0; d < 4; d++) a[d] += r[d] * q; }
       return a.map(v => v / w); }); }
   const e = { sig, idx, val, raw }; MTKS.set(T, e); return e;
 }
-function mtkAt(T, fi, raw) {                          // [x, y, scale, turn] at a (fractional) source frame: between samples it blends, outside it holds
+function mtkAt(T, fi, raw) {
   const S = mtkSeries(T), I = S.idx, V = raw ? S.raw : S.val; if (!I.length) return null;
   if (fi <= I[0]) return V[0].slice(0, 4); if (fi >= I[I.length - 1]) return V[I.length - 1].slice(0, 4);
   let lo = 0, hi = I.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (I[m] <= fi) lo = m; else hi = m; }
   const q = (fi - I[lo]) / Math.max(1e-9, I[hi] - I[lo]); return [0, 1, 2, 3].map(d => V[lo][d] + (V[hi][d] - V[lo][d]) * q);
 }
-function mtkCanvas(A, T, j) {                         // the tracked point on the frame (Timeline px) on A-local frame j: { x, y, k, th, kx, ky }
+function mtkCanvas(A, T, j) {
   const v = mtkAt(T, mtkFi(A, T, j)); if (!v) return null; const g = tlGeom(A, j), a = g.rot * Math.PI / 180;
   const X = (v[0] / g.mw - g.ax) * g.Wb, Y = (v[1] / g.mh - g.ay) * g.Hb, kx = g.Wb / g.mw, ky = g.Hb / g.mh;
   return { x: g.pos[0] + X * Math.cos(a) - Y * Math.sin(a), y: g.pos[1] + X * Math.sin(a) + Y * Math.cos(a), k: v[2] * Math.sqrt(kx * ky), th: v[3] + g.rot, kx, ky, s: v[2], r: v[3], g };
 }
-function mtkJof(A, T, fi) {                           // source frame index -> the A-local frame showing it (nearest)
+function mtkJof(A, T, fi) {
   let lo = 0, hi = Math.max(0, A.dur - 1); if (mtkFi(A, T, lo) >= fi) return lo; if (mtkFi(A, T, hi) <= fi) return hi;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (mtkFi(A, T, m) <= fi) lo = m; else hi = m; }
   return Math.abs(mtkFi(A, T, lo) - fi) <= Math.abs(mtkFi(A, T, hi) - fi) ? lo : hi;
 }
-function mtkSimplify(arr, err) {                      // per-frame values -> the fewest straight-line keyframes that stay within err
+function mtkSimplify(arr, err) {
   const n = arr.length; if (!n) return null; const out = [[0, arr[0]]]; let a = 0;
   while (a < n - 1) { let b = a + 1;
     for (let e = a + 2; e < n; e++) { let ok = true; for (let m = a + 1; m < e && ok; m++) { const q = (m - a) / (e - a); ok = err(arr[m], arr[a], arr[e], q); } if (ok) b = e; else break; }
@@ -76,7 +70,6 @@ function mtkFollowBake(c, cc) {
 { const moClip0 = moClip; moClip = function (c, FW, FH, holder) { const cc = moClip0(c, FW, FH, holder); return c && c.follow && !c._trk && !MO_RAW ? mtkFollowBake(c, cc) : cc; }; }
 { const mbAt0 = mbAt; mbAt = function (c, k) { return mbAt0(c && c.follow && !c._trk ? moClip(c) : c, k); }; }
 
-/* ---- Effect Controls: Tracking */
 $('#tl-s-motion').insertAdjacentHTML('afterend', `<details class="adv" id="tl-s-trk" open><summary>Tracking <span class="tagc hidden" id="tl-trk-tag"></span></summary><div class="advbody" style="display:flex;flex-direction:column;gap:8px">
   <div id="tl-trk-own" style="display:flex;flex-direction:column;gap:7px">
     <div class="lbl">Trackers on this clip</div>
@@ -150,7 +143,6 @@ $('#tl-fol-src').addEventListener('change', e => { const c = tlSelClip(); if (!c
     c.follow = { tid, fi0: h ? mtkFi(h.A, h.T, j) : 0, sc: !!(c.follow && c.follow.sc), rot: !!(c.follow && c.follow.rot) }; }
   tlChanged(); });
 for (const [id, k] of [['#tl-fol-sc', 'sc'], ['#tl-fol-rot', 'rot']]) $(id).addEventListener('change', e => { const c = tlSelClip(); if (!c || !c.follow) return; tlPush(); c.follow = { ...c.follow, [k]: e.target.checked }; tlChanged(); });
-/* ---- tracking itself: the server follows the square frame by frame; the playhead rides along as the samples come in */
 async function mtkRun(way) {
   const A = tlSelClip(), T = A && (A.trk || []).find(t => t.id === MTK.sel); if (!T || MTK.job) return; const m = tlMediaOf(A);
   if (TL.playing) tlPause();
@@ -173,14 +165,13 @@ async function mtkRun(way) {
 }
 $('#tl-trk-fwd').onclick = () => mtkRun('fwd'); $('#tl-trk-back').onclick = () => mtkRun('back');
 $('#tl-trk-stop').onclick = () => { if (MTK.job) fetch('/api/mtrack/' + MTK.job.jid + '/stop', { method: 'POST' }); };
-/* ---- the squares in the monitor (the selected clip's trackers): the active one has handles; drag it to move, a corner to resize */
 function mtkBox(A, T, j) { const P = mtkCanvas(A, T, j); if (!P) return null; const a = P.th * Math.PI / 180, hw = T.w / 2 * P.s * P.kx, hh = T.h / 2 * P.s * P.ky;
   return { P, q: [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([u, v]) => [P.x + u * Math.cos(a) - v * Math.sin(a), P.y + u * Math.sin(a) + v * Math.cos(a)]) }; }
 function mtkDrawMon(x, s, f) {
   const A = tlSelClip(); if (!mtkOwnOk(A) || !(A.trk || []).length || $('#tl-s-trk').classList.contains('hidden') || f < A.start || f >= A.start + A.dur) return;
   const j = f - A.start; x.setTransform(s, 0, 0, s, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none';
   for (const T of A.trk) { const on = T.id === MTK.sel, B = mtkBox(A, T, j); if (!B) continue;
-    if (on) { const I = mtkSeries(T).idx; if (I.length > 2) { x.fillStyle = 'rgba(255,216,77,.55)';           // the path, a second either side
+    if (on) { const I = mtkSeries(T).idx; if (I.length > 2) { x.fillStyle = 'rgba(255,216,77,.55)';
       for (let d = -30; d <= 30; d += 2) { if (!d) continue; const jj = j + d; if (jj < 0 || jj >= A.dur) continue; const P = mtkCanvas(A, T, jj); if (P) { x.beginPath(); x.arc(P.x, P.y, 2 / s, 0, 7); x.fill(); } } } }
     const lost = (() => { const sm = T.smp[Math.round(mtkFi(A, T, j))]; return sm && !sm[4]; })();
     x.strokeStyle = on ? (lost ? '#ff6b6b' : '#ffd84d') : 'rgba(255,255,255,.55)'; x.lineWidth = (on ? 2 : 1.2) / s; x.beginPath(); B.q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke();
@@ -202,14 +193,13 @@ tlWrap.addEventListener('pointerdown', e => {
 }, true);
 tlWrap.addEventListener('pointermove', e => { const d = MTK.drag; if (!d) return; e.stopPropagation();
   const r = tlCv.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * tlW(), py = (e.clientY - r.top) / r.height * tlH();
-  const a = -d.P.th * Math.PI / 180, dx = px - d.px, dy = py - d.py, ux = dx * Math.cos(a) - dy * Math.sin(a), uy = dx * Math.sin(a) + dy * Math.cos(a);  // into the square's own axes
-  const g = d.P.g, ga = -g.rot * Math.PI / 180, mx = (dx * Math.cos(ga) - dy * Math.sin(ga)) / d.P.kx, my = (dx * Math.sin(ga) + dy * Math.cos(ga)) / d.P.ky;   // into media px
+  const a = -d.P.th * Math.PI / 180, dx = px - d.px, dy = py - d.py, ux = dx * Math.cos(a) - dy * Math.sin(a), uy = dx * Math.sin(a) + dy * Math.cos(a);
+  const g = d.P.g, ga = -g.rot * Math.PI / 180, mx = (dx * Math.cos(ga) - dy * Math.sin(ga)) / d.P.kx, my = (dx * Math.sin(ga) + dy * Math.cos(ga)) / d.P.ky;
   if (d.corner >= 0) { const sx = d.corner === 0 || d.corner === 3 ? -1 : 1, sy = d.corner < 2 ? -1 : 1;
     d.T.w = Math.max(12, d.w0 + 2 * sx * ux / (d.P.s * d.P.kx)); d.T.h = Math.max(12, d.h0 + 2 * sy * uy / (d.P.s * d.P.ky)); }
   else { d.T.smp[d.fi] = [d.v0[0] + mx, d.v0[1] + my, d.v0[2], d.v0[3], 1]; d.T.key = d.T.key || {}; d.T.key[d.fi] = 1; }
   d.T.v++; TL.dirtyTL = true; }, true);
 tlWrap.addEventListener('pointerup', e => { if (!MTK.drag) return; MTK.drag = null; e.stopPropagation(); tlChanged(); }, true);
-/* the Animations library on a Timeline clip / text (c.mo: in, out, loop, Squash hits, pivot) */
 $('#tl-s-mg').insertAdjacentHTML('beforebegin', `<details class="adv" id="tl-s-mo" open><summary>&#127916; Animations library <span class="sub">in &middot; out &middot; loop &middot; squash hits</span> <span class="tagc hidden" id="tl-mo-tag">on</span></summary><div class="advbody">${moBoxHTML('tl')}</div></details>`);
 function tlPaintMoLib(c) { const sec = $('#tl-s-mo'), ok = !!c && !c.audioOnly && !c.adj && (tlMediaOf(c) || {}).kind !== 'audio'; sec.classList.toggle('hidden', !ok); if (!ok) return;
   moPaint('tl', c.mo); $('#tl-mo-tag').classList.toggle('hidden', !moOn(c.mo)); }
@@ -232,7 +222,6 @@ $('#tl-s-mg').addEventListener('input', e => { const c = tlSelClip(), m = /^tl-m
   tlMgSet(c, sd, t, m[2] === 'n' ? +e.target.value : (m[2] === 't' ? 0 : o.n), m[2] === 'e' ? e.target.value : o.e, m[2] === 'd' ? +e.target.value : o.d); TL.dirtyTL = true; tlPaintMg(c); if (m[2] !== 'n' && m[2] !== 'd') tlPaintFx(); });
 $('#tl-s-mg').addEventListener('change', () => { TL.mgEdit = false; tlPaintFx(); tlAutosave && tlAutosave(); });
 
-/* ---- right-click menus (a clip on the timeline, or the picture in the Program monitor) ---- */
 function kMenu(x, y, items) {
   kMenuClose(); const el = document.createElement('div'); el.className = 'kmenu'; el.id = 'kmenu';
   items = items.filter((it, i) => !(it === '-' && (i === 0 || items[i - 1] === '-')));
@@ -247,16 +236,15 @@ function kMenuClose() { const el = document.getElementById('kmenu'); if (el) el.
 addEventListener('pointerdown', e => { if (!e.target.closest('#kmenu')) kMenuClose(); }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape') kMenuClose(); }, true); addEventListener('blur', kMenuClose); addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('#kmenu'))) kMenuClose(); }, { passive: true });
 function tlFxToggle(c, t) { c.fx = c.fx || []; const e = c.fx.find(x => x.t === t); if (e && e.on !== false) c.fx = c.fx.filter(x => x !== e); else if (e) e.on = true; else c.fx.push({ t, on: true, a: 50, s: 50, ...fx2Defaults(t) }); }
-function tlFrameFit(c, mode) {            // Fit: whole picture visible. Fill: no empty space. Stretch: squeezed to the frame exactly.
+function tlFrameFit(c, mode) {
   const m = tlMediaOf(c), W = tlW(), H = tlH(), mw = m.w || W, mh = m.h || H, k0 = Math.min(W / mw, H / mh);
   for (const pr of ['pos', 'scale', 'scaleW', 'scaleH', 'rot']) delete c.kf[pr];
   c.p.pos = [W / 2, H / 2]; c.p.rot = 0; c.p.anchor = 'mc'; c.p.uniform = mode !== 'stretch';
   if (mode === 'fit') c.p.scale = 100; else if (mode === 'fill') c.p.scale = Math.round(Math.max(W / (mw * k0), H / (mh * k0)) * 10000) / 100;
   else { c.p.scaleW = Math.round(W / (mw * k0) * 10000) / 100; c.p.scaleH = Math.round(H / (mh * k0) * 10000) / 100; }
 }
-/* Link / Unlink: a video clip and its sound. Linked = they move together. */
 function tlPartner(c) { return c && c.pair ? TL.clips.find(x => x.id === c.pair) || null : null; }
-function tlLinkState(c) {            // 'embedded' (sound still inside the video clip) | 'linked' | 'unlinked' | null (nothing to link)
+function tlLinkState(c) {
   const m = tlMediaOf(c) || {}; const pt = tlPartner(c);
   if (pt) return c.lk && c.lk === pt.lk ? 'linked' : 'unlinked';
   return m.kind === 'video' && m.audio && !c.audioOnly && !c.p.mute ? 'embedded' : null;
@@ -316,9 +304,8 @@ function tlClipMenu(c, x, y) {
     { label: 'Paste Attributes', ic: I('M6 4h9l3 3v13H6zM9 13l2 2 4-4'), dis: !TLCB.attr, run: () => tlPasteAttr(c) },
   ].filter(it => it === '-' || it.head || it.html || !((aOnly || c.adj) && it.dis && /Screen|Flip|Mirror|Transform|Detach|Punch|^Link|^Unlink|Speed|Slow/.test(it.label))));
 }
-/* ---- clipboard: Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D, Ripple Delete (Shift+Del), Copy / Paste Attributes */
 const TLCB = { clip: null, attr: null };
-function tlFreeTrack(kind, s, e, prefer) {          // a track of that kind with nothing between s and e: the preferred one, else the lowest, else a new one
+function tlFreeTrack(kind, s, e, prefer) {
   const rows = (kind === 'V' ? tlVRows().slice().reverse() : tlARows()), free = tr => !TL.clips.some(c => c.track === tr && c.start < e && c.start + c.dur > s);
   if (prefer && rows.includes(prefer) && free(prefer)) return prefer;
   const hit = rows.find(free); if (hit) return hit;
@@ -329,12 +316,12 @@ function tlPlaceCopy(js, start, prefer) {
   const n = JSON.parse(js), tr = tlFreeTrack(n.track[0], start, start + n.dur, prefer || n.track); if (!tr) { toast('No free track for the copy (the track limit is reached).', 'bad'); return null; }
   n.id = 'c' + (++TL.seq); n.start = Math.max(0, start); n.track = tr; delete n.pair; TL.clips.push(n); TL.sel = n.id; return n;
 }
-function tlRippleDelete(c) {            // delete + close the gap: everything after it on its track moves left, and so do the linked partners of what moves (sound stays with its picture)
+function tlRippleDelete(c) {
   tlPush(); const pr = tlPartner(c), gone = [c].concat(pr && pr.start === c.start && pr.dur === c.dur ? [pr] : []);
   TL.clips = TL.clips.filter(x => !gone.includes(x));
   const M = new Set(), add = (track, from) => { for (const x of TL.clips) if (x.track === track && x.start >= from && !M.has(x)) { M.add(x); const p = tlPartner(x); if (p && !M.has(p)) add(p.track, p.start); } };
   for (const g of gone) add(g.track, g.start + g.dur);
-  let shift = c.dur;                                    // as far as every track lets it: a moved clip never runs into one that stays
+  let shift = c.dur;
   for (const tr of new Set([...M].map(x => x.track))) { const mv = [...M].filter(x => x.track === tr), lo = Math.min(...mv.map(x => x.start));
     const stay = TL.clips.filter(x => x.track === tr && !M.has(x) && x.start < lo + c.dur).reduce((m, x) => Math.max(m, x.start + x.dur), 0); shift = Math.min(shift, lo - stay); }
   shift = Math.max(0, shift); for (const x of M) x.start -= shift;
@@ -342,17 +329,15 @@ function tlRippleDelete(c) {            // delete + close the gap: everything af
   toast(!M.size || shift === c.dur ? 'Ripple delete: the clip is gone and the gap is closed. Ctrl+Z undoes it.'
     : shift > 0 ? `Ripple delete: the gap closed by ${(shift / FPS).toFixed(2)} s, as far as it can without the linked sound and picture running into other clips.` : 'Clip deleted. The gap could not close without pulling linked sound and picture out of sync with other clips.', shift === c.dur || !M.size ? 'ok' : 'bad');
 }
-/* the copied clip also goes into Kiru's shared clipboard (a small file next to Kiru) together with what its media is, so it can be
-   pasted into another project, or into a second Kiru window: there the media is added to the Project bin (found again by its path). */
 const tlMediaDesc = m => m ? { name: m.name, kind: m.kind, size: m.size || 0, path: m.path || '', dur: m.dur, w: m.w, h: m.h, audio: !!m.audio, id: m.id || null, url: m.url || '', thumb: m.thumb || null, image: m.image || null, peakRate: m.peakRate || 0 } : null;
 function kiruClipSend(o) { try { fetch('/api/clipboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...o, at: Date.now() }) }).catch(() => {}); } catch (e) {} }
 async function kiruClipGet() { try { return await fetch('/api/clipboard').then(r => r.json()); } catch (e) { return {}; } }
-async function tlPasteShared() {            // Ctrl+V on the Timeline
+async function tlPasteShared() {
   const sh = await kiruClipGet(); let js = TLCB.clip, md = TLCB.media;
   if (sh && sh.kind === 'tl' && sh.clip && (!js || (sh.at || 0) > (TLCB.at || 0))) { js = sh.clip; md = sh.media || null; }
   if (!js) { toast('Nothing copied yet: select a clip and press Ctrl+C.', 'bad'); return; }
   const n = JSON.parse(js); let added = null;
-  if (n.mid && md && !(TL.mediaById[n.mid] && TL.mediaById[n.mid].name === md.name)) {          // its media is not in this project: use the same file if it is here already, else add it
+  if (n.mid && md && !(TL.mediaById[n.mid] && TL.mediaById[n.mid].name === md.name)) {
     let m = TL.media.find(x => x.name === md.name && (!md.size || !x.size || x.size === md.size) && x.kind === md.kind);
     if (!m) { let ok = false;
       try { const ck = await fetch('/api/project/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(md.kind === 'audio' ? { audios: [md.id].filter(Boolean) } : { clips: [md.id].filter(Boolean) }) }).then(r => r.json());
@@ -376,7 +361,6 @@ function tlClipKey(k) {
   if (k === 'v') { if (!TLCB.clip) { toast('Nothing copied yet: select a clip and press Ctrl+C.', 'bad'); return; } tlPush(); if (tlPlaceCopy(TLCB.clip, tlFrame())) tlChanged(); return; }
   if (k === 'd') { if (!c) { toast('Click a clip first, then Ctrl+D duplicates it.', 'bad'); return; } tlPush(); if (tlPlaceCopy(JSON.stringify(c), c.start + c.dur, c.track)) { tlChanged(); toast('Duplicated right after the clip.', 'ok'); } }
 }
-/* Copy / Paste Attributes: the look and the motion of a clip, without its media */
 function tlCopyAttr(c) { TLCB.attr = JSON.stringify({ p: c.p, kf: c.kf, ke: c.ke || {}, fx: c.fx || [], speed: c.speed, curve: c.curve || null, mo: c.mo || null, anim: c.anim || null, dur: c.dur });
   toast('Attributes copied: effects, colour, speed, keyframes, animation. Right-click another clip &gt; Paste Attributes.', 'ok'); }
 function tlPasteAttr(c, quiet) {
@@ -385,7 +369,7 @@ function tlPasteAttr(c, quiet) {
   if (vis && !c.text) { Object.assign(c.p, a.p, c.text ? {} : { bgr: keep.bgr }); c.fx = JSON.parse(JSON.stringify(a.fx)); }
   else if (c.text) { for (const k of ['pos', 'scale', 'rot', 'opacity', 'blend']) if (a.p[k] != null) c.p[k] = a.p[k]; }
   else { for (const k of ['volume', 'fadeIn', 'fadeOut', 'mute']) if (a.p[k] != null) c.p[k] = a.p[k]; }
-  c.kf = {}; c.ke = {}; const sc = c.dur / Math.max(1, a.dur);          // keyframes keep their place along the clip, whatever its length
+  c.kf = {}; c.ke = {}; const sc = c.dur / Math.max(1, a.dur);
   for (const pr in a.kf) { if (!vis && pr !== 'volume') continue; c.kf[pr] = a.kf[pr].map(([k, v]) => [Math.min(c.dur - 1, Math.round(k * sc)), v]).filter((e, i, A) => !i || e[0] > A[i - 1][0]);
     if (a.ke[pr]) c.ke[pr] = Object.fromEntries(Object.entries(a.ke[pr]).map(([k, v]) => [Math.min(c.dur - 1, Math.round(k * sc)), v])); }
   if (vis && a.mo) c.mo = a.mo; else delete c.mo;
@@ -393,8 +377,7 @@ function tlPasteAttr(c, quiet) {
   if (!c.text && m.kind !== 'photo') { if (a.curve && a.curve.on) c.curve = a.curve; else delete c.curve; if (a.speed !== c.speed) tlSetSpeed(clamp(a.speed, 0.1, 5)); }
   tlChanged(); if (!quiet) toast('Attributes pasted onto this clip. Ctrl+Z undoes it.', 'ok');
 }
-/* tracks: add / delete. Video tracks are numbered from the bottom (V1), so adding one in the middle renumbers the ones above it. */
-function tlTrackInsert(kind, at) {            // at = the number the new track gets (existing tracks with that number or higher move up one)
+function tlTrackInsert(kind, at) {
   const n = (kind === 'V' ? tlVRows() : tlARows()).length; if (n >= (kind === 'V' ? TL_MAXV : TL_MAXA)) { toast(`That is the most ${kind === 'V' ? 'video' : 'audio'} tracks Kiru handles (${kind === 'V' ? TL_MAXV : TL_MAXA}).`, 'bad'); return false; }
   tlPush(); const ren = t => t[0] === kind && +t.slice(1) >= at ? kind + (+t.slice(1) + 1) : t;
   for (const c of TL.clips) c.track = ren(c.track);
@@ -437,13 +420,12 @@ tlCv.addEventListener('contextmenu', e => { e.preventDefault();
   const act = TL.clips.filter(c => tlIsV(c.track) && !tlHidden(c.track) && f >= c.start && f < c.start + c.dur).sort((a, b) => TL_ROWS.indexOf(a.track) - TL_ROWS.indexOf(b.track));
   const sel = tlSelClip(), c = (sel && act.includes(sel) && inside(sel)) ? sel : (act.find(inside) || (sel && act.includes(sel) ? sel : act[0]));
   if (c) tlClipMenu(c, e.clientX, e.clientY); else toast('Nothing is on screen at the playhead to right-click.', 'bad'); });
-/* Active effects, in Effect Controls */
 $('#tl-fx-on').insertAdjacentHTML('beforeend', `<details class="adv" id="tl-s-afx" open><summary>Effects <span class="tagc hidden" id="tl-afx-n"></span></summary><div class="advbody" id="tl-afx"></div></details>`);
 $('#tl-s-afx').insertAdjacentHTML('beforebegin', `<details class="adv hidden" id="tl-frame-export"><summary>Transparent Frame Export</summary><div class="advbody"><div class="sub">Save the frame under the playhead as a full-resolution PNG. Existing clip alpha and background-removal matte are preserved.</div><label class="chk" style="margin:8px 0"><input type="checkbox" id="tl-frame-add"> Add the PNG as a separate image clip at the playhead</label><button class="btn sm primary" id="tl-frame-go">Export Frame as PNG…</button></div></details>`);
 function tlPaintAfx(c) {
   tlPaintMg(c); tlPaintMoLib(c); tlPaintTrk(c); tlPaintLib(); const box = $('#tl-afx'), sec = $('#tl-s-afx'), ok = tlFxOk(c), m = c && tlMediaOf(c); sec.classList.toggle('hidden', !ok); $('#tl-frame-export').classList.toggle('hidden', !c || c.audioOnly || !m || m.kind !== 'video'); if (!ok) return;
   const L = c.fx || [], n = L.filter(e => e.on !== false).length; $('#tl-afx-n').textContent = n; $('#tl-afx-n').classList.toggle('hidden', !n);
-  if (box.contains(document.activeElement) && document.activeElement.type === 'range' && box.dataset.sig === c.id + ':' + L.map(e => e.t).join()) {   // mid-drag: just the numbers
+  if (box.contains(document.activeElement) && document.activeElement.type === 'range' && box.dataset.sig === c.id + ':' + L.map(e => e.t).join()) {
     L.forEach((e, i) => box.querySelectorAll(`[data-fv^="${i}:"]`).forEach(v => { v.textContent = Math.round(e[v.dataset.fv.split(':')[1]]) + '%'; })); return; }
   box.dataset.sig = c.id + ':' + L.map(e => e.t).join();
   box.innerHTML = L.length ? L.map((e, i) => { const d = TL_FXDEF[e.t]; if (!d) return '';
@@ -502,8 +484,6 @@ async function tlSnapshotWithPreviewLook(c, frame, blob) {
   const fx = (c.fx || []).some(e => e && e.on !== false && TL_FXSRC.includes(e.t));
   const p = c.p || {}, grade = p.grade,
     hasLook = fx || !!grade || !!p.hue || !!p.sat || !!p.bri;
-  // An untouched clip keeps the source PNG byte-for-byte; canvas decode/encode
-  // is only needed when Kiru has a preview look to reproduce.
   if (!hasLook) return blob;
   const image = await createImageBitmap(blob);
   try {
@@ -551,7 +531,6 @@ function tlSnapshotTarget(frame) {
 }
 $('#tl-frame-go').addEventListener('click', tlExportFrame);
 $('#tl-snapshot').addEventListener('click', () => tlSaveClipSnapshot(tlSnapshotTarget(tlFrame()), tlFrame()));
-/* the picture effects on the preview (same order + numbers as tl_fx_source) */
 const tlFxC = [0, 1, 2].map(() => document.createElement('canvas'));
 let tlNoise = null, tlLeak = {}, tlMosaic = null;
 function tlFxSource(c, k, src, fullResolution = false) { TLFX_K = k; try { return tlFxSource0(c, k, src, fullResolution); } finally { TLFX_K = null; } }
@@ -562,26 +541,24 @@ function tlFxSource0(c, k, src, fullResolution) {
   for (const cv of tlFxC) if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   let A = tlFxC[0], B = tlFxC[1]; const tmp = tlFxC[2], tx = tmp.getContext('2d');
   const fresh = cv => { const x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.clearRect(0, 0, w, h); return x; };
-  const flip = () => { [A, B] = [B, A]; return fresh(A); };           // A = the new target, B = the picture so far
+  const flip = () => { [A, B] = [B, A]; return fresh(A); };
   let x = fresh(A);
   const fH = tlFx(c, 'mirror'), fV = tlFx(c, 'flipv');
   if (fH || fV) { x.translate(fH ? w : 0, fV ? h : 0); x.scale(fH ? -1 : 1, fV ? -1 : 1); }
   x.drawImage(src, 0, 0, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
-  { const gk = !c.adj && tlFx(c, 'gkey');          // Green Screen: the same distance + ramp as FFmpeg's colorkey
+  { const gk = !c.adj && tlFx(c, 'gkey');
     if (gk) { const e0 = c.fx.find(q => q.t === 'gkey'), col = /^#[0-9a-f]{6}$/i.test(e0.col || '') ? e0.col : '#00ff00', kr = parseInt(col.slice(1, 3), 16), kg = parseInt(col.slice(3, 5), 16), kb = parseInt(col.slice(5, 7), 16);
       const sim = 0.02 + gk.a * 0.58, bl = gk.s * 0.40, id = x.getImageData(0, 0, w, h), d = id.data, n3 = 255 * 255 * 3;
       for (let i = 0; i < d.length; i += 4) { const dr = d[i] - kr, dg = d[i + 1] - kg, db = d[i + 2] - kb, diff = Math.sqrt((dr * dr + dg * dg + db * db) / n3);
         const al = bl > 0.0001 ? Math.max(0, Math.min(1, (diff - sim) / bl)) : diff > sim ? 1 : 0; if (al < 1) d[i + 3] = d[i + 3] * al; }
-      const sp = (e0.sp || 0) / 100;          // Spill Suppression: the same sum as FFmpeg's despill (mix 0.5)
+      const sp = (e0.sp || 0) / 100;
       if (sp > 0 && Math.max(kg, kb) > kr) { const G = kg >= kb ? 1 : 2, O = kg >= kb ? 2 : 1;
         for (let i = 0; i < d.length; i += 4) { const sm = d[i + G] - (d[i] + d[i + O]) / 2; if (sm > 0) d[i + G] = Math.max(0, Math.trunc(d[i + G] - sm * sp)); } }
       x.putImageData(id, 0, 0); } }
-  if (tlFx(c, 'kmirror')) { x = flip(); const hw = Math.max(1, Math.floor(mw / 2)) * r;       // Mirror: the left half reflected onto the right
+  if (tlFx(c, 'kmirror')) { x = flip(); const hw = Math.max(1, Math.floor(mw / 2)) * r;
     x.drawImage(B, 0, 0, hw, h, 0, 0, w / 2, h); x.translate(w, 0); x.scale(-1, 1); x.drawImage(B, 0, 0, hw, h, 0, 0, w / 2, h); x.setTransform(1, 0, 0, 1, 0, 0); }
   if (FX2_GEO.some(t => tlFx(c, t))) { tlFx2Geo(c, k, A, w, h, mw, mh, r); x = A.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); }
   let f;
-  // Keep the post-key alpha as the authoritative matte. Pixel/color stylizers
-  // may resample or composite RGB, but must not change its soft edges.
   const ad = A.getContext('2d').getImageData(0, 0, w, h).data, preservedAlpha = new Uint8ClampedArray(ad.length / 4);
   for (let i = 0, j = 0; i < ad.length; i += 4, j++) preservedAlpha[j] = ad[i + 3];
   f = tlFx(c, 'mosaic');
@@ -589,7 +566,7 @@ function tlFxSource0(c, k, src, fullResolution) {
     if (!tlMosaic) tlMosaic = document.createElement('canvas');
     if (tlMosaic.width !== bw || tlMosaic.height !== bh) { tlMosaic.width = bw; tlMosaic.height = bh; }
     const mc = tlMosaic.getContext('2d'); mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, bw, bh); mc.imageSmoothingEnabled = true;
-    let hw = w, hh = h, hs = A;                       // halved step by step, so every block is the average of its pixels (as in the export), not one of them
+    let hw = w, hh = h, hs = A;
     while (hw / 2 >= bw && hh / 2 >= bh) { const nw = Math.max(bw, Math.round(hw / 2)), nh = Math.max(bh, Math.round(hh / 2)); tx.setTransform(1, 0, 0, 1, 0, 0); tx.globalAlpha = 1; tx.globalCompositeOperation = 'copy'; tx.imageSmoothingEnabled = true; tx.drawImage(hs, 0, 0, hw, hh, 0, 0, nw, nh); hs = tmp; hw = nw; hh = nh; }
     mc.drawImage(hs, 0, 0, hw, hh, 0, 0, bw, bh);
     const px = tmp.getContext('2d'); px.setTransform(1, 0, 0, 1, 0, 0); px.globalAlpha = 1; px.globalCompositeOperation = 'source-over'; px.clearRect(0, 0, w, h); px.imageSmoothingEnabled = false; px.drawImage(tlMosaic, 0, 0, w, h);
@@ -606,13 +583,13 @@ function tlFxSource0(c, k, src, fullResolution) {
       x.globalCompositeOperation = 'lighter'; x.drawImage(tmp, dx * r, dy * r); }
     x.globalCompositeOperation = 'source-over'; };
   f = tlFx(c, 'sharp');
-  if (f && f.a > 0) { x = flip(); x.drawImage(B, 0, 0); const K = Math.max(1, Math.round(30 * f.a)), im = x.getImageData(0, 0, w, h), d = im.data, o = new Uint8ClampedArray(d), W4 = w * 4;   // = app.py: 3x3 unsharp kernel / 20
+  if (f && f.a > 0) { x = flip(); x.drawImage(B, 0, 0); const K = Math.max(1, Math.round(30 * f.a)), im = x.getImageData(0, 0, w, h), d = im.data, o = new Uint8ClampedArray(d), W4 = w * 4;
     for (let y = 1; y < h - 1; y++) for (let X = 1; X < w - 1; X++) { const i = y * W4 + X * 4; for (let q = 0; q < 3; q++) o[i + q] = ((20 + 4 * K) * d[i + q] - K * (d[i + q - 4] + d[i + q + 4] + d[i + q - W4] + d[i + q + W4])) / 20; }
     im.data.set(o); x.putImageData(im, 0, 0); }
   f = tlFx(c, 'rgb');
   if (f && f.a > 0) { const a = Math.max(1, Math.round(f.a * 0.02 * mw)); shift(-a, a, 0); }
   f = tlFx(c, 'chroma');
-  if (f && f.a > 0) { const e = f.a * 0.012; x = flip();                 // red + green magnified a touch more than blue, from the centre
+  if (f && f.a > 0) { const e = f.a * 0.012; x = flip();
     for (const [col, kz] of [['#ff0000', 1 + 2 * e], ['#00ff00', 1 + e], ['#0000ff', 1]]) {
       tx.setTransform(1, 0, 0, 1, 0, 0); tx.globalCompositeOperation = 'source-over'; tx.clearRect(0, 0, w, h); tx.drawImage(B, 0, 0);
       tx.globalCompositeOperation = 'multiply'; tx.fillStyle = col; tx.fillRect(0, 0, w, h); tx.globalCompositeOperation = 'destination-in'; tx.drawImage(B, 0, 0);
@@ -648,11 +625,9 @@ function tlFxSource0(c, k, src, fullResolution) {
   if (preservedAlpha) { const out = A.getContext('2d').getImageData(0, 0, w, h), d = out.data; for (let i = 0, j = 0; i < d.length; i += 4, j++) d[i + 3] = preservedAlpha[j]; A.getContext('2d').putImageData(out, 0, 0); }
   return A;
 }
-/* --- Beat Sync: the selected cut's own picture */
 $('#fx-box').insertAdjacentHTML('afterend', `<details class="adv" id="mo-cut-box"><summary>&#127916; Animation &middot; in / out <span class="tagc hidden" id="mo-cut-tag">on</span></summary><div class="advbody"><div class="sub">How this cut's picture arrives and leaves: slide, scale, fade or rotate, over black. Its overlays have their own Animation box.</div>${moBoxHTML('cut')}</div></details>`);
 MO_REG.cut = { get: () => recOf(selSec()) || null, before: () => pushUndo(),
   local: () => { const s = selSec(); return s ? Math.round((S.t - S.a) * FPS - s.clipF0) : null; }, beats: () => { const s = selSec(); return s ? bsBeatsLocal(s.clipF0, Math.round(s.L)) : []; }, changed: rec => { $('#mo-cut-tag').classList.toggle('hidden', !moOn(rec.mo)); paintCutRow(selSec()); }, play: (rec, arg, ph) => moPlayCut(rec.mo, ph) };
-/* --- Beat Sync: a text / picture layer (Overlays step) */
 $('#go-anim').insertAdjacentHTML('afterend', `<div class="lbl">Animation &middot; in / out <span class="r sub">slide, scale, fade, rotate</span></div>${moBoxHTML('go')}`);
 MO_REG.go = { get: () => goSel() || null, before: () => pushUndo(), changed: () => {},
   local: o => Math.round((S.t - S.a) * FPS - o.f0), beats: o => bsBeatsLocal(o.f0, o.f1 - o.f0), 

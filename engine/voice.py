@@ -20,15 +20,9 @@ from .clips import AUDIOS
 from .look import atempo_chain
 from .shell import system_specs
 
-# ============================================================ Voice: text to speech, word timing, voice engines
-# Engines:  kokoro  - small, runs on any CPU, a 354 MB download the first time (always offered)
-#           qwen    - Qwen3-TTS in its own Python next to Kiru; only offered when the graphics card has 6 GB or more
-#           fish / gemini - cloud voices with the user's own free key (optional; the only part that needs the internet)
-# Every engine hands back plain speech at speed 1; speed and pitch are applied by FFmpeg afterwards, so they work the
-# same everywhere and can be changed later without speaking the text again.
-VO_DIR = os.path.join(BASE_DIR, "Voiceovers")                # finished voice-overs: ordinary .wav files a saved project can find again
-VO_TAKES = os.path.join(VO_DIR, "takes")                     # the untouched speech of each take + its word timing
-VOICE_CFG = os.path.join(BASE_DIR, "voice_keys.json")        # API keys and saved voices: never part of a project file
+VO_DIR = os.path.join(BASE_DIR, "Voiceovers")
+VO_TAKES = os.path.join(VO_DIR, "takes")
+VOICE_CFG = os.path.join(BASE_DIR, "voice_keys.json")
 VOICE_PREVIEW = "Hello, this is how I sound."
 KOKORO_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 KOKORO_FILES = (("kokoro-v1.0.onnx", 325532387), ("voices-v1.0.bin", 28214398))
@@ -131,7 +125,6 @@ def _install_kokoro(prog):
     prog["p"] = 1.0
 
 
-# ---------------------------------------------------------------- Qwen3-TTS: its own Python, kept apart from Kiru
 QWEN_WORKER = r'''
 import json, os, sys, wave, math, struct
 FAKE = os.environ.get("KIRU_QWEN_FAKE") == "1"
@@ -213,7 +206,7 @@ def _pipe(prog, cmd, env=None, cwd=None, span=None, label=""):
     prog["proc"] = p
     buf, last = b"", ""
 
-    def killer():                                           # Cancel works even while the tool prints nothing
+    def killer():
         while p.poll() is None:
             if prog.get("cancel"):
                 try:
@@ -254,7 +247,7 @@ def _install_qwen(prog):
     import zipfile
     d = qwen_dir()
     os.makedirs(d, exist_ok=True)
-    if os.name == "nt":                                     # Windows: a private copy of Python, nothing is installed system-wide
+    if os.name == "nt":
         pyd = os.path.join(d, "python")
         py = os.path.join(pyd, "python.exe")
         if not os.path.isfile(py):
@@ -264,7 +257,7 @@ def _install_qwen(prog):
             with zipfile.ZipFile(z) as zf:
                 zf.extractall(pyd)
             _rm(z)
-            for fn in os.listdir(pyd):                      # the embeddable Python ignores site-packages until its ._pth file says otherwise
+            for fn in os.listdir(pyd):
                 if fn.endswith("._pth"):
                     with open(os.path.join(pyd, fn), "w", encoding="utf-8") as fh:
                         fh.write("python312.zip\n.\nLib\\site-packages\nimport site\n")
@@ -351,7 +344,6 @@ def qwen_model(mode):
     return f"Qwen/Qwen3-TTS-12Hz-{size}-" + {"preset": "CustomVoice", "design": "VoiceDesign", "clone": "Base"}[mode]
 
 
-# ---------------------------------------------------------------- speaking one piece of text
 def _wav_read(path):
     """A .wav as float32 mono + its sample rate (speech engines write 16-bit or float files)."""
     import soundfile as sf
@@ -420,7 +412,7 @@ def _speak(engine, voice, text, style="", lang=""):
                 TTS["kokoro"] = Kokoro(os.path.join(VOICE_DIR, "kokoro", KOKORO_FILES[0][0]), os.path.join(VOICE_DIR, "kokoro", KOKORO_FILES[1][0]))
             k = TTS["kokoro"]
             v = voice
-            if voice.startswith("mix:"):                    # a blend of two voices: mix:af_heart:am_puck:40
+            if voice.startswith("mix:"):
                 _m, a, b, pct = (voice.split(":") + ["50"])[:4]
                 if a not in KOKORO_VOICES or b not in KOKORO_VOICES:
                     raise VoiceError("That blended voice points at voices Kokoro does not have. Remove it and blend it again.")
@@ -459,7 +451,7 @@ def _speak(engine, voice, text, style="", lang=""):
         body = {"text": text, "format": "wav", "normalize": True}
         if voice and voice != "default":
             body["reference_id"] = voice
-        if style:                                           # S2 voices take a direction in brackets in front of the line
+        if style:
             body["text"] = f"[{style}] {text}"
         hd = {"Authorization": "Bearer " + key, "Content-Type": "application/json", "model": cfg.get("fish_model") or "s2.1-pro-free"}
         try:
@@ -467,7 +459,7 @@ def _speak(engine, voice, text, style="", lang=""):
         except VoiceError as e:
             if "API key" in str(e) or "allowance" in str(e) or "Could not reach" in str(e):
                 raise
-            body.pop("format")                              # (an answer that refuses WAV: take the MP3 it sends by default)
+            body.pop("format")
             raw = _http(FISH_URL + "/v1/tts", json.dumps(body).encode("utf-8"), hd, 180, "Fish Audio")
         out = tmp + ".bin"
     elif engine == "gemini":
@@ -491,7 +483,7 @@ def _speak(engine, voice, text, style="", lang=""):
                                          {"x-goog-api-key": key, "Content-Type": "application/json"}, 180, "Gemini"))
                     d = j["candidates"][0]["content"]["parts"][0]["inlineData"]
                     raw = base64.b64decode(d["data"])
-                    if raw[:4] != b"RIFF":                  # bare 16-bit samples: give them a .wav header
+                    if raw[:4] != b"RIFF":
                         import io
                         import wave
                         rate = 24000
@@ -532,7 +524,6 @@ def _speak(engine, voice, text, style="", lang=""):
         _rm(tmp + ".wav")
 
 
-# ---------------------------------------------------------------- word timing
 _VO_WORD = re.compile(r"\S+")
 
 
@@ -572,7 +563,7 @@ def _speech_span(a, sr):
         if not loud[i]:
             run0 = i if run0 is None else run0
         elif run0 is not None:
-            if i - run0 >= 9:                               # 90 ms or more of quiet = a breath between words
+            if i - run0 >= 9:
                 gaps.append((run0 * hop, i * hop))
             run0 = None
     return i0 * hop, i1 * hop, gaps
@@ -595,15 +586,15 @@ def align_words(a, sr, text, t_off=0.0):
         cum.append(c)
     pause_len = sum(g1 - g0 for g0, g1 in gaps)
     voiced = max(1, (s1 - s0) - pause_len)
-    anchors = {}                                            # word index -> (end of that word, start of the next), samples
+    anchors = {}
     used = set()
     for g0, g1 in sorted(gaps, key=lambda g: g[0] - g[1]):
         before = sum(b - a_ for a_, b in gaps if b <= g0)
-        frac = (g0 - s0 - before) / voiced                   # how far through the spoken part this breath sits
+        frac = (g0 - s0 - before) / voiced
         best = min((i for i in brk if i not in used), key=lambda i: abs(cum[i] / total - frac), default=None)
         if best is None or abs(cum[best] / total - frac) > 0.18:
             continue
-        if any((j < best) != (anchors[j][0] < g0) for j in anchors):   # keep the order of text and sound the same
+        if any((j < best) != (anchors[j][0] < g0) for j in anchors):
             continue
         used.add(best)
         anchors[best] = (g0, g1)
@@ -693,7 +684,7 @@ def voice_generate(job, engine, voice, text, style, lang, speed, pitch, voice_na
     sents = split_sentences(text)
     if not sents:
         raise VoiceError("Type something to say first.")
-    one_call = engine in ("fish", "gemini")                 # cloud: one request for the whole script (a free allowance counts requests)
+    one_call = engine in ("fish", "gemini")
     parts, words, marks, t, sr = [], [], [], 0.0, 24000
     todo = [" ".join(sents)] if one_call else sents
     for i, s in enumerate(todo):
@@ -710,7 +701,7 @@ def voice_generate(job, engine, voice, text, style, lang, speed, pitch, voice_na
         a = a[max(0, a0 - int(0.02 * sr)):min(len(a), a1 + int(0.05 * sr))]
         ws = align_words(a, sr, s, t)
         words += ws
-        if one_call:                                        # sentence marks from the words (their full stops)
+        if one_call:
             k0 = 0
             for sx in sents:
                 n = len(_VO_WORD.findall(sx))
@@ -730,7 +721,7 @@ def voice_generate(job, engine, voice, text, style, lang, speed, pitch, voice_na
         raise VoiceError("The engine returned no sound for that text.")
     audio = np.concatenate(parts)
     peak = float(np.abs(audio).max()) or 1.0
-    audio = audio * min(4.0, 0.89 / peak)                   # every voice at the same healthy level
+    audio = audio * min(4.0, 0.89 / peak)
     os.makedirs(VO_TAKES, exist_ok=True)
     tid = uuid.uuid4().hex[:10]
     slug = re.sub(r"[^A-Za-z0-9]+", "_", " ".join(text.split()[:5]))[:32].strip("_") or "voice"
@@ -743,7 +734,6 @@ def voice_generate(job, engine, voice, text, style, lang, speed, pitch, voice_na
     return voice_render(tid, speed, pitch)
 
 
-# ---------------------------------------------------------------- the Voice API
 def _engines():
     cfg, out = voice_cfg(), []
     ks = kokoro_state()
@@ -886,7 +876,7 @@ def api_tts_voices():
         if not key:
             return jsonify({"voices": [], "error": "Paste your Fish Audio key first."})
         import urllib.parse
-        scope = request.args.get("scope") or "popular"     # popular = the community library, official = Fish Audio's own voices, mine = the voices of this account
+        scope = request.args.get("scope") or "popular"
         qs = {"page_size": 40, "page_number": max(1, int(request.args.get("page") or 1)), "sort_by": "task_count" if not q else "score"}
         if q:
             qs["title"] = q

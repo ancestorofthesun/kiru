@@ -1,7 +1,3 @@
-/* ============================================================ Tooltips for everything
-   Most controls carry their own tooltip in the page. This fills in the rest, so no button, slider, tick box or list is left
-   without one: first from the table below (by id / by what the control is), else from the label of its row. It runs again
-   whenever a panel is redrawn. */
 const TIP_ID = {
   'btn-song': 'Load the song (or a video with music) this edit is cut to. Kiru finds its beats.',
   'btn-fit': 'Zoom the waveform out so the whole selected part of the song is in view', 'mk-add': 'Drop a marker on the song at the playhead (a spot you want a cut or a hit on)',
@@ -19,7 +15,7 @@ const TIP_ID = {
   'cz-track': 'Follow an object with the censor box: draw the box once, Kiru tracks it through the cut', 'ovl-pick': 'Pick a video or picture from the bin to lay over this cut',
   'btn-playcut': 'Play only this cut', 'btn-clear': 'Take the video off this cut (the cut itself stays)', 'apply-video': 'Use this cut’s video on every cut of the section',
   'apply-speed': 'Use this cut’s speed on every cut', 'clear-section': 'Take the videos off every cut of this section', 'sec-base': 'The clip this section falls back on for cuts without a video of their own',
-  'auto-adv': 'After you place a clip, jump to the next empty cut', 'btn-back': 'Back to the Structure step',
+  'auto-adv': 'After you place a clip, jump to the next empty cut', 'btn-back': 'Back to the Parts step',
   'pulse-on': 'Thumps: the picture punches on the beat', 'pulse-int': 'How hard each thump hits', 'pulse-heavy': 'Only thump on the strong beats', 'pulse-mblur': 'Add zoom blur to each thump',
   'prate-all': 'Give every section the thump rate of this one', 'pu-play': 'Play this section with its thumps', 'tap-from': 'Where the song starts when you tap', 'tap-go': 'Tap to Sync: the song plays and you tap Space where a thump should hit',
   'pu-undo': 'Undo the last change to the thumps', 'pu-reset': 'Put this section’s thumps back on the beat grid', 'pu-autoplay': 'Play the section again after every change',
@@ -57,7 +53,7 @@ const TIP_RS = { motion: 'position, size and rotation', opacity: 'opacity', colo
 function tipFor(el) {
   const d = el.dataset || {}, tag = el.tagName, ty = el.type, parts = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   while (w.nextNode()) { const p = w.currentNode.nodeValue.replace(/\s+/g, ' ').trim(); if (p) parts.push(p); }
-  const tx = parts.join(' · ');                  // "Every beat" + "1 cut per beat" -> "Every beat · 1 cut per beat" (each part can then be translated)
+  const tx = parts.join(' · ');
   if (el.id && TIP_ID[el.id]) return TIP_ID[el.id];
   if (tag === 'BUTTON' && d.t && TIP_TR[d.t] && el.closest('#tdef, .tseg, #p-trans')) return tx.replace(/^[^A-Za-z0-9]+/, '') + ': ' + TIP_TR[d.t];
   if (d.k && TIP_K[d.k]) return TIP_K[d.k] + (ty === 'range' ? '. Drag to change it; the number next to it can be typed.' : '');
@@ -67,7 +63,7 @@ function tipFor(el) {
   if (d.go) return 'Go to this step';
   if (d.ka) return 'The key for this action: click, then press the key you want';
   if (d.o) return ({ color: 'Brush colour', bsize: 'Brush size', bop: 'Brush opacity', qsize: 'Size of the Selection Brush', qtol: 'How far the selection spreads to similar colours', tol: 'Tolerance: how similar a colour must be to be picked', contig: 'Only pick pixels that touch the one you click', all: 'Look at all layers together, not only the active one' })[d.o] || '';
-  if (el.id === 'btn-render') return 'Export: write the finished video';
+  if (el.id === 'top-export') return 'Export: write the finished video';
   if (d.fon != null || d.fxon != null) return 'Switch this effect on or off';
   if (d.fk) return 'Drag to change this effect';
   if (d.r && tag === 'BUTTON') return 'How often: ' + tx;
@@ -87,21 +83,29 @@ function tipFor(el) {
 }
 function tipFill() {
   for (const el of document.querySelectorAll('button, input[type=range], input[type=checkbox], input[type=color], input[type=number], select, summary, .crow')) {
-    if (el.title) continue; let has = false;
+    if (el.title || el.dataset.tip != null) continue; let has = false;
     for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) { if (e.title) { has = true; break; } if (e.classList.contains('srow') || e.classList.contains('set-row') || e.classList.contains('bigrow')) break; }
     if (has) continue; const t = tipFor(el); if (t) el.title = t; }
 }
 { let tm = 0; const run = () => { tm = 0; try { tipFill(); } catch (e) {} };
   new MutationObserver(() => { if (!tm) tm = setTimeout(run, 140); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] }); setTimeout(run, 600); }
 
-/* ============================================================ Welcome tour: one step per tool, shown once on the very first start
-   (a dimmed window with a light on the Beat Sync / Timeline / Image buttons). Settings > Welcome tour shows it again. */
-const TOUR = { i: 0, on: false, steps: [
-  { sel: '#appmode [data-m=video]', t: 'Beat Sync', b: 'Start here. Give Kiru a song and your clips: it finds every beat and lines your clips up with it, so your edit is on the music from the first try.' },
-  { sel: '#appmode [data-m=timeline]', t: 'Timeline', b: 'The full multi-track editor: tracks, keyframes, effects, green screen and text. One click sends a Beat Sync edit here to refine it by hand.' },
-  { sel: '#appmode [data-m=image]', t: 'Image Editor', b: 'Layers, cut-outs, text and templates for thumbnails and posters. "From a picture" rebuilds any poster as layers you can edit.' },
-  { sel: '#appmode [data-m=puppet]', t: 'Puppet', b: 'Cut any character into pieces and make it dance: ready-made moves that follow the beat, or your own poses with smooth movement in between.' },
-  { sel: '#appmode [data-m=animation]', t: 'Animation', b: 'Whole scenes and music videos: your pictures, puppets and props bounce, roll by and travel, all on the beat of your song.' }] };
+const HINT = { el: null, tm: 0, box: null };
+function hintHide() { clearTimeout(HINT.tm); const e = HINT.el; if (e) { if (!e.title) e.title = e.dataset.tip || ''; delete e.dataset.tip; } HINT.el = null; if (HINT.box) HINT.box.classList.remove('on'); }
+function hintShow(e) {
+  const shown = e.dataset.tipnow, b = HINT.box || (HINT.box = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'hint-card' }))); b.dataset.noi18n = '';
+  let t = shown.replace(/\s+/g, ' ').trim(), key = ''; const k = /\s*\(((?:Ctrl|Shift|Alt|Space|F\d|Esc|Del|[A-Z←→])(?:\s?\+\s?[A-Za-z0-9]+)*)\)/.exec(t); if (k) { key = k[1]; t = t.replace(k[0], ''); }
+  const m = /^(.{2,46}?)(?:: | \u2014 |\. |： |。)(.+)$/.exec(t), name = m ? m[1] : t.length < 60 ? t : '', rest = m ? m[2] : t.length < 60 ? '' : t;
+  b.innerHTML = `${name ? `<b><span>${esc(name)}</span>${key ? `<kbd>${esc(key)}</kbd>` : ''}</b>` : ''}${rest ? `<p>${esc(rest.charAt(0).toUpperCase() + rest.slice(1))}</p>` : ''}`;
+  b.classList.add('on'); const r = e.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight, up = r.top - h - 8 > 6;
+  b.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; b.style.top = (up ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8)) + 'px';
+}
+document.addEventListener('pointerover', ev => { if (ev.pointerType === 'touch') return; const e = ev.target.closest && ev.target.closest('[title],[data-tip]'); if (e === HINT.el) return; hintHide(); if (!e || !e.title || e.tagName === 'IFRAME') return;
+  const rec = I18N.attrs.get(e), src = rec && rec.title ? rec.title.src : e.title; HINT.el = e; e.dataset.tipnow = e.title; e.dataset.tip = src; e.title = ''; if (e.title === '' && e.dataset.tipnow.trim() === (e.innerText || '').trim()) return; HINT.tm = setTimeout(() => { if (HINT.el === e && e.isConnected) hintShow(e); }, 420); });
+for (const n of ['pointerdown', 'keydown', 'wheel', 'blur']) window.addEventListener(n, hintHide, { capture: true, passive: true });
+document.addEventListener('pointerleave', hintHide);
+
+const TOUR = { i: 0, on: false, steps: [['video', 'start'], ['timeline', 'timeline'], ['image', 'image'], ['puppet', 'puppet'], ['animation', 'animation'], ['downloads', 'downloads']].map(([m, g]) => ({ sel: `#appmode [data-m=${m}]`, g, t: m === 'video' ? 'Beat Sync' : GUIDE[g][1], b: GUIDE[g][2] })) };
 function tourPaint() {
   const st = TOUR.steps[TOUR.i], el = document.querySelector(st.sel), r = el ? el.getBoundingClientRect() : { left: 20, top: 20, width: 80, height: 30 }, pad = 6;
   const hole = $('#tour-hole'), card = $('#tour-card');
@@ -119,18 +123,14 @@ $('#tour-back').onclick = () => { if (TOUR.i > 0) { TOUR.i--; tourPaint(); } };
 $('#tour-skip').onclick = tourEnd;
 window.addEventListener('resize', () => { if (TOUR.on) tourPaint(); });
 document.addEventListener('keydown', e => { if (!TOUR.on) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); tourEnd(); } else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); $('#tour-next').click(); } else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); $('#tour-back').click(); } }, true);
-setTimeout(() => { let seen = true, test = false; try { seen = !!localStorage.getItem('kiru.tour'); test = !!localStorage.getItem('kiru.noRestore'); } catch (e) {}
-  const busy = [...document.querySelectorAll('.overlay:not(.hidden), .modal:not(.hidden)')].some(o => o.id !== 'tour' && o.getClientRects().length);
-  if (!seen && !test && !busy && !KNEST) tourStart(); }, 1800);
 $('#set-guide').onclick = () => { setClose(); openHelp(); };
 $('#set-about').onclick = () => { setClose(); openHelp('about'); };
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#settings').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); setClose(); } }, true);
 
-/* ---------------------------------------------------------------- preview volume + output device */
-const songTrim = lufs => lufs == null || lufs < -60 ? 1 : Math.min(1, Math.pow(10, (-17 - lufs) / 20));      // most music is mastered at -14 to -6 LUFS: played raw it jumps out at you
+const songTrim = lufs => lufs == null || lufs < -60 ? 1 : Math.min(1, Math.pow(10, (-17 - lufs) / 20));
 let monTrim = 1;
 const monVol = () => SET.mute ? 0 : clamp(SET.vol, 0, 100) / 100;
-function masterOut(ctx) {            // everything Kiru plays goes through one gain per audio context: the preview volume
+function masterOut(ctx) {
   if (!ctx._kOut) { ctx._kOut = ctx.createGain(); ctx._kOut.gain.value = monVol() * (ctx === actx ? monTrim : 1); ctx._kOut.connect(ctx.destination); }
   return ctx._kOut;
 }
@@ -144,12 +144,12 @@ function volApply() {
 }
 for (const id of ['#g-vol', '#set-vol']) $(id).addEventListener('input', e => { SET.vol = +e.target.value; SET.mute = false; volApply(); setSave(); });
 $('#g-mute').onclick = () => { SET.mute = !SET.mute; if (!SET.mute && SET.vol <= 0) SET.vol = 60; volApply(); setSave(); };
-function audApplyOut() {             // send the sound to the chosen output device (Chromium / WebView2: setSinkId)
+function audApplyOut() {
   const id = SET.out || '';
   for (const c of [actx, TL.actx]) if (c && typeof c.setSinkId === 'function') c.setSinkId(id).catch(() => {});
   for (const el of document.querySelectorAll('audio, video')) if (typeof el.setSinkId === 'function') el.setSinkId(id).catch(() => {});
 }
-async function audList(ask) {        // fill the two device lists. Names are only given once the microphone has been allowed
+async function audList(ask) {
   const md = navigator.mediaDevices, note = $('#set-aud-note');
   if (!md || !md.enumerateDevices) { note.textContent = 'This window cannot list audio devices, so Kiru uses the system default for both.'; return; }
   if (ask) { try { const st = await md.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
@@ -168,18 +168,17 @@ $('#set-out').onchange = e => { SET.out = e.target.value; setSave(); audApplyOut
 $('#set-mic').onchange = e => { SET.mic = e.target.value; setSave(); micMeter(true); };
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (!$('#settings').classList.contains('hidden')) audList(false); });
 const micGet = async () => { const md = navigator.mediaDevices;
-  if (SET.mic) { try { return await md.getUserMedia({ audio: { deviceId: { exact: SET.mic } } }); } catch (e) { /* unplugged: the default one */ } }
+  if (SET.mic) { try { return await md.getUserMedia({ audio: { deviceId: { exact: SET.mic } } }); } catch (e) {  } }
   return md.getUserMedia({ audio: true }); };
 const MIC = { stream: null, ctx: null, raf: 0 };
-async function micMeter(on) {        // a small level bar in Settings: proof that the chosen microphone hears you
+async function micMeter(on) {
   cancelAnimationFrame(MIC.raf); if (MIC.stream) { MIC.stream.getTracks().forEach(t => t.stop()); MIC.stream = null; } if (MIC.ctx) { MIC.ctx.close().catch(() => {}); MIC.ctx = null; }
   $('#set-mic-lvl').style.width = '0%'; const my = MIC.tok = (MIC.tok || 0) + 1; if (!on || VO.rec) return;
   try { const st = await micGet(); if (my !== MIC.tok) { st.getTracks().forEach(t => t.stop()); return; } MIC.stream = st; MIC.ctx = new (window.AudioContext || window.webkitAudioContext)(); const an = MIC.ctx.createAnalyser(); an.fftSize = 512; MIC.ctx.createMediaStreamSource(MIC.stream).connect(an);
     const buf = new Uint8Array(an.fftSize); const tick = () => { an.getByteTimeDomainData(buf); let pk = 0; for (const v of buf) pk = Math.max(pk, Math.abs(v - 128)); $('#set-mic-lvl').style.width = Math.min(100, pk / 128 * 160) + '%'; MIC.raf = requestAnimationFrame(tick); }; tick();
-  } catch (e) { /* not allowed: the note already says so */ }
+  } catch (e) {  }
 }
 
-/* ---------------------------------------------------------------- Timeline: Record Voiceover */
 const VO = { rec: null, chunks: [], stream: null, f0: 0, t0: 0, tm: 0, n: 0 };
 async function voStart() {
   if (!navigator.mediaDevices || !window.MediaRecorder) { toast('Recording is not available in this window.', 'bad'); return; }
@@ -193,7 +192,7 @@ async function voStart() {
   $('#tl-vo').classList.add('rec'); clearInterval(VO.tm);
   VO.tm = setInterval(() => { const sec = (performance.now() - VO.t0) / 1000; $('#tl-vo-lab').textContent = 'Stop  ' + Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0'); }, 200);
   $('#tl-vo-lab').textContent = 'Stop  0:00';
-  if (!TL.playing && TL.clips.length) tlPlay();                     // the edit plays while you speak (headphones keep it out of the recording)
+  if (!TL.playing && TL.clips.length) tlPlay();
   toast('Recording. Speak now &mdash; click <b>Stop</b> when you are done.' + (TL.clips.some(c => !c.p.mute) ? ' Wear headphones so the timeline\'s own sound is not recorded too.' : ''), 'ok');
 }
 function voStop() { if (VO.rec && VO.rec.state !== 'inactive') VO.rec.stop(); }
@@ -224,7 +223,6 @@ $('#tl-clear').onclick = () => {
   toast('Timeline cleared. <b>Ctrl+Z</b> brings it back.', 'ok');
 };
 
-/* ---------------------------------------------------------------- quick colours: every colour box in Kiru opens this first */
 const KP_BASE = ['#ffffff', '#000000', '#ff3b30', '#ff9500', '#ffd60a', '#34c759', '#00c7be', '#32ade6', '#0a84ff', '#5e5ce6', '#bf5af2', '#ff2d92',
   '#6ef0d0', '#8b7bff', '#ffd34d', '#ff6b81', '#c0c0c8', '#6b6b78', '#3a2a1e', '#f5e6c8', '#7a1f2b', '#0f3d2e', '#10224a', '#2a1140'];
 

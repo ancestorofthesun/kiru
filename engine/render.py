@@ -9,24 +9,18 @@ from . import config
 from .config import _env_num, FPS, WORK_DIR
 from .helpers import _fnum, run
 
-# ---------------------------------------------------------------------------
-# Renderer
-# ---------------------------------------------------------------------------
 NVENC_ARGS = ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr",
               "-cq", "19", "-b:v", "0", "-maxrate", "40M", "-bufsize", "80M",
               "-profile:v", "high", "-pix_fmt", "yuv420p"]
 X264_ARGS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
              "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
-# Each section is one FFmpeg input = one open video decoder. Above this many
-# sections the render is split into chunks so RAM stays bounded (4K phone
-# footage x 100+ decoders would need several GB), then joined losslessly.
 CHUNK_SECTIONS = 20
-CHUNK_SECONDS = _env_num("KIRU_CHUNK_S", 120)      # ... and never a piece longer than this: a 30-minute edit is 15 short FFmpeg jobs, not one huge one
-JOIN_AT = 0.94                                      # share of the progress bar for the pieces; the rest is the join
+CHUNK_SECONDS = _env_num("KIRU_CHUNK_S", 120)
+JOIN_AT = 0.94
 DECODER_THREADS = "4"
-SEEK_MARGIN = 0.2      # seek this much early so the frame just before the start is kept
-MIN_SPEED, MAX_SPEED = 0.05, 200.0     # Velocity limits (the browser preview tops out at 16x)
+SEEK_MARGIN = 0.2
+MIN_SPEED, MAX_SPEED = 0.05, 200.0
 
 _nvenc_ok = None
 
@@ -45,7 +39,7 @@ def nvenc_available():
     return _nvenc_ok
 
 
-SQUARE_PX = "scale='trunc(iw*sar/2)*2':'trunc(ih/2)*2':flags=bicubic,setsar=1"   # anamorphic -> square pixels first
+SQUARE_PX = "scale='trunc(iw*sar/2)*2':'trunc(ih/2)*2':flags=bicubic,setsar=1"
 
 
 def parse_mo(mo, L):
@@ -69,7 +63,7 @@ def parse_mo(mo, L):
             return None
     vis = mo.get("vis") if isinstance(mo.get("vis"), list) and len(mo.get("vis")) == 2 else [0, L - 1]
     out = {"blur": bool(mo.get("blur")), "dx": keys(mo.get("dx")), "dy": keys(mo.get("dy")), "sc": keys(mo.get("sc")), "rot": keys(mo.get("rot")),
-           "sx": keys(mo.get("sx")), "sy": keys(mo.get("sy")),                       # squash and stretch (width / height apart)
+           "sx": keys(mo.get("sx")), "sy": keys(mo.get("sy")),
            "fi": ramp(mo.get("fi")), "fo": ramp(mo.get("fo")), "vis": (int(_fnum(vis[0], 0, 0, 1e7)), int(_fnum(vis[1], L - 1, 0, 1e7)))}
     for q in ("sc", "sx", "sy"):
         if out[q]:
@@ -105,10 +99,9 @@ def ov_mb_k(mo, w, h, L):
     return max(1, min(MB_KMAX, _math.ceil(worst * OV_MB_A / (max(config.OUTPUT_W, config.OUTPUT_H) / 140.0))))
 
 
-OV_MB_A = 0.7          # Animation box Motion blur: shutter (part of a frame)
+OV_MB_A = 0.7
 
 
-# In front of every turn: a clear margin, so the picture's own border is blended into what is under it (without it, it is a staircase)
 TURN_PAD = "pad=iw+4:ih+4:2:2:color=black@0"
 
 
@@ -120,7 +113,7 @@ def mo_squash(mo, w, h, k0, dk=0.0):
     mx = max([v for _, v in (mo.get("sx") or [])] + [1.0])
     my = max([v for _, v in (mo.get("sy") or [])] + [1.0])
     PW, PH = int(_math.ceil(w * mx / 2) * 2) + 4, int(_math.ceil(h * my / 2) * 2) + 4
-    Kn = f"(on-1+{k0}+{dk:.5f})"                         # (perspective knows its frame count, not the time)
+    Kn = f"(on-1+{k0}+{dk:.5f})"
     SX, SY = f"max(0.02,{mo_expr(mo.get('sx'), Kn, 1.0)})", f"max(0.02,{mo_expr(mo.get('sy'), Kn, 1.0)})"
     X0, X1 = f"{PW / 2:.3f}-{PW / 2:.3f}*({SX})", f"{PW / 2:.3f}+{PW / 2:.3f}*({SX})"
     Y0, Y1 = f"{PH / 2:.3f}-{PH / 2:.3f}*({SY})", f"{PH / 2:.3f}+{PH / 2:.3f}*({SY})"
@@ -132,8 +125,6 @@ def mo_squash(mo, w, h, k0, dk=0.0):
 def mo_filters(mo, w, h, k0, N, dk=0.0, glide=True):
     """(filters for the element's own RGBA stream w x h, x expression, y expression, enable expression) for an animated element.
     The x / y expressions are the shift of its CENTRE; the caller adds where the centre rests. k0 = frames of it already played."""
-    # the frame number comes from the timestamp (streams here tick once per frame from 0): `n` is not safe, overlay counts
-    # it from 1 in some FFmpeg builds and from 0 in others
     Kn = f"(floor(t*{FPS}+0.5)+{k0})" if k0 else f"floor(t*{FPS}+0.5)"
     Kv = Kn
     if dk:
@@ -141,15 +132,14 @@ def mo_filters(mo, w, h, k0, N, dk=0.0, glide=True):
     f, w, h = mo_squash(mo, w, h, k0, dk)
     if mo["rot"]:
         D = int(_math.ceil(_math.hypot(w, h) / 2) * 2)
-        # (turned on premultiplied colour: no fringe on see-through edges)
         f += f",premultiply=inplace=1,{TURN_PAD},rotate=a='({mo_expr(mo['rot'], Kn)})*PI/180':ow={D}:oh={D}:c=black@0:bilinear=1,unpremultiply=inplace=1"
         w, h = D, D
     if mo["sc"]:
         big = max(v for _, v in mo["sc"])
-        if glide and big <= 1.6 and w * h * big * big < 1.0e6:       # resized to a fraction of a pixel on a canvas that keeps its size: a slow pulse glides
+        if glide and big <= 1.6 and w * h * big * big < 1.0e6:
             fz, w, h = mo_squash({"sx": mo["sc"], "sy": mo["sc"]}, w, h, k0, dk)
             f += ",premultiply=inplace=1" + fz + ",unpremultiply=inplace=1"
-        else:                                            # (it grows far beyond its size: a canvas for that would be huge)
+        else:
             S = mo_expr(mo["sc"], Kn, 1.0)
             f += f",scale=w='max(2,trunc({w}*({S})/2)*2)':h='max(2,trunc({h}*({S})/2)*2)':eval=frame:flags=bicubic"
     for kind, r in (("in", mo["fi"]), ("out", mo["fo"])):
@@ -157,7 +147,7 @@ def mo_filters(mo, w, h, k0, N, dk=0.0, glide=True):
             continue
         a, n = r[0] - k0, r[1]
         if a + n <= 0 and kind == "in":
-            continue                                   # (this part starts after the fade-in is over)
+            continue
         if a < 0:
             n, a = max(1, n + a), 0
         f += f",fade=t={kind}:s={a}:n={n}:alpha=1"
@@ -222,12 +212,11 @@ def bs_free_picture(s, L, src, ref, dk=0.0):
     k0 = s.get("kof", 0)
     Kn = f"(floor(t*{FPS}+0.5)+{k0})" if k0 else f"floor(t*{FPS}+0.5)"
     Kl = f"floor(t*{FPS}+0.5)"
-    Kv = Kn                                              # (whether it shows: by the frame itself, never by a sub-frame moment)
-    if dk:                                               # a sub-frame moment (motion blur): the move is read between frames
+    Kv = Kn
+    if dk:
         Kn, Kl = f"({Kn}+{dk:.5f})", f"({Kl}+{dk:.5f})"
     Zexp = f"({z0:.5f}+({z1 - z0:.5f})*clip({Kl}/{max(1, L - 1)},0,1))" if abs(z1 - z0) > 1e-6 else f"{z0:.5f}"
     zf = lambda kk: z0 + (z1 - z0) * min(1.0, max(0.0, kk / max(1, L - 1)))
-    # how much of the picture can ever be on screen: crop the (possibly huge, zoomed) picture to that, centred, so its centre stays put
     R = _math.hypot(W, H) / 2
     rv, smin_x, smin_y = 0.0, 1e9, 1e9
     for kk in range(0, L, max(1, L // 240)):
@@ -297,9 +286,37 @@ def fill_filter(mode, w, h, off=None):
     return f"{SQUARE_PX},{core},setsar=1"
 
 
+def pane_fill(p, w, h):
+    """One pane of a Duo / Triptych / Split as filters: its fill mode, mirror, where it was dragged to and its own rotation
+    (clockwise). Turned, a Crop or Stretch picture is made just big enough to keep the pane full, Fit shows all of it.
+    The page: drawFit() / turnedFit()."""
+    mode, off, turn = p["fill"], p.get("off"), p.get("turn") or 0.0
+    flip = "hflip," if p.get("mirror") else ""
+    if abs(turn) < 0.01:
+        return flip + fill_filter(mode, w, h, off)
+    a = _math.radians(turn)
+    c, s = abs(_math.cos(a)), abs(_math.sin(a))
+    quarter = {90: "transpose=clock", -90: "transpose=cclock", 180: "hflip,vflip", -180: "hflip,vflip"}.get(round(turn, 2))
+    S = 1 if quarter else 2
+    if mode == "fit":
+        ox, oy = off or (0.0, 0.0)
+        k = f"min({w * S}/(iw*{c:.6f}+ih*{s:.6f}),{h * S}/(iw*{s:.6f}+ih*{c:.6f}))"
+        turned = quarter or (f"pad=iw+4:ih+4:2:2:color=black,rotate={a:.7f}:ow='min({w * S},ceil((iw*{c:.6f}+ih*{s:.6f})/2)*2)'"
+                             f":oh='min({h * S},ceil((iw*{s:.6f}+ih*{c:.6f})/2)*2)':c=black:bilinear=1")
+        return (f"{flip}{SQUARE_PX},scale=w='max(2,trunc(iw*{k}/2)*2)':h='max(2,trunc(ih*{k}/2)*2)':flags=bicubic,{turned},"
+                f"pad={w * S}:{h * S}:(ow-iw)/2*{1 + ox:.5f}:(oh-ih)/2*{1 + oy:.5f}:color=black"
+                + (f",scale={w}:{h}:flags=area" if S > 1 else "") + ",setsar=1")
+    even = lambda v: int(_math.ceil(v - 1e-6) + 1) // 2 * 2
+    bw, bh = even((w * c + h * s) * S), even((w * s + h * c) * S)
+    if quarter:
+        return f"{flip}{fill_filter(mode, bw, bh, off)},{quarter},setsar=1"
+    return (f"{flip}{fill_filter(mode, bw + 4, bh + 4, off)},rotate={a:.7f}:ow={w * S}:oh={h * S}:c=black:bilinear=1,"
+            f"scale={w}:{h}:flags=area,setsar=1")
+
+
 FILL_FILTERS = {k: fill_filter(k, config.OUTPUT_W, config.OUTPUT_H) for k in ("stretch", "crop", "fit")}
-PANE_GAP = 6                                   # Triptych: 3 panes of 636 px with 6 px black gaps
-TRI_FITS = ("gaps", "sides", "all", "custom")  # equal thirds with gaps / sides stretch / 3 x 640 / your own widths
+PANE_GAP = 6
+TRI_FITS = ("gaps", "sides", "all", "custom")
 
 
 def tri_geometry(fit, centre_clip, custom=None):
@@ -312,13 +329,13 @@ def tri_geometry(fit, centre_clip, custom=None):
         a = round(config.OUTPUT_W / 3 / 2) * 2
         return (a, config.OUTPUT_W - 2 * a, a), 0
     if fit == "sides" and centre_clip and centre_clip.get("width") and centre_clip.get("height"):
-        cw = round(config.OUTPUT_H * centre_clip["width"] / centre_clip["height"] / 4) * 4   # its own shape at full height
+        cw = round(config.OUTPUT_H * centre_clip["width"] / centre_clip["height"] / 4) * 4
         cw = max(round(config.OUTPUT_W * 0.1875 / 4) * 4, min(round(config.OUTPUT_W * 0.8125 / 4) * 4, cw))
         side = (config.OUTPUT_W - cw) // 2
         return (side, cw, config.OUTPUT_W - cw - side), 0
-    pw = (config.OUTPUT_W - 2 * PANE_GAP) // 3 // 2 * 2                 # even pane widths; the centre takes the odd pixels
+    pw = (config.OUTPUT_W - 2 * PANE_GAP) // 3 // 2 * 2
     return (pw, config.OUTPUT_W - 2 * PANE_GAP - 2 * pw, pw), PANE_GAP
-DUO_FITS = ("gaps", "all")                     # Duo: thin gap between the two panes / no gap
+DUO_FITS = ("gaps", "all")
 
 
 def duo_geometry(left_pct, gap_on):
@@ -334,7 +351,6 @@ def split_geometry(top_pct):
     return (a, config.OUTPUT_H - a), 0
 
 
-# ---------------------------------------------------------------------------- Cards & Frames (Beat Sync)
 CARD_SHAPES = ("rect", "circle", "heart", "polaroid")
 CARD_ASPECTS = {"square": 1.0, "portrait": 4 / 5, "tall": 9 / 16, "wide": 16 / 9}
 CARD_BGS = ("blur", "dim", "black", "color")
@@ -357,7 +373,7 @@ def parse_card(c):
             "pz": _fnum(c.get("pz"), 100, 100, 400), "px": _fnum(c.get("px"), 0, -100, 100), "py": _fnum(c.get("py"), 0, -100, 100)}
 
 
-C3D_PAD = 4                                # (3D Layers: a see-through rim round each card, so the perspective never smears its edge)
+C3D_PAD = 4
 
 
 def parse_q3(q):
@@ -463,7 +479,7 @@ def card_art(cd, lay):
         inner.save(mp)
         ia = Image.new("RGBA", inner.size, (255, 255, 255, 0))
         ia.putalpha(inner)
-        ia.save(mp.replace("_m.png", "_ma.png"))          # (the page masks with the alpha channel)
+        ia.save(mp.replace("_m.png", "_ma.png"))
         if cd["so"] > 0:
             sh = Image.new("L", (cw + 2 * pad, ch + 2 * pad), 0)
             sh.paste(outer, (pad, pad))
@@ -599,10 +615,10 @@ def parse_topt(o):
             "mirror": o.get("mirror") if o.get("mirror") in ("v", "h") else None, "smear": bool(o.get("smear"))}
 
 
-BFLASH_ZOOM = 0.22                         # Blur flash: how far the picture pushes in at the peak (the page uses the same number)
+BFLASH_ZOOM = 0.22
 
 
-OV_SHADOW_PAD, OV_SHADOW_SIGMA, OV_SHADOW_DX, OV_SHADOW_DY = 80, 22.0, 26, 30     # floating-layer drop shadow (px at 1920 wide; the page uses the same)
+OV_SHADOW_PAD, OV_SHADOW_SIGMA, OV_SHADOW_DX, OV_SHADOW_DY = 80, 22.0, 26, 30
 
 
 def bflash_white(k, T):
@@ -618,33 +634,31 @@ def bflash_sigma(k, T):
 
 
 MULTI = ("tri", "duo", "split")
-SLIDES = {}                               # (slides, spin and zoom are camera moves now: see CAM_BASE)
+SLIDES = {}
 MOTION = ()
-XFADE = dict(slowmo="fade", slowin="fade", slowout="fade",   # types that overlap two clips
+XFADE = dict(slowmo="fade", slowin="fade", slowout="fade",
              circle="circleopen", circlep="circleopen", circlez="circleopen", circlepz="circleopen", pixel="pixelize",
              starp="fade", starz="fade", starpz="fade", diamondp="fade", diamondz="fade", diamondpz="fade",
-             fade="fade", dip="fadeblack", flashw="fadewhite", bflash="fadewhite", wipel="smoothleft", wiper="smoothright",   # plain xfade looks
+             fade="fade", dip="fadeblack", flashw="fadewhite", bflash="fadewhite", wipel="smoothleft", wiper="smoothright",
              cube="fade", flip="fade", squeeze="fade", radial="fade", star="fade", diamond="fade", mgspark="fade", mgstar="fade", mgleak="fade",
              mslam="fade", mlines="fade", mimpact="fade", **{t: "fade" for t in ("xpin", "xblinds", "xslices", "xmosaic", "xtorn", "xink", "xsplit", "xbox", "xred", "xneg", "xhalf", "xbloom", "xrgb", "xliquid",
-                                                           "xshatter", "xswing", "xtwirl", "xthru", "xwin")})   # (built by tr3_graph)
-# Camera moves: a hard cut ON the beat, the outgoing shot speeds into the move and the incoming one comes out of it
-# (the way Zoom Punch Sync works), each frame motion-blurred by averaging sub-frame positions. A trailing "p" = Punch.
+                                                           "xshatter", "xswing", "xtwirl", "xthru", "xwin")})
 CAM_BASE = ("zoomin", "zoomout", "left", "right", "up", "down", "spin", "vig")
-SHAPE_BASE = ("circle", "star", "diamond")   # shape reveals; "p" = Punch (snappy reveal, the new shot lands), "z" = Zoom (push through)
+SHAPE_BASE = ("circle", "star", "diamond")
 CAM_TYPES = tuple(b + x for b in CAM_BASE for x in ("", "p"))
-POST_ONLY = ("glitch", "punch", "zsync") + CAM_TYPES  # hard cut + effect frames around the cut
-PUNCH_ZOOM = 0.10                         # Zoom Punch (CapCut style): 100% -> 110% into the cut, back out after it
-FLICKER_ALPHA = (0.85, 0.55, 0.25)        # Brightness Flicker thump: white on the beat frame and the 2 after
-FADE_ALPHA = {-2: 0.25, -1: 0.6, 0: 0.9, 1: 0.6, 2: 0.3, 3: 0.1}   # Fade Out thump: soft dip to black around the beat
+POST_ONLY = ("glitch", "punch", "zsync") + CAM_TYPES
+PUNCH_ZOOM = 0.10
+FLICKER_ALPHA = (0.85, 0.55, 0.25)
+FADE_ALPHA = {-2: 0.25, -1: 0.6, 0: 0.9, 1: 0.6, 2: 0.3, 3: 0.1}
 
 
 TRX = ("xpin", "xblinds", "xslices", "xmosaic", "xtorn", "xink", "xsplit", "xbox", "xred", "xneg", "xhalf", "xbloom", "xrgb", "xliquid",
-       "xshatter", "xswing", "xtwirl", "xthru", "xwin")   # Transitions library (CapCut-style)
-TR3 = ("cube", "flip", "squeeze", "radial", "star", "diamond", "mgspark", "mgstar", "mgleak", "mslam", "mlines", "mimpact") + TRX   # 3D / shape / motion-graphic / manga / library transitions
-MLINES_N = 72                             # Speed Lines: wedges round the centre (the page uses the same numbers)
-TR3_PERSP = 2.4                           # camera distance of the 3D ones, in picture widths (the page uses the same)
-TR3_STAR_K = 0.5                          # star: inner corner radius / tip radius
-TR3_SPARK = ((8, 0.55, 0.0, 0.030), (13, 0.85, 0.7, 0.022), (21, 1.15, 1.9, 0.016))   # sparkle rings: how many, how fast, turned by, dot size
+       "xshatter", "xswing", "xtwirl", "xthru", "xwin")
+TR3 = ("cube", "flip", "squeeze", "radial", "star", "diamond", "mgspark", "mgstar", "mgleak", "mslam", "mlines", "mimpact") + TRX
+MLINES_N = 72
+TR3_PERSP = 2.4
+TR3_STAR_K = 0.5
+TR3_SPARK = ((8, 0.55, 0.0, 0.030), (13, 0.85, 0.7, 0.022), (21, 1.15, 1.9, 0.016))
 
 
 def tr_parse(typ):
@@ -658,8 +672,8 @@ def tr_parse(typ):
     return t, False, False
 
 
-CAM_SHUTTER = 0.6     # how much of each frame's move is smeared into it (0.5 = a film camera)
-CAM_KMAX = 12         # most sub-frame samples per frame
+CAM_SHUTTER = 0.6
+CAM_KMAX = 12
 
 
 def cam_prog(punch, side, x, num=True):
@@ -679,7 +693,7 @@ def cam_motion(base, punch, zoom, side, x, num=True):
     """The move of one side of a camera transition at position x (0..1 through its window): scale, shift (fraction of the
     picture size), turn (radians, clockwise). x is a number, or an FFmpeg expression when num=False. The page: camVals()."""
     o = side == "out"
-    if base in SHAPE_BASE:                                  # shape reveals: the old shot pushes in, the new one lands inside the shape
+    if base in SHAPE_BASE:
         za, zb, pw = (0.6, 0.8, 3) if (punch and zoom) else (0.5, 0.5, 2) if zoom else (0.12, 0.35, 3)
         if num:
             x = min(1.0, max(0.0, x))
@@ -696,13 +710,13 @@ def cam_motion(base, punch, zoom, side, x, num=True):
         inv = lambda v: f"(1/{v})"
     zero = 0.0 if num else "0"
     s, tx, ty, r = (1.0 if num else "1"), zero, zero, zero
-    if base == "zoomin":                                     # into the old shot, the new one grows out of a small mirrored picture
+    if base == "zoomin":
         A = 1.0 if punch else 0.5
         s = add1(mul(A, P)) if o else inv(add1(mul(A, P)))
     elif base == "zoomout":
         A = 1.0 if punch else 0.5
         s = inv(add1(mul(A, P))) if o else add1(mul(A, P))
-    elif base in ("left", "right", "up", "down"):           # whip pan: both shots travel the same way, mirrored edges fill in
+    elif base in ("left", "right", "up", "down"):
         D, k = (0.5, 0.12) if punch else (0.4, 0.04)
         sg = (-1 if base in ("left", "up") else 1) * (1 if o else -1)
         m = mul(sg * D, P)
@@ -715,10 +729,10 @@ def cam_motion(base, punch, zoom, side, x, num=True):
         th = _math.pi / 2 if punch else _math.pi / 3
         s = add1(mul(0.3 if punch else 0.2, P))
         r = mul(th if o else -th, P)
-    elif base == "vig":                                      # the edges close in to dark while the shot pushes in
+    elif base == "vig":
         s = add1(mul(0.35 if punch else 0.15, P))
-    elif base in ("zsync", "punch"):                         # (Timeline) Zoom Punch Sync: 100% -> 200% into the cut, 200% -> 100% after it
-        P = cam_prog(True, side, x, num)                     #            Zoom Punch: the same, to 110%
+    elif base in ("zsync", "punch"):
+        P = cam_prog(True, side, x, num)
         s = add1(mul(1.0 if base == "zsync" else 0.1, P))
     return s, tx, ty, r
 
@@ -792,7 +806,7 @@ def cam_window(chains, src, out, n, typ, side, blur, tag, mid=False, W=None, H=N
         vf = f"vignette=angle='PI/2*{P}':eval=frame,"
     if alpha:
         lab = f"[{tag}mx]unpremultiply=inplace=1"
-        if vf:                                               # (vignette darkens the colour only, not the see-through)
+        if vf:
             chains.append(f"{lab},split[{tag}vc][{tag}va]")
             chains.append(f"[{tag}va]alphaextract[{tag}vA]")
             chains.append(f"[{tag}vc]format=rgb24,{vf}null[{tag}vC]")
@@ -803,7 +817,7 @@ def cam_window(chains, src, out, n, typ, side, blur, tag, mid=False, W=None, H=N
         chains.append(f"[{tag}mx]{vf}format=yuv420p,{tb},fps={FPS}[{out}]")
 
 
-CAM_BUDGET = 64       # sub-frame streams one render slice may hold at once (each holds full-size frames: this caps the memory)
+CAM_BUDGET = 64
 
 
 def cam_chunk(secs, trans, pulse):
@@ -908,7 +922,7 @@ def punch_ease_expr(q):
 TRX_INK = ((0.22, 0.30, 0.30), (0.70, 0.22, 0.26), (0.48, 0.62, 0.34), (0.12, 0.80, 0.24), (0.86, 0.70, 0.28), (0.40, 0.12, 0.20), (0.62, 0.95, 0.22))
 TRX_RED = "0xe8102a"
 TRX_BANDS = 16
-TRX_RINGS = 10                            # Twirl: rings turned by different amounts
+TRX_RINGS = 10
 
 
 def trx_hash(i, a=12.9898, b=43758.5453, c=1.0):

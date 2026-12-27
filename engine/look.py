@@ -5,6 +5,7 @@ import re
 import subprocess
 import time
 
+from .video_colors import TAGS_709
 from . import config, visualizer
 from .config import _env_num, CLIPS, EXPORT_DIR, FPS, JOBS, log, PULSE_ZOOM, UPLOAD_DIR, WORK_DIR
 from .files import job_release
@@ -18,10 +19,6 @@ from .transitions import (
     TITLE_OUT, WM_FONT, ZSYNC_ZOOM)
 from .visualizer import build_video_graph, ease, ease_expr, EASE_FEEL
 
-# ---------------------------------------------------------------------------
-# Look: one colour grade over the whole edit (under the title / watermark). The page previews it with an SVG
-# filter that is the same maths: contrast + brightness per channel, then one saturation x white-balance matrix.
-# ---------------------------------------------------------------------------
 def parse_look(g):
     if not isinstance(g, dict) or not g.get("on"):
         return None
@@ -66,7 +63,7 @@ def look_graph(cur, last, chains, look, segs, frame0, total, tag="lk"):
         en = "" if a is None else f":enable='between(n,{a - frame0},{b - frame0 - 1})'"
         fl = look_filters(lk)
         last = last + [fl[0]] + [f + en for f in fl[1:]]
-        if lk.get("glow"):                              # glow: the bright parts, blurred, screened back over the picture
+        if lk.get("glow"):
             chains.append(cur + ",".join(last + ["format=gbrp"]) + f",split[{tag}a{j}][{tag}b{j}]")
             chains.append(f"[{tag}b{j}]lutrgb=r='val*val/255':g='val*val/255':b='val*val/255',gblur=sigma={GLOW_SIGMA * config.OUTPUT_W / 1920:.2f}:steps=2[{tag}c{j}]")
             chains.append(f"[{tag}a{j}][{tag}c{j}]blend=all_mode=screen:all_opacity={GLOW_GAIN * lk['glow']:.4f}{en}[{tag}d{j}]")
@@ -74,13 +71,13 @@ def look_graph(cur, last, chains, look, segs, frame0, total, tag="lk"):
     return cur, last
 
 
-GLOW_SIGMA, GLOW_GAIN = 26.0, 0.85          # Look glow: blur (px at 1920 wide) and strength at 100 % (the page uses the same numbers)
+GLOW_SIGMA, GLOW_GAIN = 26.0, 0.85
 
 
 def look_filters(lk):
     c, b = lk["contrast"], lk["bright"]
     out = ["format=gbrp"]
-    if lk.get("sharp"):                                 # the "4K / HD" sharpen: the same 3x3 kernel the page's preview uses
+    if lk.get("sharp"):
         k = int(lk["sharp"])
         m = f"0 -{k} 0 -{k} {20 + 4 * k} -{k} 0 -{k} 0"
         out.append(f"convolution=0m='{m}':1m='{m}':2m='{m}':0rdiv=0.05:1rdiv=0.05:2rdiv=0.05")
@@ -130,7 +127,7 @@ def punch_blur(secs, trans, i, T):
         prev = z
         if a >= THUMP_LEVELS[0] * 0.75:
             out[cf0 + L - tp + j] = a
-    if kind == "zsync" and i + 1 < len(secs):               # the incoming clip zooming back out
+    if kind == "zsync" and i + 1 < len(secs):
         b = secs[i + 1]
         tout_b = trans[i + 1]["tf"] if i + 1 < len(trans) else 0
         Lb = (b["f1"] - b["f0"]) + tout_b // 2
@@ -154,7 +151,7 @@ def transform_fx(tf, L, w=None, h=None):
     zx, zy = (tf["zoom"], tf["zoom"]) if lock else (tf.get("zx", 1.0), tf.get("zy", 1.0))
     if abs(zx - 1) <= 0.001 and abs(zy - 1) <= 0.001 and not tf["kb"]:
         return None
-    if min(zx, zy) < 0.999:               # smaller than its frame: shrunk onto black (at the pan point), then whatever zoom is left on top of that
+    if min(zx, zy) < 0.999:
         amt = 1 + tf["amt"] if tf["kb"] else 1.0
         sx, sy = min(1.0, zx), min(1.0, zy)
         S2 = 2 if tf["kb"] else 1
@@ -165,12 +162,12 @@ def transform_fx(tf, L, w=None, h=None):
         if tf["kb"]:
             a, b = (1.0, amt) if tf["dir"] == "in" else (amt, 1.0)
             out += (f",zoompan=z='({a:.5f}+({b - a:.5f})*(in/{max(1, L - 1)}))':x='(iw-iw/zoom)*{fx:.5f}':y='(ih-ih/zoom)*{fy:.5f}':d=1:s={OW_}x{OH_}:fps={FPS}")
-        rx, ry = zx / sx, zy / sy          # (one side bigger than the frame while the other is smaller)
+        rx, ry = zx / sx, zy / sy
         if rx > 1.001 or ry > 1.001:
             w2, h2 = round(OW_ * rx / 2) * 2, round(OH_ * ry / 2) * 2
             out += f",scale={w2}:{h2}:flags=bicubic,crop={OW_}:{OH_}:(iw-{OW_})*{fx:.5f}:(ih-{OH_})*{fy:.5f}"
         return out + ",setsar=1,setpts=PTS-STARTPTS"
-    zm = min(zx, zy)                      # uniform part (zoompan never distorts) ...
+    zm = min(zx, zy)
     z0 = z1 = zm
     if tf["kb"]:
         if tf["dir"] == "in":
@@ -184,7 +181,6 @@ def transform_fx(tf, L, w=None, h=None):
     pre = f"scale={2 * OW_}:{2 * OH_}:flags=bicubic," if tf["kb"] else ""
     out = (pre + f"zoompan=z='{Z}':x='{X}':y='{Y}':d=1:s={OW_}x{OH_}:fps={FPS},"
            "setsar=1,setpts=PTS-STARTPTS")
-    # ... and with the aspect lock off, the extra zoom on one axis is a stretch + crop of that axis only
     if zx > zm + 1e-3:
         out += (f",scale={round(OW_ * zx / zm / 2) * 2}:{OH_}:flags=bicubic,"
                 f"crop={OW_}:{OH_}:(iw-{OW_})*{0.5 + tf['x'] / 2:.5f}:0,setsar=1")
@@ -266,7 +262,7 @@ def title_graph(chains, cur, tt, frame0, nloc):
     font = f"fontfile='{tt['font_file']}':" if tt.get("font_file") else ""
     base = f"drawtext={font}textfile='{tt['file']}':expansion=none:fontsize={size}"
 
-    def tau(off):          # title-local time for a stream whose t=0 is `off` seconds into the title
+    def tau(off):
         return f"(t+{off:.4f})"
 
     def alpha(tv):
@@ -275,8 +271,6 @@ def title_graph(chains, cur, tt, frame0, nloc):
     def rise(tv):
         return f"{round(size * 0.22)}*pow(1-clip({tv}/{TITLE_IN},0,1),3)"
 
-    # glow canvas: transparent, as long as this render window, so it lines up frame for frame
-    # with the video (its filters only do work while the title is on screen)
     mt = tau((frame0 - ts) / FPS)
     en = f"enable='between(t,{(a - frame0) / FPS:.4f},{(b - frame0) / FPS:.4f})'"
     gk = tt["glow"]
@@ -285,7 +279,7 @@ def title_graph(chains, cur, tt, frame0, nloc):
     glow_txt = (f"{base}:fontcolor=0x{col.lstrip('#')}:borderw={max(2, round(size / 22))}:bordercolor=0x{col.lstrip('#')}"
                 f":x={x0}:y='{y0}+{rise(mt)}':alpha='{alpha(mt)}*(0.85+0.15*sin(2*PI*{mt}/1.6))':{en}")
     sh = tt.get("shadow") or {}
-    if sh.get("on") and sh.get("op", 0) > 0:          # drop shadow: soft copy behind everything
+    if sh.get("on") and sh.get("op", 0) > 0:
         sc = sh["color"].lstrip("#")
         canvas_s = (f"color=c=0x{sc}@0:s={config.OUTPUT_W}x{config.OUTPUT_H}:r={FPS}:d={nloc / FPS + 1:.4f},"
                     f"trim=end_frame={nloc},format=rgba")
@@ -308,14 +302,13 @@ def title_graph(chains, cur, tt, frame0, nloc):
         chains.append("[tgw]nullsink")
         chains.append("[tgs]nullsink")
         chains.append(f"{cur}null[tov2]")
-    # 3D extrusion + face drawn straight onto the video (t = this window's time)
     layers = []
     for d in range(depth, 0, -1):
         shade = _mix(col, "#000000", 0.78 - 0.33 * (depth - d) / max(1, depth - 1))
         layers.append(f"{base}:fontcolor={shade}:x={x0}+{d * step:.1f}:y='{y0}+{rise(mt)}+{d * step:.1f}'"
                       f":alpha='{alpha(mt)}':{en}")
     ol = tt.get("outline") or {}
-    if ol.get("on") and ol.get("w", 0) >= 1:          # your outline replaces the thin highlight edge
+    if ol.get("on") and ol.get("w", 0) >= 1:
         bw, bc = max(1, round(ol["w"])), "0x" + ol["color"].lstrip("#")
     else:
         bw, bc = max(1, round(size / 70)), _mix(col, '#ffffff', 0.65)
@@ -391,7 +384,6 @@ def watermark_filter(wm, frame0, total_global):
     TOT = total_global / FPS
     al = (f"{wm['opacity']:.3f}*(0.78+0.22*sin(2*PI*{G}/4))*clip({G}/1.5,0,1)"
           f"*clip(({TOT:.4f}-{G})/1.0,0,1)")
-    # (fallback when Pillow is missing: plain drawtext with outline + hard shadow)
     m = WM_MARGIN
     x = {"l": f"{m}", "c": "(w-text_w)/2", "r": f"w-text_w-{m}"}[wm["pos"][1]] + f"+{wm.get('dx', 0):.0f}"
     y = {"t": f"{round(m * 0.8)}", "m": "(h-text_h)/2", "b": f"h-text_h-{round(m * 0.8)}"}[wm["pos"][0]] + f"+{wm.get('dy', 0):.0f}"
@@ -435,8 +427,6 @@ def frame_ranges(frames):
     return "+".join(out) or "0"
 
 
-# Export formats. The edit is always built as H.264 first (exact frames, fast); any other choice is one more
-# FFmpeg pass over that file. key -> (label, extension, mimetype)
 EXPORT_FORMATS = {"h264": ("MP4 (H.264)", ".mp4", "video/mp4"), "hevc": ("MP4 (HEVC / H.265)", ".mp4", "video/mp4"),
                   "prores": ("MOV (ProRes 422)", ".mov", "video/quicktime"), "webm": ("WebM (VP9)", ".webm", "video/webm")}
 EXPORT_Q = ("high", "balanced", "small")
@@ -552,14 +542,14 @@ def clip_audio_graph(secs, trans, aud, total, first_idx):
             tm = time_map(ps.get("speed", 1.0), L, tin, tout, slow_in, slow_out)
             t1, t2 = tm[0], tm[1]
             cuts = sorted({0.0, Ls} | {x for x in (t1, t2) if 0 < x < Ls})
-            if ps.get("curve"):                                  # speed graph: pieces of 6 frames
+            if ps.get("curve"):
                 cuts = sorted({min(Ls, k / FPS) for k in range(0, L, 6)} | {Ls})
             return offset_fn(ps, L, tin, tout, slow_in, slow_out), [(a, b) for a, b in zip(cuts, cuts[1:]) if b - a > 1e-6]
         offf, pieces = timing(s)
         offf0, pieces0 = offf, pieces
         outs = []
         for j, pp in enumerate(srcs):
-            offf, pieces = timing(pane_timing(s, pp)) if pp.get("own") else (offf0, pieces0)      # a pane with its own speed: its sound follows it
+            offf, pieces = timing(pane_timing(s, pp)) if pp.get("own") else (offf0, pieces0)
             clip = pp["clip"]
             cs = pp["clipStart"] % clip["duration"] if clip["duration"] > 0.1 else pp["clipStart"]
             need = offf(Ls)
@@ -583,8 +573,8 @@ def clip_audio_graph(secs, trans, aud, total, first_idx):
                           + f"volume={pp.get('vol', 1.0) * gv:.4f}[av{i}_{j}]")
             outs.append(f"[av{i}_{j}]")
         mix = "".join(outs) + (f"amix=inputs={len(outs)}:normalize=0:duration=longest," if len(outs) > 1 else "anull,")
-        xf = max(0.004, min(aud.get("xf", 0.006), Ls / 2.5))    # hard cut: a short fade so two sounds never click together
-        fi = tin / FPS if tin else xf             # crossfade over the transition, else the hard-cut fade
+        xf = max(0.004, min(aud.get("xf", 0.006), Ls / 2.5))
+        fi = tin / FPS if tin else xf
         fo = tout / FPS if tout else xf
         chains.append(mix + f"afade=t=in:st=0:d={fi:.4f},afade=t=out:st={max(0.0, Ls - fo):.4f}:d={fo:.4f},"
                       f"apad=whole_dur={Ls:.6f},atrim=end={Ls:.6f},asetpts=PTS-STARTPTS[sa{i}]")
@@ -612,7 +602,7 @@ def parse_vo(v, total):
     for o in (v or [])[:200]:
         try:
             f = int(o.get("f", 0))
-            if o.get("clip"):                            # the sound of an overlay layer: n frames of its clip, from ss seconds into it
+            if o.get("clip"):
                 c = CLIPS.get(str(o.get("clip")))
                 n = int(o.get("n", 0))
                 if c and c.get("status") == "ready" and c.get("audio") and os.path.isfile(c["path"]) and 0 <= f < total and n > 1:
@@ -631,7 +621,7 @@ def vo_graph(vo, total, first_idx):
     """Voice-overs as extra lanes of the audio mix: each one starts at its frame, at its volume."""
     inputs, chains, out = [], [], []
     for i, o in enumerate(vo or []):
-        if o.get("n"):                                   # an overlay layer's sound: looped like its picture, trimmed to the cuts it is on
+        if o.get("n"):
             d, sp = o["n"] / FPS, o.get("sp", 1)
             tempo = "" if abs(sp - 1) < 1e-4 else atempo_chain(sp) + ","
             ss = o["ss"] % o["loop"] if o.get("loop", 0) > 0.1 else o["ss"]
@@ -670,7 +660,6 @@ def song_input(song, start, total_s):
             "-i", os.path.basename(song["path"])]
 
 
-# ----- running FFmpeg ----------------------------------------------------------
 def _log_says(path, *words):
     """Does a running FFmpeg's log hold one of these? (start and end only: a stuck one can write megabytes)"""
     try:
@@ -693,15 +682,15 @@ def run_ffmpeg(job, cmd, log_path, frames_before, frames_this, total_frames, bas
         job["proc"] = proc
         most, moved, looked = -1, time.time(), time.time()
         patience = _env_num("KIRU_STALL_S", 150) * (2 if "-filter_complex_threads" in cmd else 1)
-        for line in proc.stdout:                       # (FFmpeg writes a few lines twice a second, also while nothing gets done)
+        for line in proc.stdout:
             if job.get("cancel"):
                 proc.kill()
                 break
             key, _, val = line.strip().partition("=")
             now = time.time()
-            if now - moved > 6 and now - looked > 3:   # nothing new for a while: out of memory (it then tries for ever), or stuck?
+            if now - moved > 6 and now - looked > 3:
                 looked = now
-                limit = patience if most < 1 else patience / 2.5       # (the first picture of a heavy cut may take a while, the next ones not)
+                limit = patience if most < 1 else patience / 2.5
                 if now - moved > limit or _log_says(log_path, "Cannot allocate memory", "Resource temporarily unavailable"):
                     proc.kill()
                     proc.wait()
@@ -819,13 +808,13 @@ def _run_render(jid):
         pulse["tag"] = tag
         for i, s in enumerate(secs):
             cv = s.get("curve")
-            s["blend"] = s.get("speed", 1.0) < 0.99 or bool(cv and min(cv["v"]) < 0.99)   # slowed cuts glide
+            s["blend"] = s.get("speed", 1.0) < 0.99 or bool(cv and min(cv["v"]) < 0.99)
             tin, tout, _, _ = section_windows(secs, trans, i)
             if cv:
                 cv.update(L=(s["f1"] - s["f0"]) + tin // 2 + tout // 2, k0=0)
             prep_pane_timing(s, (s["f1"] - s["f0"]) + tin // 2 + tout // 2)
         layers = sum(len(s.get("ovs") or []) + len([p for p in s.get("panes") or [] if p]) for s in secs) / max(1, len(secs))
-        chunk = max(1, int(cam_chunk(secs, trans, pulse) * render_share() / (1 + 0.35 * layers)))      # (cuts with many layers count for more)
+        chunk = max(1, int(cam_chunk(secs, trans, pulse) * render_share() / (1 + 0.35 * layers)))
         cuts = pick_cuts(secs, trans, chunk=chunk, T=pulse["tlen"])
         windows = list(zip([0] + cuts, cuts + [total]))
         job["chunks"] = len(windows)
@@ -838,7 +827,6 @@ def _run_render(jid):
             try:
                 whole = len(windows) == 1
                 if whole:
-                    # small edit: ONE FFmpeg command for everything
                     inputs, chains = build_video_graph(secs, trans, pulse)
                     n_inputs = inputs.count("-i")
                     inputs += song_input(song, start, total_s)
@@ -852,7 +840,7 @@ def _run_render(jid):
                     cmd = (["ffmpeg", "-hide_banner", "-y", "-v", "error"] + inputs
                            + filter_script_args(tag + "_graph.txt")
                            + ["-map", "[vout]", "-map", "[aout]", "-t", f"{total_s:.4f}",
-                              "-r", str(FPS)] + enc_args
+                              "-r", str(FPS)] + enc_args + TAGS_709
                            + ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart",
                               "-progress", "pipe:1", "-nostats", out_path])
                     try:
@@ -864,10 +852,9 @@ def _run_render(jid):
                         whole = False
                         _rm(out_path)
                 if not whole:
-                    # big edit: render chunks (video only), then join + add song
                     done, lst, ci = 0, [], 0
                     todo = [(w0, w1, chunk, False) for w0, w1 in windows]
-                    if len(windows) == 1:              # (it just failed as one job)
+                    if len(windows) == 1:
                         todo = [(w0, w1, max(1, chunk // 2), False) for w0, w1 in split_window(secs, trans, 0, total, max(1, min(chunk, len(secs)) // 2), pulse["tlen"])]
                     while todo:
                         w0, w1, size, light = todo.pop(0)
@@ -883,11 +870,11 @@ def _run_render(jid):
                         cmd = (["ffmpeg", "-hide_banner", "-y", "-v", "error"] + inputs
                                + filter_script_args(graph)
                                + ["-map", "[vout]", "-an", "-frames:v", str(nf),
-                                  "-r", str(FPS)] + enc_args
+                                  "-r", str(FPS)] + enc_args + TAGS_709
                                + ["-f", "mp4", "-progress", "pipe:1", "-nostats", part])
                         try:
                             run_ffmpeg(job, light_args(cmd) if light else cmd, tag + "_ffmpeg.log", done, nf, total, span=JOIN_AT)
-                        except RenderError as e:       # too much for this PC at once: the same stretch again in smaller pieces, at last one cut at a time with one thread
+                        except RenderError as e:
                             _rm(part)
                             if is_encoder_error(str(e)):
                                 raise
@@ -917,7 +904,7 @@ def _run_render(jid):
                               "-movflags", "+faststart",
                               "-progress", "pipe:1", "-nostats", out_path])
                     run_ffmpeg(job, cmd, tag + "_ffmpeg.log", 0, total, total, base=JOIN_AT, span=0.98 - JOIN_AT)
-                    for name in os.listdir(WORK_DIR):          # joined: the pieces go at once (a long edit is gigabytes of them)
+                    for name in os.listdir(WORK_DIR):
                         if name.startswith(jid + "_part"):
                             _rm(os.path.join(WORK_DIR, name))
                 export_finish(job, out_path, pulse.get("export") or parse_export(None), total)
@@ -948,7 +935,7 @@ def prepare_polish(po, tag):
     copied next to them; both are referenced relative to the uploads folder."""
     import shutil
     ov = po.get("ov") or {}
-    if ov.get("on"):                           # Image layer: its size on the frame + where it goes
+    if ov.get("on"):
         iw, ih = ov.get("iw") or 0, ov.get("ih") or 0
         try:
             from PIL import Image
@@ -961,15 +948,39 @@ def prepare_polish(po, tag):
             oh = max(2, round(ow * ih / iw / 2) * 2)
             x, y = wm_place(ov, ow, oh)
             ov.update(ow=ow, oh=oh, px=x, py=y)
-    if not has_filter("drawtext"):            # FFmpeg without text support: render everything else
+    art = (po.get("wm") or {}).pop("art", None)
+    if art and po["wm"].get("on"):
+        import base64
+        import io
+        from PIL import Image
+        size, lays = None, []
+        for li, q in enumerate(art["layers"]):
+            n = 0
+            for uri in q["frames"]:
+                if not uri.startswith("data:image/png;base64,"):
+                    continue
+                raw = base64.b64decode(uri.split(",", 1)[1])
+                with Image.open(io.BytesIO(raw)) as im:
+                    if im.format != "PNG" or max(im.size) > 4096 or (size and im.size != size):
+                        continue
+                    size = im.size
+                with open(f"{tag}_wm{li}_{n:03d}.png", "wb") as fh:
+                    fh.write(raw)
+                n += 1
+            if n:
+                lays.append({"m": q["m"], "blur": q["blur"], "n": n,
+                             "seq": os.path.relpath(f"{tag}_wm{li}_%03d.png", UPLOAD_DIR).replace("\\", "/")})
+        if lays:
+            po["wm"]["art"] = {"layers": lays, "w": size[0], "h": size[1], "x": art["x"], "y": art["y"], "mv": art["mv"]}
+    if not has_filter("drawtext"):
         for key in ("title", "wm"):
-            if (po.get(key) or {}).get("on"):
+            if (po.get(key) or {}).get("on") and not po[key].get("art"):
                 log.info(f"[render] this FFmpeg has no drawtext filter - skipping the {key}.")
                 po[key]["on"] = False
     rel = lambda path: os.path.relpath(path, UPLOAD_DIR).replace("\\", "/")
     for key, fonts in (("title", None), ("wm", WM_FONT)):
         d = po.get(key) or {}
-        if not d.get("on"):
+        if not d.get("on") or d.get("art"):
             continue
         txt = tag + f"_{key}.txt"
         with open(txt, "w", encoding="utf-8") as fh:
@@ -981,7 +992,7 @@ def prepare_polish(po, tag):
             shutil.copyfile(src, dst)
             d["font_file"] = rel(dst)
         if key == "wm":
-            try:                                   # styled watermark as one PNG (outline, shadow, glow)
+            try:
                 img, (bx, by), (tw, th) = text_image(d["text"], src, d["size"], d.get("color", "#ffffff"),
                                                      d.get("outline"), d.get("shadow"), d.get("glow"))
                 png = tag + "_wm.png"

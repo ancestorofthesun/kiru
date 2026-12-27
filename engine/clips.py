@@ -6,10 +6,8 @@ import subprocess
 
 from .config import CLIPS, FPS, log, PHOTO_SECONDS, UPLOAD_DIR
 from .helpers import _rm, NO_WINDOW, ORIGIN, probe, run, safe_ext
+from .video_colors import TAGS_709, tags_for, TO_709
 
-# ---------------------------------------------------------------------------
-# Clip preview proxies (for codecs the browser can't play, e.g. HEVC, ProRes)
-# ---------------------------------------------------------------------------
 BROWSER_AUDIO = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".opus", ".webm"}
 BROWSER_ACODECS = {"mp3", "aac", "opus", "vorbis", "flac", "pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm_u8"}
 
@@ -30,7 +28,7 @@ def browser_playable(info):
     pix = v.get("pix_fmt", "")
     a = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
     if a and a.get("codec_name") not in ("aac", "mp3", "opus", "vorbis", "flac"):
-        return None                     # the browser couldn't play its sound -> make a proxy
+        return None
     if codec == "h264" and pix in ("yuv420p", "yuvj420p") and ("mp4" in fmt or "mov" in fmt):
         return "video/mp4"
     if codec in ("vp8", "vp9", "av1") and "webm" in fmt:
@@ -40,10 +38,6 @@ def browser_playable(info):
     return None
 
 
-# Containers whose seeking/timestamps are unreliable (MPEG-TS, AVI, FLV, WMV, ...) and raw
-# elementary streams (.hevc/.h264 - no timestamps, no duration). They are re-wrapped ONCE on
-# upload, losslessly (-c copy: same pictures, same sound, nothing re-encoded) into MKV/MP4, so
-# every later seek in the renderer is frame-exact. The render still uses these original pictures.
 REMUX_FORMATS = {"mpegts", "mpeg", "vob", "avi", "flv", "asf", "mxf", "dv", "rm", "ogg", "nut", "wtv", "mpegtsraw"}
 RAW_FORMATS = {"hevc", "h264", "mpegvideo", "m4v", "vc1", "obu", "h263", "rawvideo", "avs2", "avs3", "vvc"}
 
@@ -62,11 +56,9 @@ def make_master(uid, path, info, mode):
     v = next((st for st in info.get("streams", []) if st.get("codec_type") == "video"), {})
     out = os.path.join(UPLOAD_DIR, uid + ("_master.mp4" if mode == "raw" else "_master.mkv"))
     if mode == "raw":
-        # a bare stream has no timestamps at all: picture n is shown at n / fps. It is decoded once into
-        # a LOSSLESS H.264 copy (qp 0 - bit-exact pictures) with exactly those timestamps.
         rate = v.get("r_frame_rate") or "30/1"
         rate = rate if re.fullmatch(r"[1-9]\d*(/[1-9]\d*)?", rate) else "30"
-        if v.get("codec_name") == "h264" and rate != "30":          # a bare H.264 stream reports its field rate (2 x fps)
+        if v.get("codec_name") == "h264" and rate != "30":
             num, _, den = rate.partition("/")
             rate = f"{num}/{int(den or 1) * 2}"
         out = out[:-4] + ".mkv"
@@ -77,9 +69,9 @@ def make_master(uid, path, info, mode):
                "-c", "copy", "-avoid_negative_ts", "make_zero", out]
     try:
         r = run(cmd, timeout=7200)
-        if r.returncode != 0 and mode == "raw":                    # pixel format x264 can't take -> FFV1 (also lossless)
+        if r.returncode != 0 and mode == "raw":
             r = run(cmd[:cmd.index("libx264")] + ["ffv1", out], timeout=7200)
-        if r.returncode != 0 and mode == "remux":                  # an odd audio codec MKV can't hold -> picture only
+        if r.returncode != 0 and mode == "remux":
             i = cmd.index("0:a?")
             r = run(cmd[:i - 1] + cmd[i + 1:], timeout=7200)
         if r.returncode == 0 and os.path.getsize(out) > 0:
@@ -122,7 +114,7 @@ def make_proxy(clip_id):
     vf = "scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"
     cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{clip.get('v0', 0):.6f}", "-i", clip["path"], "-map", "0:v:0", "-map", "0:a:0?",
            "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "30",
-           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart",
+           "-pix_fmt", "yuv420p", *tags_for(clip["path"]), "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart",
            "-progress", "pipe:1", "-nostats", out]
     dur = max(0.1, float(clip.get("duration") or 0))
     try:
@@ -155,25 +147,24 @@ def convert_still(cid):
     """Photo -> 10 s 30 fps looping MP4; GIF -> MP4 of its animation. Both then behave like any clip."""
     c = CLIPS[cid]
     src, out = c["path"], os.path.join(UPLOAD_DIR, cid + "_clip.mp4")
-    even = "scale='trunc(min(3840,iw)/2)*2':-2:flags=lanczos,setsar=1,format=yuv420p"
+    even = "scale='trunc(min(3840,iw)/2)*2':-2:flags=lanczos,setsar=1," + TO_709 + ",format=yuv420p"
     if c["kind"] == "photo":
-        # the picture is read and resized once and then repeated: a bin full of photos is ready in seconds
         cmd = ["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", src,
                "-vf", even + f",loop=loop=-1:size=1,trim=duration={PHOTO_SECONDS}", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "16",
-               "-g", str(FPS), "-r", str(FPS), "-an", "-movflags", "+faststart", out]
+               "-g", str(FPS), "-r", str(FPS), *TAGS_709, "-an", "-movflags", "+faststart", out]
     else:
         c["gif_alpha"] = gif_has_alpha(src)
         even_ = even.replace("format=yuv420p", "fps=30,format=yuv420p")
         plain = ["-vf", even_]
         graph = "[0:v]" + gif_clean(c, c["gif_alpha"]) + "," + even_ + "[v]"
-        head, tail = ["ffmpeg", "-v", "error", "-y", "-i", src], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", str(FPS), "-an",
+        head, tail = ["ffmpeg", "-v", "error", "-y", "-i", src], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", str(FPS), *TAGS_709, "-an",
                                                                   "-movflags", "+faststart", out]
         cmd = head + ["-filter_complex", graph, "-map", "[v]"] + tail
     try:
         r = run(cmd, timeout=600)
     except subprocess.TimeoutExpired:
         r = None
-    if c["kind"] != "photo" and (r is None or r.returncode != 0) and cid in CLIPS:      # (an odd or endless GIF: taken as it is)
+    if c["kind"] != "photo" and (r is None or r.returncode != 0) and cid in CLIPS:
         r = run(head + plain + tail, timeout=600)
     if cid not in CLIPS:
         return
@@ -190,14 +181,12 @@ def convert_still(cid):
     if c["kind"] == "photo":
         c["image"] = src
     else:
-        c["gif"] = src                                   # the original GIF: its own transparency is the cut-out (see make_matte)
+        c["gif"] = src
     c.update(path=out, play_path=out, play_mime="video/mp4")
     make_thumb(cid)
     c["status"] = "ready"
 
 
-# Staircase edges (a GIF has no half-covered pixels) -> smooth ones, at the same size: drawn at twice the size by an edge-following
-# enlarger and averaged back down.
 GIF_SMOOTH = "format=rgb24,xbr=2,scale=iw/2:ih/2:flags=area"
 
 
@@ -207,7 +196,7 @@ def gif_clean(c, alpha):
     staircases, so they are smoothed too. A see-through GIF also gets its edge colours carried two pixels outwards: the soft edge
     of the cut-out then never shows the white that is hidden under the clear pixels."""
     area = (c.get("width") or 0) * (c.get("height") or 0)
-    big = area > 700000                                   # (very large ones: no enlarging; the larger, the smaller the search)
+    big = area > 700000
     out = ""
     if alpha:
         out = ("format=rgba,split=3[gm][gb][gt];[gb]premultiply=inplace=1,gblur=sigma=0.8:steps=2,unpremultiply=inplace=1,"
@@ -251,11 +240,7 @@ def clip_json(cid):
             "proxy": c.get("play_path") != c.get("path") and c.get("kind", "video") == "video",
             "image": f"/media/image/{cid}" if c.get("image") else None,
             "thumb": f"/media/thumb/{cid}" if c.get("thumb") else None, "path": ORIGIN.get(cid, ""),
-            "alpha": bool(c.get("gif_alpha") or c.get("alpha_video"))}      # a GIF / video with see-through pixels
+            "alpha": bool(c.get("gif_alpha") or c.get("alpha_video"))}
 
 
-
-# ===========================================================================
-# TIMELINE MODE (Premiere-style): multi-track compositing with keyframes
-# ===========================================================================
-AUDIOS = {}   # id -> {path, play_path, name, duration, peaks}
+AUDIOS = {}

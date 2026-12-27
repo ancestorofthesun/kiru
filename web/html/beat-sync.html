@@ -1,43 +1,74 @@
 <main>
+  <section class="media" id="media">
+    <div class="ptabs"><button class="on" title="The clips and pictures you added"><svg class="ph" aria-hidden="true"><use href="#ph-film-slate"/></svg><span>Clips</span></button><button id="bs-find" title="Search anime clips, scene packs and character pictures online, watch them, and put them straight into the bin"><svg class="ph" aria-hidden="true"><use href="#ph-globe-hemisphere-west"/></svg><span>Find</span></button></div>
+    <div class="media-scroll">
+      <div class="media-top"><span id="bin-count" class="muted"></span><span class="spacer"></span><label class="chk" title="After a clip is placed, the next cut without one is selected"><input type="checkbox" id="auto-adv" checked> Next empty cut</label></div>
+        
+        <div class="bin" id="bin"></div>
+        <label class="chk" title="On: the first clips you add are spread over every cut. Once you change a cut yourself, Kiru leaves them alone."><input type="checkbox" id="auto-fill"> Put new clips on the cuts for me</label>
+        <div class="row wrap" style="gap:6px"><button id="fill-empty" class="btn sm">Fill every empty cut from the bin</button>
+          <button id="btn-mangamode" class="btn sm flowtog" title="Manga Mode. ON: a manga page you add is scanned for its panel borders and split into one picture clip per panel, in reading order. Stills that are held for more than a second get a slow pan and push-in. OFF: pictures are added whole.">&#9638; Manga Mode</button></div>
+        <div class="row wrap hidden" id="manga-opts" style="gap:8px"><span class="sub">Panels read</span>
+          <select id="manga-rtl" title="The order the panels of a page are put in the bin"><option value="1">right to left (manga)</option><option value="0">left to right (comics)</option></select>
+          <label class="chk" title="A still that stays on screen for more than a second slowly zooms and pans for as long as it is held. Drag a cut longer and the move simply goes on. A cut with its own recorded motion keeps that instead."><input type="checkbox" id="manga-hold"> Pan &amp; Hold</label></div>
+    </div>
+  </section>
   <section class="left">
-    <div class="monitor darkzone"><div class="stage-wrap"><canvas id="stage" width="960" height="540"></canvas></div>
+    <div class="monitor darkzone"><div class="stage-wrap"><div id="start" class="start"><button class="btn primary" id="start-song">Load song</button><button class="btn" id="start-guide">Guide me</button><p>Drop a song or clips anywhere to start</p><div id="recent" class="start-rec hidden" role="group" aria-label="Recent projects">
+  <div class="row"><div class="rs-t">Recent projects</div><span class="spacer"></span><button class="btn sm ghost" id="recent-x" title="Close this list">&#10005;</button></div>
+  <div class="rs-s">Click one to open it. Or just start: drop a song, or pick Timeline / Image on the left.</div>
+  <div class="rc-list" id="recent-list"></div>
+</div></div><canvas id="stage" width="960" height="540"></canvas></div>
     <div class="transport">
-      <button id="btn-play" class="btn icon" title="Play / pause (Space)">&#9654;</button>
-      <button id="btn-recmo" class="btn sm" title="Record Motion (R): the selected cut plays and you drag (move), scroll (scale) and Shift+drag (turn) its picture in the preview; Kiru writes what you do as keyframes. R again pauses; R later resumes from the playhead."><span class="vo-dot"></span><span id="btn-recmo-lab">Record Motion</span></button>
-      <button id="btn-bsq" class="btn sm flowtog" title="Preview quality. ON: while you scrub (drag the playhead) or play, the Beat Sync preview is drawn with a quarter of the pixels, so heavy cuts (effects, overlays, 4K clips) keep up on any PC; the moment you pause or let go it snaps back to the full preview. OFF: always the full preview. The export is always full quality.">&frac14; preview</button>
-      <button id="btn-mclips" class="btn sm flowtog" title="Mute clips: silence the own sound of every video clip (and overlay) at once, so you only hear the song. In the preview and the export. Your Clips level is kept for when you switch it off.">&#128263; Mute clips</button>
-      <span id="tc" class="tc"><b>0:00.0</b> / 0:00.0</span>
-      <button id="btn-mka" class="btn sm" title="Start the edit exactly where the playhead is (I)">&#8676; Mark Start</button>
-      <button id="btn-mkb" class="btn sm" title="End the edit exactly where the playhead is (O)">Mark End &#8677;</button>
-      <button id="btn-tapcut" class="btn sm" title="Tap to Cut: the song plays from the playhead; press Space on every spot where you want a cut. Esc (or this button) stops, and the edit is sliced exactly at your taps.">&#9986; Tap to Cut</button>
-      <div class="spacer"></div>
-      <span id="pulse-ind" class="pill"></span>
+      <div class="tp-l"><span id="tc" class="tc"><b>0:00.0</b> / 0:00.0</span><span id="pulse-ind" class="pill"></span></div>
+      <div class="tp-c"><button id="tp-prev" class="ib" title="Previous cut"><svg class="ph" aria-hidden="true"><use href="#ph-skip-back"/></svg></button><button id="btn-play" class="btn icon" title="Play / pause (Space)">&#9654;</button><button id="tp-next" class="ib" title="Next cut"><svg class="ph" aria-hidden="true"><use href="#ph-skip-forward"/></svg></button></div>
+      <div class="tp-r"><button id="btn-recmo" class="ib" title="Record Motion (R): the selected cut plays and you drag (move), scroll (scale) and Shift+drag (turn) its picture in the preview; Kiru writes what you do as keyframes. R again pauses; R later resumes from the playhead."><span class="vo-dot"></span><span id="btn-recmo-lab" class="hidden">Record Motion</span></button><button id="btn-bsq" class="ib flowtog" title="Preview quality. ON: while you scrub (drag the playhead) or play, the Beat Sync preview is drawn with a quarter of the pixels, so heavy cuts (effects, overlays, 4K clips) keep up on any PC; the moment you pause or let go it snaps back to the full preview. OFF: always the full preview. The export is always full quality."><svg class="ph" aria-hidden="true"><use href="#ph-square-half-bottom"/></svg></button><button id="btn-mclips" class="ib flowtog" title="Mute clips: silence the own sound of every video clip (and overlay) at once, so you only hear the song. In the preview and the export. Your Clips level is kept for when you switch it off."><svg class="ph" aria-hidden="true"><use href="#ph-speaker-x"/></svg></button><span class="slot-aspect"><div class="aspect" id="aspect-box">
+    <button id="aspect-btn" class="btn ghost" title="Output shape for the preview and the export"><span class="ar-ic"></span><span id="aspect-lab">16:9</span></button>
+    <div class="pop hidden" id="orient">
+      <div class="pop-h">Aspect ratio</div>
+      <button data-o="landscape" class="on"><i style="--w:16;--h:9"></i><b>16:9</b><span>YouTube &middot; 1920&times;1080</span></button>
+      <button data-o="portrait"><i style="--w:9;--h:16"></i><b>9:16</b><span>TikTok &middot; Reels &middot; Shorts &middot; 1080&times;1920</span></button>
+      <button data-o="square"><i style="--w:12;--h:12"></i><b>1:1</b><span>Square post &middot; 1080&times;1080</span></button>
+      <button data-o="tall"><i style="--w:12;--h:15"></i><b>4:5</b><span>Instagram feed &middot; 1080&times;1350</span></button>
+      <button data-o="threefour"><i style="--w:11;--h:15"></i><b>3:4</b><span>Post &middot; 1080&times;1440</span></button>
+      <button data-o="fourthree"><i style="--w:15;--h:11"></i><b>4:3</b><span>Classic TV &middot; 1440&times;1080</span></button>
+      <button data-o="wide"><i style="--w:21;--h:9"></i><b>21:9</b><span>Cinematic ultrawide &middot; 2560&times;1080</span></button>
+    </div>
+  </div></span><span class="slot-vol"><div class="gvol" id="gvol" title="Preview volume: how loud Kiru plays here. It does not change the exported video.">
+    <button id="g-mute" class="btn ghost" title="Mute / unmute the preview"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="wv" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11"/><path class="mx" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+    <input type="range" id="g-vol" min="0" max="100" step="1" value="100" aria-label="Preview volume">
+  </div></span></div>
     </div></div>
-    <div class="tray darkzone">
-    <div id="trimbox" class="trimbox hidden">
+  </section>
+
+
+  <aside class="right">
+    <div class="steps" id="steps">
+    <button data-step="structure" class="on"><svg class="ph" aria-hidden="true"><use href="#ph-bookmark-simple"/></svg><span>Parts</span></button>
+    <button data-step="clips" disabled><svg class="ph" aria-hidden="true"><use href="#ph-crop"/></svg><span>Clip</span></button>
+    <button data-step="clips" data-sub="fx" disabled><svg class="ph" aria-hidden="true"><use href="#ph-magic-wand"/></svg><span>Effects</span></button>
+    <button data-step="velocity" disabled><svg class="ph" aria-hidden="true"><use href="#ph-gauge"/></svg><span>Speed</span></button>
+    <button data-step="pulse" disabled><svg class="ph" aria-hidden="true"><use href="#ph-heartbeat"/></svg><span>Pulse</span></button>
+    <button data-step="trans" disabled><svg class="ph" aria-hidden="true"><use href="#ph-intersect"/></svg><span>Transition</span></button>
+    <button data-step="overlays" disabled class="substep"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></button>
+    <button data-step="polish" disabled><svg class="ph" aria-hidden="true"><use href="#ph-sparkle"/></svg><span>Finish</span></button>
+    <button data-step="render" disabled><svg class="ph" aria-hidden="true"><use href="#ph-export"/></svg><span>Export</span></button>
+  </div>
+    <div class="sc-bar hidden" id="sc-bar">
+      <div class="sc-top"><span class="sc-tag">Template project</span><b id="sc-name"></b><span class="spacer"></span><button class="link" id="sc-exit" title="Keep the edit exactly as it is and make it a normal, fully editable project">leave template mode</button></div>
+      <div class="sc-meter"><div id="sc-fill"></div></div>
+      <div class="sc-row"><span class="sub" id="sc-prog"></span><span class="spacer"></span><button class="btn sm" id="sc-lock"></button><button class="btn sm primary" id="sc-totl" title="Refine this edit by hand on the multi-track Timeline">&#10148; Send to Timeline Editor</button></div>
+    </div>
+    <div id="p-structure" class="panel">
+      <div class="phead"><h3>Parts</h3><span id="st-summary" class="muted"></span></div>
+      <div class="pscroll" id="st-scroll">
+        <div id="trimbox" class="trimbox hidden">
       <div class="grp"><b>Start</b><input id="tm-a" class="time" spellcheck="false" title="Type a time like 0:30.50 and press Enter. Up/Down = 1 frame">
         <button class="btn sm" id="tm-a-ph" title="Put the Start marker where the red playhead is">&#8676; Set from playhead</button></div>
       <div class="grp"><b>End</b><input id="tm-b" class="time" spellcheck="false" title="Type a time like 1:02.25 and press Enter. Up/Down = 1 frame">
         <button class="btn sm" id="tm-b-ph" title="Put the End marker where the red playhead is">Set from playhead &#8677;</button></div>
       <span class="sub" id="tm-hint" title="Click a mint marker on the top wave (it turns white), then use the arrow keys">click a mint marker (white = selected) &middot; &larr;/&rarr; = 1 frame, Shift = 10</span>
     </div>
-    <canvas id="detail"></canvas>
-    <div class="tl-bar"><div class="hscroll" id="det-scroll" title="Drag the handle to scroll the timeline, or click to jump"><div id="det-scroll-in"></div></div>
-      <span class="sub">Zoom</span><input type="range" id="det-zoom" min="0" max="100" step="1" value="0" title="Zoom the timeline (or Ctrl + scroll)"></div>
-    <div class="hint"><span id="hint"></span><div class="spacer"></div><button id="btn-ripple" class="btn sm flowtog" title="Ripple. ON: dragging a cut pushes every later cut along, so the cut before it gets longer / shorter and the whole edit with it. OFF: the cut is trimmed against its neighbour and nothing else moves. Hold Alt while dragging for the other one.">&#8646; Ripple</button><button id="btn-fit" class="link">Zoom out to whole selection</button></div>
-    </div>
-  </section>
-
-  <aside class="right">
-    <div class="sc-bar hidden" id="sc-bar">
-      <div class="sc-top"><span class="sc-tag">Template project</span><b id="sc-name"></b><span class="spacer"></span><button class="link" id="sc-exit" title="Keep the edit exactly as it is and make it a normal, fully editable project">leave template mode</button></div>
-      <div class="sc-meter"><div id="sc-fill"></div></div>
-      <div class="sc-row"><span class="sub" id="sc-prog"></span><span class="spacer"></span><button class="btn sm" id="sc-lock"></button><button class="btn sm primary" id="sc-totl" title="Refine this edit by hand on the multi-track Timeline">&#10148; Send to Timeline Editor</button></div>
-    </div>
-    <!-- STEP 1: structure -->
-    <div id="p-structure" class="panel">
-      <div class="phead"><h3>Song structure</h3><span id="st-summary" class="muted"></span></div>
-      <div class="pscroll" id="st-scroll">
         <p class="empty" id="st-empty">Load a song and pick a range. The whole range becomes one section with a cut on every beat; split it at the playhead whenever you want parts of your own.</p>
         <div class="macro-list" id="macro-list"></div>
         <details class="adv" id="mk-box"><summary>Audio markers <span class="tfwho" id="mk-n"></span></summary><div class="advbody">
@@ -58,7 +89,7 @@
             <button id="mc-mprev" class="btn sm">&#8676; Merge with previous</button>
             <button id="mc-mnext" class="btn sm">Merge with next &#8677;</button>
             <button id="mc-reset" class="btn sm" title="Undo your dragged, added and removed cuts in this section">&#8634; Reset my cut edits</button>
-            <button id="mc-clear" class="btn sm" title="Clear automatic cuts: remove every cut Kiru placed on the beat, in every section, so you can cut from scratch (Tap to Cut, or click the strip). Cuts you added yourself stay. Ctrl+Z brings them back.">&#10005; Clear automatic cuts</button>
+            <button id="mc-clear" class="btn sm" title="Clear automatic cuts: remove every cut Kiru placed on the beat, in every section, so you can cut from scratch (Tap to Cut, or click the timeline). Cuts you added yourself stay. Ctrl+Z brings them back.">&#10005; Clear automatic cuts</button>
           </div>
           <div class="lbl">Cuts in this section <span class="r" id="cut-count"></span></div>
           <div class="cut-list" id="cut-list"></div>
@@ -68,14 +99,12 @@
         <button id="btn-continue" class="btn primary" disabled>Continue to Clips &rarr;</button></div>
     </div>
 
-    <!-- STEP 2: clips, one video per CUT -->
     <div id="p-clips" class="panel hidden">
       <div class="phead"><h3>Clips</h3><span id="cl-summary" class="muted"></span><div class="subnav" id="cl-subnav"><button data-cl="cuts" class="on">Cuts</button><button data-cl="voice" title="Text to speech: a voice-over on the selected cut, with captions">Voice</button></div></div>
       <div class="pscroll hidden" id="cl-voice"><div class="vo-host" id="vo-host-bs"></div></div>
       <div class="pscroll" id="cl-scroll">
         <div class="macro-list" id="cl-macros"></div>
 
-        <!-- the selected cut: everything here affects ONLY this cut -->
         <div class="card cutcard" id="cl-card">
           <div class="mc-head"><span class="sw" id="cl-sw"></span>
             <div><div class="here" id="cl-here">Selected cut</div><span class="cl-name" id="cl-name"></span></div>
@@ -129,7 +158,7 @@
           </div>
           <div class="tri hidden" id="tri"></div>
           <div class="tri-ctl hidden" id="tri-ctl"></div>
-          <div class="sub hidden" id="tri-note">Drop a video on a pane, or click an empty pane to choose one. Clicking a clip in the bin fills the <b>highlighted</b> pane. Open <b>Transform</b> below to zoom / pan the mint pane on its own. Each pane can have its own start, sound and <b>speed</b> (the pane buttons above the Speed slider). Pulses, transitions and effects treat all panes as one picture.</div>
+          <div class="sub hidden" id="tri-note">Drop a video on a pane, or click an empty pane to choose one. Clicking a clip in the bin fills the <b>highlighted</b> pane. Open <b>Zoom, position &amp; rotation of one pane</b> below to zoom / pan the mint pane on its own. Each pane can have its own start, sound and <b>speed</b> (the pane buttons above the Speed slider). Pulses, transitions and effects treat all panes as one picture.</div>
           <div class="ctl off" id="ctl">
             <div class="srow"><span class="sl">Start in clip</span><input type="range" id="cut-start" min="0" max="1" step="0.01" value="0">
               <span class="val" id="cut-start-val">0:00.0</span></div>
@@ -240,19 +269,21 @@
                 </div>
               </div>
             </details>
-            <details class="adv" id="tf-box"><summary>Transform &middot; zoom &amp; pan <span class="tfwho" id="tf-who"></span> <span class="tagc hidden" id="tf-tag">on</span></summary>
+            <details class="adv" id="tf-box"><summary><span id="tf-title">Zoom &amp; position of one pane</span> <span class="tfwho" id="tf-who"></span> <span class="tagc hidden" id="tf-tag">on</span></summary>
               <div class="advbody">
-                <label class="chk"><input type="checkbox" id="tf-lock" checked> <b>Lock aspect ratio</b> &mdash; zoom scales evenly and crops, never squishes</label>
+                <label class="chk" id="tf-lock-row"><input type="checkbox" id="tf-lock" checked> <span><b>Lock aspect ratio</b> &mdash; zoom scales evenly and crops, never squishes</span></label>
                 <div class="srow" id="tf-zoom-row"><span class="sl">Zoom</span><input type="range" id="tf-zoom" min="20" max="300" step="1" value="100"><span class="val" id="tf-zoom-v">100%</span></div>
                 <div class="srow hidden" id="tf-zx-row"><span class="sl">Zoom width</span><input type="range" id="tf-zx" min="20" max="300" step="1" value="100"><span class="val" id="tf-zx-v">100%</span></div>
                 <div class="srow hidden" id="tf-zy-row"><span class="sl">Zoom height</span><input type="range" id="tf-zy" min="20" max="300" step="1" value="100"><span class="val" id="tf-zy-v">100%</span></div>
-                <div class="srow"><span class="sl">Left &harr; Right</span><input type="range" id="tf-x" min="-100" max="100" step="1" value="0"><span class="val" id="tf-x-v">0</span></div>
-                <div class="srow"><span class="sl">Up &#8597; Down</span><input type="range" id="tf-y" min="-100" max="100" step="1" value="0"><span class="val" id="tf-y-v">0</span></div>
+                <div class="srow" id="tf-x-row"><span class="sl">Left &harr; Right</span><input type="range" id="tf-x" min="-100" max="100" step="1" value="0"><span class="val" id="tf-x-v">0</span></div>
+                <div class="srow" id="tf-y-row"><span class="sl">Up &#8597; Down</span><input type="range" id="tf-y" min="-100" max="100" step="1" value="0"><span class="val" id="tf-y-v">0</span></div>
+                <div class="srow hidden" id="tf-rot-row"><span class="sl">Rotation</span><input type="range" id="tf-rot" min="-180" max="180" step="1" value="0"><span class="val" id="tf-rot-v">0&deg;</span></div>
+                <div class="presets small hidden" id="tf-rot-q"><button data-q="-90" title="Turn it a quarter to the left">&#8634; 90&deg;</button><button data-q="0" title="Back to straight">0&deg;</button><button data-q="90" title="Turn it a quarter to the right">90&deg; &#8635;</button></div>
                 <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="tf-kb"><span></span></label>
                   <span><b>Ken Burns</b> &mdash; slowly zooms across the whole cut (great for photos and manga panels)</span></div>
                 <div class="seg" id="tf-dir"><button data-d="in">Zoom in</button><button data-d="out">Zoom out</button></div>
                 <div class="srow"><span class="sl">Ken Burns amount</span><input type="range" id="tf-amt" min="5" max="60" step="1" value="20"><span class="val" id="tf-amt-v">20%</span></div>
-                <div class="row"><button class="link" id="tf-reset">&#8634; reset transform</button><span class="sub">Drag the picture in the preview to move it (double-click it to centre it again). These sliders pan once the zoom is not 100%. Below 100% the picture gets smaller than the frame. <b>Ctrl + mouse wheel</b> on the preview zooms too.</span></div>
+                <div class="row"><button class="link" id="tf-reset">&#8634; reset transform</button><span class="sub" id="tf-note">Drag the picture in the preview to move it (double-click it to centre it again). Left / Right and Up / Down work once the zoom is not 100%.</span></div>
               </div>
             </details>
             <details class="adv" id="fx-box"><summary>&#10024; Effects <span class="tagc hidden" id="fx-tag"></span></summary>
@@ -321,7 +352,6 @@
           </div>
         </div>
 
-        <!-- whole-section actions: always explicit buttons, never automatic -->
         <div class="card plain" id="cl-section">
           <div class="lbl">Whole section: <span id="cl-secname"></span></div>
           <div class="row">
@@ -337,23 +367,13 @@
         <div class="many-bar hidden" id="many-bar"></div>
         <div class="cut-list tall" id="cl-cuts"></div>
 
-        <div class="lbl">Clip bin <span id="bin-count" class="muted" style="font-weight:400"></span>
-          <span class="r"><label class="chk"><input type="checkbox" id="auto-adv" checked> Jump to the next empty cut</label></span></div>
-        <div class="sub">Click a clip to put it on the selected cut.</div>
-        <div class="bin" id="bin"></div>
-        <div class="row wrap" style="gap:6px"><button id="fill-empty" class="btn sm">Fill every empty cut from the bin</button>
-          <button id="btn-mangamode" class="btn sm flowtog" title="Manga Mode. ON: a manga page you add is scanned for its panel borders and split into one picture clip per panel, in reading order. Stills that are held for more than a second get a slow pan and push-in. OFF: pictures are added whole.">&#9638; Manga Mode</button></div>
-        <div class="row wrap hidden" id="manga-opts" style="gap:8px"><span class="sub">Panels read</span>
-          <select id="manga-rtl" title="The order the panels of a page are put in the bin"><option value="1">right to left (manga)</option><option value="0">left to right (comics)</option></select>
-          <label class="chk" title="A still that stays on screen for more than a second slowly zooms and pans for as long as it is held. Drag a cut longer and the move simply goes on. A cut with its own recorded motion keeps that instead."><input type="checkbox" id="manga-hold"> Pan &amp; Hold</label></div>
       </div>
       <div class="foot"><button id="btn-back" class="btn">&larr; Structure</button>
         <button class="btn primary" data-go="velocity">Next: Velocity &rarr;</button></div>
     </div>
 
-    <!-- STEP 3: overlays (song-wide text + pictures, on top of the cuts and transitions, under the thumps) -->
     <div id="p-overlays" class="panel hidden">
-      <div class="phead"><h3>Polish</h3><span id="go-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="on">Text &amp; layers</button><button data-go="polish" class="">Titles &amp; finish</button></div></div>
+      <div class="phead"><h3>Text &amp; layers</h3><span id="go-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="on">Text &amp; layers</button><button data-go="polish" class="">Titles &amp; finish</button></div></div>
       <div class="pscroll">
         <div class="sub">Text and pictures on top of the whole video. They sit over the cuts and transitions, and the thumps hit them too.</div>
         <div class="row wrap" style="gap:6px"><button class="btn sm" id="go-add-text"><b style="font-family:Georgia,serif">T</b> Add text</button>
@@ -442,9 +462,8 @@
         <button class="btn primary" data-go="polish">Next: Titles &amp; finish &rarr;</button></div>
     </div>
 
-    <!-- STEP 4: pulse -->
     <div id="p-pulse" class="panel hidden">
-      <div class="phead"><h3>Beat pulse</h3><span id="pu-summary" class="muted"></span></div>
+      <div class="phead"><h3>Pulse</h3><span id="pu-summary" class="muted"></span></div>
       <div class="pscroll">
         <div class="card plain" id="pulse-global">
           <div class="bigrow"><label class="switch big"><input type="checkbox" id="pulse-on"><span></span></label>
@@ -453,7 +472,7 @@
           <div class="srow"><span class="sl">Intensity</span><input type="range" id="pulse-int" min="25" max="200" step="5" value="100"><span class="val" id="pulse-val">100%</span></div>
           <div class="bigrow"><label class="switch"><input type="checkbox" id="pulse-heavy"><span></span></label>
             <span><b>Heavy beats hit harder</b> &mdash; zoom to 110% + a 2-frame white flash on high-energy beats</span></div>
-          <div class="lbl">Default thump style <span class="r sub">click any thump on the strip to change just that one</span></div>
+          <div class="lbl">Default thump style <span class="r sub">click any thump on the timeline to change just that one</span></div>
           <div class="seg" id="pulse-style"><button data-k="zoom"><span class="kdot" style="background:#f2c14e"></span>Zoom punch</button><button data-k="flicker"><span class="kdot" style="background:#8fd3ff"></span>Brightness flicker</button><button data-k="fade"><span class="kdot" style="background:#c08cff"></span>Fade out</button><button data-k="slam" title="Everything at once: a hard zoom, a tilt, a jolt, a colour split and a zoom blur. Heavy beats also flash."><span class="kdot" style="background:#ff5d6c"></span>Slam</button></div>
           <div class="mbrow"><label class="switch"><input type="checkbox" id="pulse-mblur"><span></span></label>
             <b style="white-space:nowrap">Motion blur on thumps</b>
@@ -480,7 +499,7 @@
               <button class="btn sm" data-nudge="-1">&#9664; 1 frame earlier</button><button class="btn sm" data-nudge="1">1 frame later &#9654;</button></div>
           </div>
           <div class="lbl">Fix the thumps by hand</div>
-          <div class="sub">On the bottom strip: <b>drag</b> a diamond to move it (snaps to &frac14; beats, hold Shift to snap to frames), <b>click</b> it to remove it, <b>double-click</b> to add one. Faded diamonds are removed thumps &mdash; click to bring one back.</div>
+          <div class="sub">On the timeline: <b>drag</b> a diamond to move it (snaps to &frac14; beats, hold Shift to snap to frames), <b>click</b> it to remove it, <b>double-click</b> to add one. Faded diamonds are removed thumps &mdash; click to bring one back.</div>
           <div class="sub" id="pu-edits"></div>
           <div class="row"><button id="pu-undo" class="btn sm">&#8630; Undo</button>
             <button id="pu-reset" class="btn sm">&#8634; Reset thumps for this section</button>
@@ -491,9 +510,8 @@
         <button class="btn primary" data-go="trans">Next: Transitions &rarr;</button></div>
     </div>
 
-    <!-- STEP 2b: velocity -->
     <div id="p-velocity" class="panel hidden">
-      <div class="phead"><h3>Velocity</h3><span id="vel-summary" class="muted"></span></div>
+      <div class="phead"><h3>Speed</h3><span id="vel-summary" class="muted"></span></div>
       <div class="pscroll" id="vel-scroll">
         <div class="vel-off" id="vel-offbar"><span id="vel-offtxt"></span><button class="btn sm" id="vel-clear" title="Every clip back to its normal speed: styles, Hold V and Camera velocity. Ctrl+Z brings it back.">&#10005; Turn all velocity off</button></div>
         <div class="card plain">
@@ -537,7 +555,6 @@
         <button class="btn primary" data-go="pulse">Next: Pulse &rarr;</button></div>
     </div>
 
-    <!-- STEP 4: transitions -->
     <div id="p-trans" class="panel hidden">
       <div class="phead"><h3>Transitions</h3><span id="tr-summary" class="muted"></span></div>
       <div class="pscroll" id="tr-scroll">
@@ -570,12 +587,11 @@
         </div>
       </div>
       <div class="foot"><button class="btn" data-go="pulse">&larr; Pulse</button>
-        <button class="btn primary" data-go="overlays">Next: Polish &rarr;</button></div>
+        <button class="btn primary" data-go="overlays">Next: Finish &rarr;</button></div>
     </div>
 
-    <!-- STEP 5: polish -->
     <div id="p-polish" class="panel hidden">
-      <div class="phead"><h3>Polish</h3><span id="po-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="">Text &amp; layers</button><button data-go="polish" class="on">Titles &amp; finish</button></div></div>
+      <div class="phead"><h3>Finish</h3><span id="po-summary" class="muted"></span><div class="subnav"><button data-go="overlays" class="">Text &amp; layers</button><button data-go="polish" class="on">Titles &amp; finish</button></div></div>
       <div class="pscroll">
         <div class="chk-row bad hidden" id="po-notext"><span class="ic">!</span><div><b>Your FFmpeg can&rsquo;t draw text</b><div class="sub">The title and watermark will be left out of the render (the blur intro still works). Fix: in a command window run <b>winget install Gyan.FFmpeg</b>, then restart the tool.</div></div></div>
         <div class="card plain" id="lk-card">
@@ -695,7 +711,6 @@
         <button class="btn primary" data-go="render">Next: Export &rarr;</button></div>
     </div>
 
-    <!-- STEP 6: preview & render -->
     <div id="p-render" class="panel hidden">
       <div class="phead"><h3>Export</h3></div>
       <div class="pscroll">
@@ -725,9 +740,34 @@
         <button id="rd-totl" class="btn wide" title="Lays this edit out on the multi-track Timeline (cuts, speeds, transitions and thumps as keyframes, text, the song) so you can refine it by hand. Beat Sync keeps its own copy.">&#10148; Send to Timeline Editor</button>
         <div class="sub" id="rd-note"></div>
       </div>
-      <div class="foot"><button class="btn" data-go="polish">&larr; Polish</button></div>
+      <div class="foot"><button class="btn" data-go="polish">&larr; Finish</button></div>
     </div>
   </aside>
+  <section class="tray darkzone" id="tray">
+    <div class="tl-tools">
+      <button id="btn-song" class="btn ghost"><svg class="ph" aria-hidden="true"><use href="#ph-music-notes"/></svg><span id="btn-song-t">Load song</span></button><div id="song-chip" class="chip-song hidden"><span id="song-name"></span><span id="song-bpm"></span>
+    <button id="btn-range" class="link" title="Pick a different part of the song and analyze again">Change range</button></div>
+      <i class="sep"></i>
+      <button id="tt-cut" class="btn tool" title="Cut at the playhead"><svg class="ph" aria-hidden="true"><use href="#ph-scissors"/></svg><span>Cut</span></button>
+      <button id="btn-tapcut" class="btn tool" title="Tap to Cut: the song plays from the playhead; press Space on every spot where you want a cut. Esc (or this button) stops, and the edit is sliced exactly at your taps."><svg class="ph" aria-hidden="true"><use href="#ph-hand-tap"/></svg><span>Tap</span></button>
+      <button id="tt-snap" class="btn tool flowtog" title="Snap to beat. ON: what you drag jumps to the nearest beat or marker. OFF: it stays exactly where you drop it. Hold Shift while dragging for the other one."><svg class="ph" aria-hidden="true"><use href="#ph-magnet"/></svg><span>Snap</span></button>
+      <button id="btn-ripple" class="btn tool flowtog" title="Ripple. ON: dragging a cut pushes every later cut along, so the cut before it gets longer / shorter and the whole edit with it. OFF: the cut is trimmed against its neighbour and nothing else moves. Hold Alt while dragging for the other one."><svg class="ph" aria-hidden="true"><use href="#ph-arrows-left-right"/></svg><span>Ripple</span></button>
+      <button id="tt-text" class="btn tool" title="Add a text at the playhead"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></button>
+      <button id="tt-mark" class="btn tool" title="Marker at the playhead (M). Cuts and pulses you drag jump to it."><svg class="ph" aria-hidden="true"><use href="#ph-flag-pennant"/></svg><span>Marker</span></button>
+      <span class="spacer"></span>
+      <button id="btn-mka" class="btn tool" title="Start the edit exactly where the playhead is (I)"><svg class="ph" aria-hidden="true"><use href="#ph-arrow-line-left"/></svg><span>Start here</span></button><button id="btn-mkb" class="btn tool" title="End the edit exactly where the playhead is (O)"><svg class="ph" aria-hidden="true"><use href="#ph-arrow-line-right"/></svg><span>End here</span></button>
+      <i class="sep"></i>
+      <button id="btn-fit" class="ib" title="Show the whole edit"><svg class="ph" aria-hidden="true"><use href="#ph-magnifying-glass-minus"/></svg></button><input type="range" id="det-zoom" min="0" max="100" step="1" value="0" title="Zoom the timeline (or Ctrl + scroll)"><button id="tt-zin" class="ib" title="Zoom in (Ctrl + scroll)"><svg class="ph" aria-hidden="true"><use href="#ph-magnifying-glass-plus"/></svg></button>
+    </div>
+    <div class="lanes"><div class="ln-heads" id="ln-heads"><div class="ln-parts"><svg class="ph" aria-hidden="true"><use href="#ph-bookmark-simple"/></svg><span>Parts</span></div><div class="ln-text"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></div><div class="ln-cuts"><svg class="ph" aria-hidden="true"><use href="#ph-film-strip"/></svg><span>Cuts</span></div><div class="ln-speed"><svg class="ph" aria-hidden="true"><use href="#ph-gauge"/></svg><span>Speed</span></div><div class="ln-song"><svg class="ph" aria-hidden="true"><use href="#ph-waveform"/></svg><span>Song</span></div></div><canvas id="detail"></canvas></div>
+    <div id="songbar" class="darkzone">
+  <canvas id="wave"></canvas>
+  <div id="wave-empty" class="wave-empty">Drop a song here, or&nbsp;<u>click to choose one</u></div>
+  <div id="wave-info" class="wave-info hidden"></div>
+
+</div>
+    <div class="hidden"><div class="hscroll" id="det-scroll" title="Drag the handle to scroll the timeline, or click to jump"><div id="det-scroll-in"></div></div><span id="hint"></span></div>
+  </section>
 </main>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="k-look" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter><filter id="k-glow" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncR type="gamma" amplitude="1" exponent="2" offset="0"/><feFuncG type="gamma" amplitude="1" exponent="2" offset="0"/><feFuncB type="gamma" amplitude="1" exponent="2" offset="0"/></feComponentTransfer></filter></svg>
 <div id="toast" class="toast" role="status"></div>
@@ -754,11 +794,7 @@
   <div class="rs-s" id="rs-sub"></div>
   <div class="row"><button class="btn primary" id="rs-yes">Restore my edit</button><button class="btn ghost" id="rs-no">Start fresh</button></div>
 </div>
-<div id="recent" class="restore recent hidden" role="dialog" aria-label="Recent projects">
-  <div class="row"><div class="rs-t">Recent projects</div><span class="spacer"></span><button class="btn sm ghost" id="recent-x" title="Close this list">&#10005;</button></div>
-  <div class="rs-s">Click one to open it. Or just start: drop a song, or pick Timeline / Image on the left.</div>
-  <div class="rc-list" id="recent-list"></div>
-</div>
+
 <div id="im-label" class="overlay hidden"><div class="modal lb-modal" role="dialog" aria-labelledby="lb-t">
   <div class="row"><h2 id="lb-t">Label the picture</h2><span class="spacer"></span><button class="btn sm" id="lb-x">Close &#10005;</button></div>
   <div class="lb-tools" id="lb-tools"><button class="btn" data-b="text"><i style="background:#4da3ff"></i>Text</button><button class="btn" data-b="logo"><i style="background:#ffd166"></i>Logo</button><button class="btn" data-b="subject"><i style="background:#ff5fa2"></i>Subject</button><button class="btn" data-b="erase">&#9003; Eraser</button>

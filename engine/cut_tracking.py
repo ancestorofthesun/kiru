@@ -16,11 +16,6 @@ from .transitions import Cancelled, ORIENTS, prep_pane_timing, RENDER_LOCK, vali
 from .visualizer import build_video_graph
 from .background import _video_info, ai_label, cut_click, MATTE_MODELS, matte_state
 
-# ---------------------------------------------------------------------------
-# Motion tracking (OpenCV CSRT). The cut is rendered exactly as it looks (no effects) at a small size,
-# the tracker follows your box forwards and backwards from the frame you drew it on, and the boxes
-# (output px, one per clip frame) go back to the page, which stores them on the cut.
-# ---------------------------------------------------------------------------
 TRACK_JOBS = {}
 
 
@@ -45,7 +40,7 @@ def _track_job(jid):
     tag = os.path.join(WORK_DIR, "trk_" + jid)
     try:
         import cv2
-        with RENDER_LOCK:                        # (the output size is shared with renders)
+        with RENDER_LOCK:
             keep = config.OUTPUT_W, config.OUTPUT_H
             config.OUTPUT_W, config.OUTPUT_H = ORIENTS[job["plan"][5].get("orient", "landscape")]
             try:
@@ -156,7 +151,7 @@ def api_track():
     """{plan: a one-cut render plan (no effects), k0: frame you drew on, box: [x, y, w, h] in output px}"""
     d = request.get_json(silent=True) or {}
     try:
-        import cv2  # noqa: F401
+        import cv2
     except Exception:
         return err("OpenCV isn't installed. Close the tool and start it again with Start_Tool.bat.")
     try:
@@ -197,7 +192,6 @@ def api_track_cancel(jid):
     return jsonify({"ok": True})
 
 
-
 @app.post("/api/clip/<cid>/matte")
 def api_clip_matte(cid):
     """Start / check the background removal matte of a clip: {expand, clean} -> {status, pct, url, provider}."""
@@ -206,10 +200,10 @@ def api_clip_matte(cid):
     if not c or c.get("status") != "ready":
         return err("That clip isn't ready yet.", 404)
     try:
-        import onnxruntime  # noqa: F401
+        import onnxruntime
     except Exception:
         return err("Background removal isn't installed. Close the tool and start it again with Start_Tool.bat (it installs onnxruntime).")
-    if d.get("stop"):                                      # nobody wants this cut-out any more: it stops, and the next one in line can start
+    if d.get("stop"):
         m = c.get("matte") or {}
         if m.get("status") == "processing":
             m["cancel"] = True
@@ -220,6 +214,9 @@ def api_clip_matte(cid):
                     pass
             c["matte"], c["mref"] = {}, {}
         return jsonify(status="none")
+    bad = c.get("matte") or {}
+    if d.get("follow") and bad.get("status") == "error":
+        return jsonify(status="error", error=bad.get("error"))
     return jsonify(matte_state(cid, int(_fnum(d.get("expand"), 0, -20, 20)), int(_fnum(d.get("clean"), 0, 0, 10)),
                                model=d.get("model") if d.get("model") in MATTE_MODELS else "auto"))
 
@@ -258,7 +255,7 @@ def _cut_frame(c, f, long=1280):
         raise RuntimeError("This clip has no picture.")
     k = min(1.0, long / max(w, h))
     pw, ph = max(2, int(round(w * k / 2)) * 2), max(2, int(round(h * k / 2)) * 2)
-    for t in (max(0.0, (f - 0.5) / fps), max(0.0, (f - 2.5) / fps), 0.0):       # (past the last frame: the last one there is)
+    for t in (max(0.0, (f - 0.5) / fps), max(0.0, (f - 2.5) / fps), 0.0):
         r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.5f}", "-i", c["path"], "-frames:v", "1", "-vf", f"scale={pw}:{ph}:flags=bilinear", "-f", "rawvideo",
                             "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60, creationflags=NO_WINDOW)
         if len(r.stdout) >= pw * ph * 3:
@@ -313,7 +310,7 @@ def api_cutclick(cid):
             return err("Click somewhere in the picture.")
         got = cut_click(img, pts)
         at = 0
-        if got:                                        # which one to start with: the surest; when something is taken away rather the smaller, when it is kept rather the bigger
+        if got:
             sg = -0.12 if d.get("drop") else 0.12
             at = max(range(len(got)), key=lambda k: got[k][1] + sg * k / max(1, len(got) - 1))
         return jsonify(masks=[_mask_png_url(b * 255) for _a, _i, b in got], at=at, provider=ai_label())
@@ -326,7 +323,5 @@ def api_cutclick(cid):
 def media_matte(cid, key):
     r = ((CLIPS.get(cid) or {}).get("mref") or {}).get(key)
     if r and r.get("status") == "ready" and r.get("preview_path") and os.path.isfile(r["preview_path"]):
-        # FFV1/Matroska stays the lossless source for final rendering and PNG
-        # extraction; browsers consume this H.264 preview copy instead.
         return send_file(r["preview_path"], mimetype="video/mp4", conditional=True)
     return err("Not found.", 404)

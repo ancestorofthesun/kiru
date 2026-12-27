@@ -8,6 +8,7 @@ import re
 import subprocess
 import threading
 
+from .video_colors import read_as
 from . import config
 from .config import BASE_DIR, CLIPS, FPS, HEAVY_ZOOM, PULSE_FRAMES, PULSE_ZOOM, SONGS, UPLOAD_DIR, WORK_DIR
 from .helpers import spare_name, _fnum, _rm, NO_WINDOW, run
@@ -17,12 +18,7 @@ from .render import (
     tr3_faces, TR3_PERSP, tr3_q_expr, TR3_SPARK, TR3_STAR_K, tr3_when, TRI_FITS, TRX, TRX_BANDS, trx_col,
     trx_mask_expr, trx_ring_expr, TRX_RINGS, trx_shard_move, trx_shards, XFADE)
 
-# ---------------------------------------------------------------------------- Window transitions & shape wipes: your own picture.
-# window: the picture (with a see-through hole) arrives over the outgoing shot, the next shot shows through the hole, then the
-#         camera flies through the hole until the next shot fills the frame.
-# shape:  the next shot grows inside the picture's silhouette (a heart, a circle, any PNG), with an optional outline.
-# The page sends the picture (layer) and the hole / silhouette (mask) as PNGs; every frame's placement is win_xf() (= winXf()).
-_GCTX = {}                                   # the graph being built: its inputs list (the window pictures are image sequences)
+_GCTX = {}
 
 
 def parse_win(v):
@@ -49,8 +45,8 @@ def win_xf(w, u, W, H, pw, ph):
     from .motion import feel_curve
     s0 = w["sz"] * min(W / pw, H / ph)
     hx, hy, hw, hh = w["bb"]
-    ox, oy = (hx - 0.5) * pw, (hy - 0.5) * ph                       # the hole's / silhouette's centre, from the picture's centre
-    if w["mode"] == "shape":                                        # grows from where you put it, with a turn; covers the frame at the end
+    ox, oy = (hx - 0.5) * pw, (hy - 0.5) * ph
+    if w["mode"] == "shape":
         e = feel_curve(_MNum, "snappy", "io", 50, min(1.0, u))
         cover = 1.5 * max(W / max(1.0, hw * pw), H / max(1.0, hh * ph))
         s = 0.001 * (1 - e) + cover * e
@@ -77,18 +73,18 @@ def win_xf(w, u, W, H, pw, ph):
     uz = max(0.0, (u - A) / (1 - A))
     if uz <= 0:
         return cx, cy, s, r
-    z = feel_curve(_MNum, "smooth", "in", 50, uz)                    # then the fly-through: speeding up into the hole
+    z = feel_curve(_MNum, "smooth", "in", 50, uz)
     s1 = s0 * 1.35 * max(W / max(1.0, hw * pw * s0), H / max(1.0, hh * ph * s0))
     s = s0 * (s1 / s0) ** z
     r = w["tilt"] * (1 - z)
     a = r * _math.pi / 180
     a0 = w["tilt"] * _math.pi / 180
     hx0, hy0 = W / 2 + (ox * _math.cos(a0) - oy * _math.sin(a0)) * s0, H / 2 + (ox * _math.sin(a0) + oy * _math.cos(a0)) * s0
-    hxs, hys = hx0 + (W / 2 - hx0) * z, hy0 + (H / 2 - hy0) * z      # the hole's centre slides to the frame's centre
+    hxs, hys = hx0 + (W / 2 - hx0) * z, hy0 + (H / 2 - hy0) * z
     return hxs - (ox * _math.cos(a) - oy * _math.sin(a)) * s, hys - (ox * _math.sin(a) + oy * _math.cos(a)) * s, s, r
 
 
-WIN_MB = 0.7                                  # the fly-through's motion blur shutter (part of a frame)
+WIN_MB = 0.7
 
 
 def win_blur_n(w, u, T):
@@ -114,17 +110,17 @@ def win_frames(w, T, W, H, key):
     for k in range(T):
         u = (k + 0.5) / T
         last = k == T - 1
-        Ks = win_blur_n(w, u, T)                                    # motion blur: the fly-through at Ks moments inside the frame, averaged
+        Ks = win_blur_n(w, u, T)
         la, ma = None, None
         for q in range(Ks):
             uq = min(1.0, max(0.0, u + (WIN_MB * (q / (Ks - 1) - 0.5) / T if Ks > 1 else 0.0)))
             cx, cy, sc, r = win_xf(w, uq, W, H, pw, ph)
-            a = -r * _math.pi / 180                                # PIL wants the inverse: output (x, y) -> picture (x', y')
+            a = -r * _math.pi / 180
             ca, sa = _math.cos(a), _math.sin(a)
             coef = (ca / sc, -sa / sc, pw / 2 - (ca * cx - sa * cy) / sc, sa / sc, ca / sc, ph / 2 - (sa * cx + ca * cy) / sc)
             l_ = np.asarray(L.transform((W, H), Image.AFFINE, coef, resample=Image.BICUBIC), np.float32)
             m_ = np.asarray(Mk.transform((W, H), Image.AFFINE, coef, resample=Image.BILINEAR, fillcolor=0), np.float32)
-            l_[..., :3] *= l_[..., 3:4] / 255.0                    # (premultiplied while averaging)
+            l_[..., :3] *= l_[..., 3:4] / 255.0
             la, ma = (l_, m_) if la is None else (la + l_, ma + m_)
         la, ma = la / Ks, ma / Ks
         al = la[..., 3:4]
@@ -140,7 +136,7 @@ def win_graph(w, A, B, T, W, H, chains, key):
     """A / B: RGBA streams of T frames -> label: A, B seen through the (moving) mask, the picture on top."""
     tb = f"settb=1/{FPS},setpts=N"
     if not w or "inputs" not in _GCTX:
-        chains.append(f"{A}{tb}[{key}wa]")                     # no window picture yet: a plain cut in the middle, as in the preview
+        chains.append(f"{A}{tb}[{key}wa]")
         chains.append(f"{B}{tb}[{key}wb]")
         chains.append(f"[{key}wa][{key}wb]blend=all_expr='if(lt(T*{FPS}+0.5,{T // 2}),A,B)',{tb}[{key}w]")
         return f"[{key}w]"
@@ -176,12 +172,12 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
     def solid(col, lab):
         chains.append(f"color=c={col}:s={W}x{H}:r={FPS}:d={T / FPS + 0.5:.4f},trim=end_frame={T},format=rgba,{tb}[{lab}]")
 
-    def cut(a, b, lab):                                    # a for the first Nh frames, then b
+    def cut(a, b, lab):
         chains.append(f"{a}trim=end_frame={Nh},{tb}[{lab}a]")
         chains.append(f"{b}trim=start_frame={Nh},setpts=PTS-STARTPTS,{tb}[{lab}b]")
         chains.append(f"[{lab}a][{lab}b]concat=n=2:v=1:a=0,format=rgba,{tb}[{lab}]")
 
-    def through(base, top, m, lab):                        # top over base where the mask is white (top's own alpha kept)
+    def through(base, top, m, lab):
         chains.append(f"{top}format=rgba,split[{lab}t1][{lab}t2]")
         chains.append(f"[{lab}t2]alphaextract,format=gray[{lab}ta]")
         chains.append(f"[{lab}ta][{m}]blend=all_mode=multiply[{lab}tm]")
@@ -192,7 +188,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
     if typ in ("xpin", "xblinds", "xslices", "xmosaic", "xtorn"):
         mask(key + "m")
         through(A, B, key + "m", key + "out")
-    elif typ == "xink":                                    # white ink spreads over the old shot, then the new one shows through it
+    elif typ == "xink":
         mask(key + "m")
         solid("white", key + "w")
         chains.append(f"[{key}w]split[{key}w1][{key}w2]")
@@ -201,7 +197,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         through(f"[{key}base]", f"[{key}top]", key + "m", key + "out")
     elif typ in ("xhalf", "xbloom", "xred"):
         mask(key + "m")
-        if typ == "xbloom":                                 # the new shot fades in over the old one under the glow
+        if typ == "xbloom":
             chains.append(f"{B}format=rgba,fade=t=in:alpha=1:start_frame=0:nb_frames={T},{tb}[{key}xb]")
             chains.append(f"{A}[{key}xb]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{key}base]")
         else:
@@ -209,11 +205,11 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         solid(trx_col(col) if typ == "xred" else "white", key + "c")
         chains.append(f"[{key}c][{key}m]alphamerge[{key}cm]")
         chains.append(f"[{key}base][{key}cm]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "xneg":                                    # negative frames around the cut with one white frame on the beat
+    elif typ == "xneg":
         cut(A, B, key + "base")
         ea, ew, eb = tr3_when(range(max(0, Nh - 2), Nh)), tr3_when([Nh]), tr3_when([Nh + 1] if Nh + 1 < T else [])
         chains.append(f"[{key}base]format=rgba,negate=enable='{ea}+{eb}',drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='{ew}',format=rgba,{tb}[{key}out]")
-    elif typ == "xrgb":                                    # the colours split sideways around the cut
+    elif typ == "xrgb":
         cut(A, B, key + "base")
         f = ""
         for j in range(T):
@@ -222,7 +218,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
             if sft >= 1:
                 f += f",rgbashift=rh={sft}:bh={-sft}:edge=smear:enable='{tr3_when([j])}'"
         chains.append(f"[{key}base]format=gbrap{f},format=rgba,{tb}[{key}out]")
-    elif typ == "xliquid":                                 # the old shot melts sideways in waves, a white frame on the beat, the new shot clears from it
+    elif typ == "xliquid":
         ys = [round(k * H / TRX_BANDS) for k in range(TRX_BANDS + 1)]
         chains.append(f"{A}format=rgba,split={TRX_BANDS + 1}[{key}a0]" + "".join(f"[{key}s{k}]" for k in range(TRX_BANDS)))
         cur = f"[{key}a0]"
@@ -237,7 +233,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         solid("white", key + "c")
         chains.append(f"[{key}c][{key}m]alphamerge[{key}cm]")
         chains.append(f"[{key}base][{key}cm]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "xsplit":                                  # the old shot splits in two: the top half flies up, the bottom down
+    elif typ == "xsplit":
         h1 = H // 2
         chains.append(f"{A}format=rgba,split[{key}p1][{key}p2]")
         chains.append(f"[{key}p1]crop={W}:{h1}:0:0,{tb}[{key}up]")
@@ -245,7 +241,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         chains.append(f"{B}format=rgba,{tb}[{key}bb]")
         chains.append(f"[{key}bb][{key}up]overlay=x=0:y='-floor(({eK})*{h1})':eval=frame:format=rgb:eof_action=pass,{tb}[{key}o1]")
         chains.append(f"[{key}o1][{key}dn]overlay=x=0:y='{h1}+floor(({eK})*{h1})':eval=frame:format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "xshatter":                                # a white flash, then the old shot breaks into glass shards that fly out over the new one
+    elif typ == "xshatter":
         chains.append(f"{A}format=rgba,split[{key}A1][{key}A2]")
         A, A0 = f"[{key}A2]", f"[{key}A1]"
         cut(A0, B, key + "base")
@@ -276,7 +272,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
             chains.append(f"{cur}[{key}r{k}]overlay=x='{xo}':y='{yo}':eval=frame:format=rgb:eof_action=pass:enable='gte({K},{Nh})',{tb}[{key}s{k}]")
             cur = f"[{key}s{k}]"
         chains.append(f"{cur}format=rgba,{tb}[{key}out]")
-    elif typ == "xswing":                                  # the frame swings over around its middle line (top edge away from you), the next one swings in
+    elif typ == "xswing":
         cy, h2, w2 = H / 2, H / 2, W / 2
         P = TR3_PERSP * W
         bb = 4
@@ -304,7 +300,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         chains.append(f"color=c=black{'' if opaque else '@0'}:s={W}x{H}:r={FPS}:d={T / FPS + 0.5:.4f},trim=end_frame={T},format=rgba,{tb}[{key}bg]")
         chains.append(f"[{key}bg][{key}fa]overlay=format=rgb:eof_action=pass:enable='{tr3_when(vis['A'])}'[{key}o1]")
         chains.append(f"[{key}o1][{key}fb]overlay=format=rgb:eof_action=pass:enable='{tr3_when(vis['B'])}',format=rgba,{tb}[{key}out]")
-    elif typ == "xtwirl":                                  # the picture twists into a whirlpool (the middle turns most), the next one untwists out of it
+    elif typ == "xtwirl":
         cut(A, B, key + "base")
         chains.append(f"[{key}base]split={TRX_RINGS + 1}[{key}b0]" + "".join(f"[{key}t{k}]" for k in range(TRX_RINGS)))
         amp = f"(200*pow(if(lt({K},{Nh}),({K}+0.5)/{Nh},1-({K}-{Nh}+0.5)/{max(1, T - Nh)}),2))"
@@ -317,7 +313,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
             through(cur, f"[{key}r{k}]", key + f"m{k}", key + f"v{k}")
             cur = f"[{key}v{k}]"
         chains.append(f"{cur}format=rgba,{tb}[{key}out]")
-    elif typ == "xthru":                                   # the camera flies forward into a window in the old shot that holds the next one
+    elif typ == "xthru":
         b = max(2, round(W * 0.006))
         z = f"pow(4,{eK})"
         chains.append(f"{A}format=rgba,scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame:flags=bicubic,{tb}[{key}a1]")
@@ -327,7 +323,7 @@ def trx_graph(typ, A, B, T, W, H, chains, key, opaque, col=None):
         chains.append(f"{B}format=rgba,pad=iw+{2 * b}:ih+{2 * b}:{b}:{b}:color=white,"
                       f"scale=w='max(2,trunc({W + 2 * b}*{sc}/2)*2)':h='max(2,trunc({H + 2 * b}*{sc}/2)*2)':eval=frame:flags=bicubic,{tb}[{key}card]")
         chains.append(f"[{key}az][{key}card]overlay=x='floor(({W}-overlay_w)/2)':y='floor(({H}-overlay_h)/2)':eval=frame:format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "xbox":                                    # the new shot arrives as a small white-edged card in the centre and grows to fill the frame
+    elif typ == "xbox":
         b = max(2, round(W * 0.008))
         sc = f"(0.15+0.85*({eK}))"
         chains.append(f"{B}format=rgba,pad=iw+{2 * b}:ih+{2 * b}:{b}:{b}:color=white,"
@@ -364,7 +360,7 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
         cx = w = W / 2
         P = TR3_PERSP * W
         b = 4
-        e = tr3_ease_expr(f"((on-0.5)/{T})")               # (the perspective filter counts its frames from 1)
+        e = tr3_ease_expr(f"((on-0.5)/{T})")
         vis = {"A": [], "B": []}
         for j in range(T):
             for f in tr3_faces(typ, j, T, W, H):
@@ -378,15 +374,15 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
                           f"perspective=x0='{x0}':y0='{b + H / 2}-{H / 2 + b}*({sl})':x1='{x1}':y1='{b + H / 2}-{H / 2 + b}*({sr})':"
                           f"x2='{x0}':y2='{b + H / 2}+{H / 2 + b}*({sl})':x3='{x1}':y3='{b + H / 2}+{H / 2 + b}*({sr})':"
                           f"sense=destination:eval=frame:interpolation=linear,crop={W}:{H}:{b}:{b},{tb}" + (f"[{lab}]" if not fade else f",split[{lab}c][{lab}k]"))
-            if fade:                                       # turning away from the light: the piece gets darker (its own black shape under a fading copy)
+            if fade:
                 chains.append(f"[{lab}k]colorchannelmixer=rr=0:gg=0:bb=0[{lab}s]")
                 chains.append(f"[{lab}c]{fade.lstrip(',')},{tb}[{lab}d]")
                 chains.append(f"[{lab}s][{lab}d]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{lab}]")
 
-        def dim_out(K):                                    # opacity 1 -> 1 - j/K
+        def dim_out(K):
             return f",fade=t=out:alpha=1:start_frame=0:nb_frames={K}"
 
-        def dim_in(K):                                     # opacity 1 - (T-1-j)/K
+        def dim_in(K):
             p = K - (T - 1)
             return (f",tpad=start_mode=clone:start={p},fade=t=in:alpha=1:start_frame=0:nb_frames={K},"
                     f"trim=start_frame={p},setpts=PTS-STARTPTS")
@@ -423,12 +419,12 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
         chains.append(f"[{key}ba][{key}m]blend=all_mode=multiply[{key}bm]")
         chains.append(f"[{key}b1][{key}bm]alphamerge[{key}bx]")
         chains.append(f"{A}[{key}bx]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "mslam":                                   # Panel Slam: the next shot drops in from the top, faster and faster, lands at 70 % and settles
+    elif typ == "mslam":
         Q = f"((n+0.5)/{T})"
         y = (f"if(lt({Q},0.7),-main_h*(1-pow({Q}/0.7,3)),-main_h*0.035*sin(PI*({Q}-0.7)/0.3)*(1-({Q}-0.7)/0.3))")
         chains.append(f"{B}format=rgba,{tb}[{key}sb]")
         chains.append(f"{A}[{key}sb]overlay=x=0:y='{y}':eval=frame:format=rgb:eof_action=pass,format=rgba,{tb}[{key}out]")
-    elif typ == "mimpact":                                 # Impact Frame: 2 frames of the old shot as a black / white negative, 2 of the new one in hard black / white
+    elif typ == "mimpact":
         hard_cut(key + "base")
         ea, eb = tr3_when(range(max(0, N - 2), N)), tr3_when(range(N, min(T, N + 2)))
         bw = ":".join(f"{c}r=0.2126:{c}g=0.7152:{c}b=0.0722" for c in "rgb")
@@ -449,7 +445,7 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
             expr = (f"st(0,hypot(X-W/2,Y-H/2))*0+st(1,atan2(Y-H/2,X-W/2))*0+st(2,hypot(W/2,H/2)*(1-pow(1-{q},2)))*0+"
                     f"255*min(1,pow(sin(PI*{q}),0.8)*({rings})+0.85*pow(1-abs(2*{q}-1),2)*exp(-pow(ld(0),2)/(2*pow(0.22*H,2))))")
             tint = ",format=rgb24,lutrgb=g='255*pow(val/255,1.2)':b='255*pow(val/255,1.9)'"
-        elif typ == "mlines":                              # Speed Lines: a hard cut under a burst of white action lines that changes every frame
+        elif typ == "mlines":
             hard_cut(key + "base")
             P = f"pow(1-abs(2*{q}-1),0.7)"
             h = lambda a, b, c: f"(sin(ld(2)*{a}+{c})*{b}-floor(sin(ld(2)*{a}+{c})*{b}))"
@@ -457,8 +453,8 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
                     f"st(4,hypot(W/2,H/2))*0+st(5,ld(4)*(0.18+0.5*{h(39.425, 24634.6345, 3)})*(1-0.6*{P}))*0+"
                     f"255*{P}*gt({h(12.9898, 43758.5453, 1)},0.45)*lt(abs(ld(3)-0.5),0.5*(0.25+0.5*{h(78.233, 12345.678, 2)}))*clip((ld(0)-ld(5))/(0.08*ld(4)),0,1)")
             tint = ",format=rgb24"
-        else:                                              # mgleak: a warm glow sweeps across while the two shots dissolve
-            chains.append(f"{B}format=rgba,fade=t=in:alpha=1:start_frame=0:nb_frames={T},{tb}[{key}xb]")     # B fades in OVER A (right for see-through layers too)
+        else:
+            chains.append(f"{B}format=rgba,fade=t=in:alpha=1:start_frame=0:nb_frames={T},{tb}[{key}xb]")
             chains.append(f"{A}[{key}xb]overlay=format=rgb:eof_action=pass,format=rgba,{tb}[{key}base]")
             expr = (f"255*0.82*sin(PI*{q})*exp(-(pow(X-W*(-0.25+1.5*{q}),2)/(2*pow(0.26*W,2))+pow(Y-0.42*H,2)/(2*pow(0.75*H,2))))")
             tint = ",format=rgb24,lutrgb=g='255*pow(val/255,1.5)':b='255*pow(val/255,3)'"
@@ -472,27 +468,25 @@ def tr3_graph(typ, A, B, T, W, H, chains, key, opaque, ez=0, pe=False, col=None)
 def punch_len(T):
     """Zoom Punch length: 4-8 frames, following the Fast / Normal / Slow transition speed."""
     return max(4, min(8, round(4 + (T - 4) * 0.4)))
-ZSYNC_ZOOM = 1.0                          # Zoom Punch Sync: deep zoom into the cut (200%), incoming zooms out from 200%
+ZSYNC_ZOOM = 1.0
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
-# output shapes: 16:9, 9:16, 1:1, 4:5, 21:9 (the keys are what the page sends as plan.orient)
-ORIENTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080), "tall": (1080, 1350), "wide": (2560, 1080)}
+ORIENTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080), "tall": (1080, 1350), "wide": (2560, 1080), "threefour": (1080, 1440), "fourthree": (1440, 1080)}
 RENDER_LOCK = threading.Lock()
-TLEN_DEFAULT = 4                          # transition length in frames ("Fast" = 0.13 s)
-SLOW_T = ("slowmo", "slowin", "slowout")   # Slow-mo zoom (in + out), Slow-mo zoom in (only the outgoing clip pushes in), Slow-mo zoom out (only the incoming one lands)
-SLOWMO_RATE = 0.4      # both clips play at 0.4x of their own speed inside a Slow-mo window
-SLOWMO_ZOOM = 0.30     # Slow-mo: outgoing zooms 1.0 -> 1.3, incoming 1.3 -> 1.0
-# whip blur on slides = how far the picture moves in that frame (quantised to a few levels)
+TLEN_DEFAULT = 4
+SLOW_T = ("slowmo", "slowin", "slowout")
+SLOWMO_RATE = 0.4
+SLOWMO_ZOOM = 0.30
 SLIDE_SIG_K, SLIDE_SIG_MAX = 0.22, 110.0
 SLIDE_LEVELS = (4, 8, 14, 22, 34, 50, 70, 90, 110)
-MOTION_SIG_K, MOTION_SIG_MAX = 60.0, 30.0        # spin / zoom blur
+MOTION_SIG_K, MOTION_SIG_MAX = 60.0, 30.0
 MOTION_LEVELS = (3, 6, 10, 15, 21, 28)
-THUMP_BLUR_K = 0.06                              # thump zoom blur: 6% of the radius at 100% / 100%
-THUMP_BLUR_W = (1.0, 0.45, 0.2)                  # beat frame, +1, +2
+THUMP_BLUR_K = 0.06
+THUMP_BLUR_W = (1.0, 0.45, 0.2)
 THUMP_LEVELS = (0.012, 0.02, 0.03, 0.042, 0.056, 0.072, 0.09, 0.11, 0.14, 0.18)
-INTRO_SIG = 50.0                                 # Blur Intro: sigma at frame 0 (amount 100%)
+INTRO_SIG = 50.0
 INTRO_LEVELS = (1.5, 2.5, 4, 6, 9, 13, 18, 24, 31, 40, 50, 62, 76, 100)
-TITLE_IN, TITLE_OUT = 0.6, 0.8                   # title fade in / out (s)
-TITLE_FONTS = {   # key -> font files to look for (Windows names first)
+TITLE_IN, TITLE_OUT = 0.6, 0.8
+TITLE_FONTS = {
     "impact": ("impact.ttf",), "arialblack": ("ariblk.ttf", "Arial Black.ttf"),
     "arialbold": ("arialbd.ttf", "Arial Bold.ttf"), "georgia": ("georgiab.ttf", "Georgia Bold.ttf"),
     "verdana": ("verdanab.ttf", "Verdana Bold.ttf"), "segoeblack": ("seguibl.ttf",),
@@ -609,25 +603,25 @@ def validate_plan(plan):
                "vol": min(2.0, max(0.0, float(s.get("vol", 100) if s.get("vol") is not None else 100) / 100.0)), "mute": bool(s.get("mute"))}
         sec["tf"] = parse_tf(s.get("tf"))
         sec["off"] = parse_off(s.get("off"))
-        sec["mo"] = parse_mo(s.get("mo"), 100000)       # the cut's own Animation (in / out)
-        sec["grade"] = parse_grade(s.get("grade"))       # Colour: wheels, RGB Curves, HSL Secondary
-        sec["card"] = parse_card(s.get("card"))          # Cards & Frames
-        sec["co"] = parse_co(s.get("co"))                # Cut-out / Silhouette Animator (needs the background removal below)
+        sec["mo"] = parse_mo(s.get("mo"), 100000)
+        sec["grade"] = parse_grade(s.get("grade"))
+        sec["card"] = parse_card(s.get("card"))
+        sec["co"] = parse_co(s.get("co"))
         ovs = []
-        for o in (s.get("ovs") or [])[:40]:             # floating layers on this cut (its own, and layers carried on from earlier cuts)
+        for o in (s.get("ovs") or [])[:40]:
             oc = CLIPS.get((o or {}).get("clip"))
             if not oc or oc.get("status") != "ready":
                 continue
             ovs.append({"clip": oc, "x": _fnum(o.get("x"), config.OUTPUT_W / 2, -10000, 10000), "y": _fnum(o.get("y"), config.OUTPUT_H / 2, -10000, 10000),
                         "scale": _fnum(o.get("scale"), 30, 1, 400) / 100.0, "opacity": _fnum(o.get("opacity"), 100, 0, 100) / 100.0,
-                        "t0": int(_fnum(o.get("t0"), 0, 0, 10 ** 7)),          # frames of it already played (a layer carried on over several cuts)
+                        "t0": int(_fnum(o.get("t0"), 0, 0, 10 ** 7)),
                         "shadow": _fnum(o.get("shadow"), 0, 0, 100) / 100.0, "fade": int(_fnum(o.get("fade"), 0, 0, 60)),
                         "mo": parse_mo(o.get("mo"), 100000), "fx": tl_parse_fx(o.get("fx")) or None,
                         "tilt": _fnum(o.get("tilt"), 0, -180, 180), "ss": _fnum(o.get("ss"), 0, 0, 10 ** 6), "sp": _fnum(o.get("sp"), 1, 0.1, 8),
                         "at": int(_fnum(o.get("at"), 0, 0, 10 ** 7)), "k0": 0, "card": parse_card(o.get("card"))})
-            if isinstance(o.get("win"), list) and len(o["win"]) == 2:       # on screen only from .. to (frames of this cut)
+            if isinstance(o.get("win"), list) and len(o["win"]) == 2:
                 ovs[-1]["win"] = (int(_fnum(o["win"][0], 0, 0, 10 ** 7)), int(_fnum(o["win"][1], 10 ** 7, 0, 10 ** 7)))
-            ob = parse_bgr(o.get("bgr"))                 # background removal on the overlay itself
+            ob = parse_bgr(o.get("bgr"))
             if ob:
                 ob["matte"] = bgr_matte_clip(o.get("clip"), ob, f"an overlay of cut {i + 1}")
                 ovs[-1]["bgr"] = ob
@@ -641,7 +635,7 @@ def validate_plan(plan):
         fx = parse_fx(s.get("fx"))
         if fx:
             sec["fx"] = fx
-        lfx = {k: v for k, v in tl_parse_fx(s.get("lfx")).items() if k in BS_LFX}        # the Timeline's looks, on a Beat Sync cut
+        lfx = {k: v for k, v in tl_parse_fx(s.get("lfx")).items() if k in BS_LFX}
         if lfx:
             sec["lfx"] = lfx
         bgr = parse_bgr(s.get("bgr"))
@@ -650,7 +644,7 @@ def validate_plan(plan):
             sec["bgr"] = bgr
         lay = s.get("layout")
         _ow, _oh = ORIENTS.get(plan.get("orient"), ORIENTS["landscape"])
-        if lay in MULTI:                               # (every layout works in every shape: side by side, or stacked)
+        if lay in MULTI:
             panes = []
             npn = 3 if lay == "tri" else 2
             for pn in (list(s.get("panes") or []) + [None, None, None])[:npn]:
@@ -663,8 +657,9 @@ def validate_plan(plan):
                               "mirror": bool((pn or {}).get("mirror")),
                               "clipStart": max(0.0, float(pst)) if pst is not None else sec["clipStart"],
                               "vol": min(2.0, max(0.0, float(pn.get("vol", 100) if pn.get("vol") is not None else 100) / 100.0)), "mute": bool(pn.get("mute")),
-                              "tf": parse_tf(pn.get("tf")) if pn.get("tf") else None, "off": parse_off(pn.get("off"))} if pc else None)
-                if pc and pn.get("speed") is not None:            # this pane has its own speed (and maybe its own speed graph)
+                              "tf": parse_tf(pn.get("tf")) if pn.get("tf") else None, "off": parse_off(pn.get("off")),
+                              "turn": _fnum(pn.get("turn"), 0, -180, 180)} if pc else None)
+                if pc and pn.get("speed") is not None:
                     pv = pn.get("curve") or {}
                     panes[-1].update(own=True, speed=min(MAX_SPEED, max(MIN_SPEED, float(pn.get("speed") or 1))))
                     if pv.get("on"):
@@ -700,7 +695,7 @@ def validate_plan(plan):
         t = (raw[i] if i < len(raw) else None) or {}
         typ = t.get("type", "none")
         flash = bool(t.get("flash"))
-        if typ == "flash":                 # older plans: Flash used to be its own type
+        if typ == "flash":
             typ, flash = "none", True
         if typ not in XFADE and typ not in POST_ONLY:
             typ = "none"
@@ -708,7 +703,7 @@ def validate_plan(plan):
         la = out_secs[i]["f1"] - out_secs[i]["f0"]
         lb = out_secs[i + 1]["f1"] - out_secs[i + 1]["f0"]
         tf = min(tf, la, lb)
-        tf -= tf % 2            # even, so each side extends by exactly tf/2 frames
+        tf -= tf % 2
         if tf < 2 and typ in XFADE:
             typ, tf = "none", 0
         trans.append({"type": typ, "tf": tf, "flash": flash, "opt": parse_topt(t.get("opt")) if typ == "bflash" else None,
@@ -718,11 +713,11 @@ def validate_plan(plan):
     pulse = {"on": bool(p.get("on")),
              "intensity": min(3.0, max(0.0, float(p.get("intensity", 100)) / 100.0)),
              "heavy": bool(p.get("heavy")),
-             "blur": bool(plan.get("blur", True)),      # whip blur on slides
-             "tlen": max(2, min(30, int(plan.get("tlen", TLEN_DEFAULT)) // 2 * 2)),   # transition length (frames)
+             "blur": bool(plan.get("blur", True)),
+             "tlen": max(2, min(30, int(plan.get("tlen", TLEN_DEFAULT)) // 2 * 2)),
              "mblur": bool(p.get("mblur")),
              "orient": plan.get("orient") if plan.get("orient") in ORIENTS else "landscape",
-             "smooth": bool(plan.get("smoothSlow", True)), "flow": plan.get("slowMode", "flow") == "flow",           # blend frames for slow motion                                         # zoom blur on thumps
+             "smooth": bool(plan.get("smoothSlow", True)), "flow": plan.get("slowMode", "flow") == "flow",
              "mblurAmt": min(2.0, max(0.1, float(p.get("mblurAmt", 100)) / 100.0))}
     pulse["polish"] = validate_polish(plan.get("polish") or {}, total)
     pulse["look"] = parse_look((plan.get("polish") or {}).get("look"))
@@ -735,9 +730,9 @@ def validate_plan(plan):
     au = plan.get("audio") or {}
     pulse["audio"] = {"song": min(2.0, max(0.0, float(au.get("song", 100)) / 100.0)),
                       "clips": min(2.0, max(0.0, float(au.get("clips", 100)) / 100.0)),
-                      "fadeIn": min(30.0, max(0.02, float(au.get("fadeIn", 0.02) or 0.02), _fnum(au.get("fin"), 0, 0, 10))),   # Intro Sequence ease-in / song fade in
-                      "fadeOut": _fnum(au.get("fout"), 0.25, 0.02, 15),           # song fade out at the end (s)
-                      "xf": _fnum(au.get("xf"), 30, 0, 250) / 1000.0}             # clip sound: fade at each hard cut (s)
+                      "fadeIn": min(30.0, max(0.02, float(au.get("fadeIn", 0.02) or 0.02), _fnum(au.get("fin"), 0, 0, 10))),
+                      "fadeOut": _fnum(au.get("fout"), 0.25, 0.02, 15),
+                      "xf": _fnum(au.get("xf"), 30, 0, 250) / 1000.0}
     pulse["export"] = parse_export(plan.get("export"))
     return song, start, total, out_secs, trans, pulse
 
@@ -776,6 +771,13 @@ def validate_polish(po, total):
              "color": color(wm.get("color"), "#ffffff"),
              "glow": {"amt": f(wmg.get("amt"), 0, 0, 200) / 100.0, "color": color(wmg.get("color"), "#ffffff")}}
     wmark.update(style(wm, False, 2, True, 2, 2, 0, 55))
+    art = wm.get("art")
+    if wmark["on"] and isinstance(art, dict) and isinstance(art.get("layers"), list):
+        lays = [{"m": q.get("m"), "blur": f(q.get("blur"), 0, 0, 200), "frames": [str(x) for x in (q.get("frames") or [])[:300]]}
+                for q in art["layers"][:12] if isinstance(q, dict) and q.get("m") in ("glass", "overlay", "difference", "screen", "normal")]
+        if lays and all(q["frames"] for q in lays):
+            wmark["art"] = {"layers": lays, "x": int(f(art.get("x"), 0, -8000, 8000)), "y": int(f(art.get("y"), 0, -8000, 8000)),
+                            "mv": art.get("mv") if art.get("mv") in ("hop", "drift", "breathe", "flick") else ""}
     ov = po.get("ov") or {}
     oc = CLIPS.get(ov.get("clip"))
     ovl = {"on": bool(ov.get("on")) and bool(oc and oc.get("image") and oc.get("status") == "ready"),
@@ -788,7 +790,6 @@ def validate_polish(po, total):
         "total": total, "ov": ovl,
         "seq": {"on": bool(sq.get("on")) and nseq >= FPS // 2, "frames": nseq,
                 "blur": f(sq.get("blur"), 100, 0, 200) / 100.0, "fade": fade,
-                # Unblur start (s into the intro) + how long it takes to clear (can run on into the main edit)
                 "ustart": f(sq.get("ustart"), max(0.0, nseq / FPS - fade), 0.0, nseq / FPS),
                 "udur": f(sq.get("udur"), fade, 0.1, 30.0)},
         "intro": {"on": bool(it.get("on")), "dur": f(it.get("dur"), 2.5, 0.5, 6.0),
@@ -798,7 +799,6 @@ def validate_polish(po, total):
     }
 
 
-# ----- clip time: speed, plus Slow-mo windows at either end ---------------------
 def time_map(sp, L, tin, tout, slow_in, slow_out):
     """Piecewise clip speed in clip seconds: (t1, t2, a1, b, a3).
     [0, t1) plays at a1, [t1, t2) at b (the cut's speed), [t2, ...) at a3."""
@@ -819,7 +819,7 @@ def clip_offset(tm, tau):
     return a1 * t1 + b * (t2 - t1) + a3 * (tau - t2)
 
 
-CURVE_NMAX = 160      # keyframes a speed graph may have (Velocity writes one per frame or two)
+CURVE_NMAX = 160
 
 
 def curve_nodes(u, n):
@@ -937,12 +937,11 @@ def _flow_make(path, times, fps_src, mode="flow", small=0):
         if plain:
             _flow_index_add(path, times, out)
         return out
-    near = _flow_index_find(path, times) if plain else None       # the same frames asked a hair differently (the preview's numbers vs the render's)
+    near = _flow_index_find(path, times) if plain else None
     if near:
         return near
     fr = fps_src if 1 < fps_src < 241 else 30.0
     t_lo, t_hi = max(0.0, times[0] - 2.0 / fr), times[-1] + 3.0 / fr
-    # the picture size as FFmpeg hands it over (phones: turned upright)
     one = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t_lo:.6f}", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
                          capture_output=True, timeout=120, creationflags=NO_WINDOW)
     if one.returncode != 0 or not one.stdout:
@@ -955,7 +954,7 @@ def _flow_make(path, times, fps_src, mode="flow", small=0):
         k_ = small / max(H, W)
         W, H = int(W * k_ / 2) * 2, int(H * k_ / 2) * 2
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{t_lo:.6f}", "-i", path, "-t", f"{t_hi - t_lo:.6f}", "-map", "0:v:0",
-                            "-vf", f"fps={fr:.6f}" + (f",scale={W}:{H}:flags=fast_bilinear" if small else ""), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                            "-vf", f"fps={fr:.6f}" + ("," + read_as(path) if read_as(path) else "") + (f",scale={W}:{H}:flags=fast_bilinear" if small else ""), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     tmp = spare_name(out, ".part.mp4")
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
@@ -963,9 +962,9 @@ def _flow_make(path, times, fps_src, mode="flow", small=0):
                             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-g", str(FPS), tmp],
                            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     nbytes = W * H * 3
-    frames, tiny, runs = {}, {}, []      # source frame -> picture (only the few in use are kept); runs = the frame where each new drawing starts
+    frames, tiny, runs = {}, {}, []
     nread, ended = [0], [False]
-    RUN = 5                              # drawn footage repeats every drawing for 2-4 frames: the motion runs from drawing to drawing
+    RUN = 5
 
     def read_to(i):
         while nread[0] <= i and not ended[0]:
@@ -1043,13 +1042,13 @@ def _flow_make(path, times, fps_src, mode="flow", small=0):
                 else:
                     F = flow_pair(i, A, B)
                     if F is None:
-                        pic = A                                        # (as the footage itself does it: the drawing stays until the next one)
+                        pic = A
                     else:
                         f01, f10, soft = F
                         I0 = cv2.remap(A, gx - a * f01[..., 0], gy - a * f01[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
                         I1 = cv2.remap(B, gx - (1 - a) * f10[..., 0], gy - (1 - a) * f10[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
                         pic = cv2.addWeighted(I0, 1 - a, I1, a, 0)
-                        if soft is not None:                           # where the two disagree: one of them, not both on top of each other
+                        if soft is not None:
                             pic = (pic * (1 - soft) + (I0 if a < 0.5 else I1) * soft + 0.5).astype(np.uint8)
             enc.stdin.write(np.ascontiguousarray(pic).tobytes())
         enc.stdin.close()
@@ -1110,7 +1109,7 @@ def retime(path, v0, dur, times, fps_src, mode="flow", small=0):
     return out
 
 
-_FLOW_INDEX = []          # (path, times, file) made this session: a request within 1 ms per frame reuses the file
+_FLOW_INDEX = []
 
 
 def _flow_index_add(path, times, out):
@@ -1135,7 +1134,6 @@ def section_windows(secs, trans, i):
     return tin, tout, slow_in, slow_out
 
 
-# ----- chunking --------------------------------------------------------------
 def post_half(t, T):
     """How many frames an effect reaches either side of its cut (flash / glitch)."""
     h = 0
@@ -1163,7 +1161,7 @@ def pick_cuts(secs, trans, chunk=None, T=TLEN_DEFAULT):
         ph_in = post_half(trans[i - 1], T) if i > 0 else 0
         ph_out = post_half(trans[i], T) if i < n - 1 else 0
         if tin == 0 and ph_in == 0:
-            return s["f0"]                       # clean hard cut
+            return s["f0"]
         lo = max(s["f0"] + tin // 2, s["f0"] + 2, s["f0"] + ph_in)
         hi = min(s["f1"] - tout // 2, s["f1"] - 2, s["f1"] - ph_out)
         return (lo + hi) // 2 if lo <= hi else None
@@ -1247,17 +1245,17 @@ def slice_plan(secs, trans, w0, w1):
             continue
         tin = trans[i - 1]["tf"] if i > 0 else 0
         tout = trans[i]["tf"] if i < n - 1 else 0
-        clip_f0 = s["f0"] - tin // 2                 # global frame of clip frame 0
+        clip_f0 = s["f0"] - tin // 2
         nf0, nf1 = max(s["f0"], w0), min(s["f1"], w1)
         _, _, slow_in, slow_out = section_windows(secs, trans, i)
         Lfull = (s["f1"] - s["f0"]) + tin // 2 + tout // 2
         off_full = offset_fn(s, Lfull, tin, tout, slow_in, slow_out)
         ntin = tin if s["f0"] >= w0 else 0
         ntout = tout if s["f1"] <= w1 else 0
-        delta = (nf0 - ntin // 2) - clip_f0          # clip frames skipped
+        delta = (nf0 - ntin // 2) - clip_f0
         L = (nf1 - nf0) + ntin // 2 + ntout // 2
         beats = [(b[0] - delta,) + tuple(b[1:]) for b in s["beats"]
-                 if -PULSE_FRAMES < b[0] - delta < L]   # keep tails of beats just before the cut
+                 if -PULSE_FRAMES < b[0] - delta < L]
         shift = off_full(delta / FPS)
         ns = dict(s, f0=nf0 - w0, f1=nf1 - w0, clipStart=s["clipStart"] + shift, beats=beats)
         if s.get("curve"):
@@ -1272,25 +1270,20 @@ def slice_plan(secs, trans, w0, w1):
                     np_["curve"] = dict(pp["curve"], L=pp["curve"].get("L", Lfull), k0=pp["curve"].get("k0", 0) + delta)
                 return np_
             ns["panes"] = [_pane(pp) for pp in s["panes"]]
-        if s.get("ovs"):                               # overlays keep running from where the cut is
+        if s.get("ovs"):
             ns["ovs"] = [dict(o, t0=o.get("t0", 0) + delta, k0=o.get("k0", 0) + delta) for o in s["ovs"]]
-        if s.get("fx") or s.get("lfx"):                # effects + tracked censor + library effects keep the cut's own clock
+        if s.get("fx") or s.get("lfx"):
             ns["fxoff"] = s.get("fxoff", 0) + delta
-        ns["kof"] = s.get("kof", 0) + delta            # (clip frames already played: the cut's Animation keeps its own clock too)
+        ns["kof"] = s.get("kof", 0) + delta
         out_s.append(ns)
         idx.append(i)
     out_t = [trans[i] for i in idx[:-1]]
     return out_s, out_t
 
 
-# ----- filtergraph -------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# Beat Sync: cut Effects (applied to the cut BEFORE the thumps), the censor box (static or tracked)
-# and the song-wide Overlay layers (after the cuts + transitions, before the thumps).
-# ---------------------------------------------------------------------------
 BS_LFX = ("sharp", "vhs", "rgb", "chroma", "bloom", "vig", "bars", "mirror", "flipv", "kmirror", "kaleido", "mtile", "swirl", "bulge", "dirblur", "rgbsmear", "glowedge", "streak", "halftone",
           "slice", "stretch", "drip", "wave", "blocks", "squares", "flicker", "strobe", "invflash", "expo", "rays", "scan", "grain", "dust", "depix", "defocus",
-          "duotone", "keepcol", "hkbw", "noir", "coldfade", "bluemono", "warmfilm", "tealorange", "bleach", "neon", "pastel", "night", "thresh")     # (the ones that change over time count their frames from the cut start: fxoff)
+          "duotone", "keepcol", "hkbw", "noir", "coldfade", "bluemono", "warmfilm", "tealorange", "bleach", "neon", "pastel", "night", "thresh")
 
 
 def parse_fx(fx):
@@ -1345,13 +1338,13 @@ def leak_png(w, h):
     from PIL import Image
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     d = max(w, h)
-    r1 = np.hypot(xx - 0.12 * w, yy - 0.08 * h) / (0.95 * d)          # main glow from the top-left corner
-    r2 = np.hypot(xx - 0.95 * w, yy - 0.9 * h) / (0.55 * d)           # a softer one bottom-right
+    r1 = np.hypot(xx - 0.12 * w, yy - 0.08 * h) / (0.95 * d)
+    r2 = np.hypot(xx - 0.95 * w, yy - 0.9 * h) / (0.55 * d)
     a1 = np.clip(1 - r1, 0, 1) ** 2.2
     a2 = np.clip(1 - r2, 0, 1) ** 2.6 * 0.6
     a = np.clip(a1 + a2, 0, 1)
     k = np.clip(xx / w, 0, 1)
-    col = np.stack([np.full_like(k, 255), 150 - 70 * k, 40 + 70 * k], -1)          # orange -> pink across
+    col = np.stack([np.full_like(k, 255), 150 - 70 * k, 40 + 70 * k], -1)
     img = np.concatenate([col, (a * 235)[..., None]], -1).astype(np.uint8)
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     p = os.path.join(UPLOAD_DIR, f"_leak_{w}x{h}.png")
@@ -1382,10 +1375,10 @@ def cut_fx_chain(c, s, i, L, inputs, n_in, chains, tag, pulse):
     fx = s.get("fx") or {}
     if not fx:
         return c
-    off = s.get("fxoff", 0)                         # clip frames skipped (when the render is split in parts)
+    off = s.get("fxoff", 0)
     W, H = config.OUTPUT_W, config.OUTPUT_H
     rel = lambda p: os.path.relpath(p, UPLOAD_DIR).replace(chr(92), "/")
-    U = f"(t+{off / FPS:.6f})"                       # clip-local seconds
+    U = f"(t+{off / FPS:.6f})"
     chains.append(",".join(c) + f",format=yuv420p,settb=1/{FPS},setpts=N[fx{i}_0]")
     cur, step = f"[fx{i}_0]", [0]
 
@@ -1420,17 +1413,17 @@ def cut_fx_chain(c, s, i, L, inputs, n_in, chains, tag, pulse):
         cur = o
     post = []
     b = fx.get("bright")
-    if b and b["amt"] > 0:                          # brightness rides a sine the whole time the cut is on screen
+    if b and b["amt"] > 0:
         post.append(f"eq=brightness='{b['amt']:.4f}*sin(2*PI*{U}*{b['hz']:.4f})':eval=frame")
     b = fx.get("shake")
-    if b:                                           # random-looking shake: crop window wanders, scaled back to full frame
+    if b:
         m = int(_math.ceil(b["amt"] / 2) * 2)
         hz = b["hz"]
         xs = f"{m}+{m}*(0.6*sin(2*PI*{hz:.4f}*{U})+0.4*sin(2*PI*{hz * 1.7:.4f}*{U}+1.3))"
         ys = f"{m}+{m}*(0.6*cos(2*PI*{hz * 1.3:.4f}*{U}+0.7)+0.4*cos(2*PI*{hz * 2.1:.4f}*{U}))"
         post.append(f"crop=w={W - 2 * m}:h={H - 2 * m}:x='{xs}':y='{ys}':exact=1,scale={W}:{H}:flags=bicubic,setsar=1")
     b = fx.get("glitch")
-    if b:                                           # RGB split burst at the start of the cut (where it comes on screen)
+    if b:
         tin = s.get("_tin", 0)
         a, e = tin // 2 - off, tin // 2 + max(1, round(b["dur"] * FPS)) - off
         a, e = max(0, a), min(L, e)
@@ -1443,7 +1436,7 @@ def cut_fx_chain(c, s, i, L, inputs, n_in, chains, tag, pulse):
         chains.append(cur + ",".join(post) + o)
         cur = o
     b = fx.get("leak")
-    if b:                                           # warm gradient laid on top, fading in and out
+    if b:
         cmd = f"{tag}_lk{i}.txt"
         with open(cmd, "w", encoding="utf-8") as fh:
             last = None
@@ -1461,7 +1454,7 @@ def cut_fx_chain(c, s, i, L, inputs, n_in, chains, tag, pulse):
         chains.append(f"{cur}[lki{i}]overlay=0:0:eof_action=repeat:format=auto,format=yuv420p{o}")
         cur = o
     b = fx.get("zblur")
-    if b and s.get("beats"):                        # zoom blur on this cut's thump points
+    if b and s.get("beats"):
         lv = {}
         for k, heavy, kind, st in s["beats"]:
             if st <= 0:
@@ -1536,8 +1529,6 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
     """Lay the song-wide overlays over the finished cuts + transitions (this part's frames).
     pre: a label prefix, for the layers laid BEHIND a cut's subject inside that cut (Depth)."""
     from .motion import tl_text_layer
-    # (switched on by time, never by frame number: with two inputs FFmpeg may count the LAYER's own frames, and a text that starts
-    # some way into the part then blinks off for as many frames, depending on which picture arrives first)
     for li, o in enumerate(govs):
         a, b = o["f0"] - frame0, o["f1"] - frame0
         if b <= 0 or a >= total:
@@ -1545,8 +1536,6 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
         N = o["f1"] - o["f0"]
         skip = max(0, -a)
         if o.get("video") and all(o["anim"][k_]["type"] == "none" for k_ in ("in", "out", "loop")) and not any((o.get("kf") or {}).values()):
-            # a video layer that only sits there (a nested project as an overlay): scaled once to its size on the frame and laid on,
-            # instead of warping a full-frame picture on every frame. A layer with an animation takes the general way below.
             v = o["video"]
             w = max(2, int(round(o["w"] * o["scale"] / 100 / 2)) * 2)
             h = max(2, int(round(o["h"] * o["scale"] / 100 / 2)) * 2)
@@ -1573,12 +1562,12 @@ def gov_layers(cur, chains, inputs, n_in, govs, frame0, total, tag, pre=""):
     return cur
 
 
-SHAKE_FRAMES = 10        # a Screen Shake thump lasts this long
-SLAM_FRAMES = 11         # a Slam: zoom + tilt + jolt + colour split + zoom blur in one hit (the page: slamAt, the same numbers)
-SLAM_LIGHT = 0.62        # how hard a Slam lands on an ordinary beat (1 = on a heavy one)
+SHAKE_FRAMES = 10
+SLAM_FRAMES = 11
+SLAM_LIGHT = 0.62
 SLAM_RGB = (1.0, 0.6, 0.3)
-SPARK_N = 12             # a Sparkle Burst thump lasts this long
-SPARK_RINGS = ((10, 0.55, 0.0), (14, 0.85, 0.7), (18, 1.15, 1.9))      # dots, how far they fly, turned by
+SPARK_N = 12
+SPARK_RINGS = ((10, 0.55, 0.0), (14, 0.85, 0.7), (18, 1.15, 1.9))
 
 
 def spark_dots(f, W, H):

@@ -16,7 +16,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(SPECPATH)
-VERSION = "1.3.3"
+VERSION = "1.4.0"
 COPYRIGHT = "© 2026 Aden. All rights reserved."
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 
@@ -47,9 +47,12 @@ if os.path.isfile(os.path.join(ROOT, "discord.txt")):          # optional: a Dis
 
 # the page (web/), and the models that cut a subject out and follow it through a clip (models/cutout/, 77 MB)
 datas.append((os.path.join(ROOT, "web"), "web"))
+datas.append((os.path.join(ROOT, "downloader", "worker.py"), "downloader"))          # the download worker runs in its own Python, so it ships as it is
 cut_models = os.path.join(ROOT, "models", "cutout")
 if not os.path.isfile(os.path.join(cut_models, "pick_enc.onnx")):
     raise SystemExit("\n\n  [Kiru build] The folder models/cutout is missing. It is part of the project: get it back from the repository.\n")
+if os.path.isdir(os.path.join(ROOT, "templates")):
+    datas.append((os.path.join(ROOT, "templates"), "templates"))
 datas.append((cut_models, os.path.join("models", "cutout")))
 
 # (templates, cut-out models, LICENSE and README are placed next to the program by scripts/build_installer.py, where Kiru looks for them)

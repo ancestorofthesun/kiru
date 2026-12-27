@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiru - AMV maker</title>
 <style>
+<!-- include css/font.css -->
 <!-- include css/base.css -->
 <!-- include css/controls.css -->
 <!-- include css/template-lab.css -->
@@ -12,6 +13,8 @@
 <!-- include css/templates.css -->
 <!-- include css/image-editor.css -->
 <!-- include css/puppet.css -->
+<!-- include css/downloads.css -->
+<!-- include css/studio.css -->
 </style>
 </head>
 <body class="booting">
@@ -63,24 +66,15 @@ body.booting > :not(#boot){visibility:hidden}
   ask(); window.addEventListener('load', reveal);
 })();
 </script>
-<nav class="rail" id="rail" aria-label="Steps and tools">
+<!-- include html/icons.html -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="cb-f" color-interpolation-filters="linearRGB" x="0" y="0" width="100%" height="100%"><feColorMatrix id="cb-m" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter></svg>
+<header id="top" class="pywebview-drag-region">
   <div class="logo" title="Kiru - the open-source AMV maker"><svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="kg1" gradientUnits="userSpaceOnUse" x1="40" y1="34" x2="216" y2="222"><stop offset="0" stop-color="var(--accent)"/><stop offset=".55" stop-color="var(--accent3)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs><path fill="url(#kg1)" fill-rule="evenodd" d="M28.92 34.02 L28.46 34.06 L28.01 34.14 L27.57 34.24 L27.13 34.38 L26.70 34.54 L26.28 34.73 L25.88 34.94 L25.49 35.18 L25.12 35.45 L24.76 35.74 L24.43 36.05 L24.12 36.39 L23.83 36.74 L23.56 37.11 L23.32 37.50 L23.10 37.91 L22.91 38.32 L22.75 38.75 L22.62 39.19 L22.52 39.64 L22.44 40.09 L22.40 40.54 L22.38 41.11 L22.38 63.99 L22.39 64.54 L22.44 64.99 L22.51 65.43 L22.61 65.86 L22.73 66.29 L22.88 66.70 L23.06 67.11 L23.27 67.51 L23.49 67.89 L23.75 68.25 L24.02 68.60 L24.32 68.93 L24.63 69.24 L24.97 69.53 L25.32 69.80 L25.79 70.11 L60.60 91.66 L61.09 91.94 L61.50 92.14 L61.92 92.32 L62.35 92.46 L62.79 92.58 L63.24 92.67 L63.69 92.73 L64.15 92.76 L64.61 92.76 L65.06 92.73 L65.51 92.67 L65.96 92.58 L66.40 92.46 L66.83 92.32 L67.25 92.14 L67.66 91.94 L68.16 91.66 L102.97 70.11 L103.43 69.80 L103.78 69.53 L104.12 69.24 L104.44 68.93 L104.73 68.60 L105.01 68.25 L105.26 67.89 L105.49 67.51 L105.69 67.11 L105.87 66.70 L106.02 66.29 L106.15 65.86 L106.25 65.43 L106.32 64.99 L106.36 64.54 L106.38 63.99 L106.38 41.11 L106.36 40.54 L106.31 40.09 L106.24 39.64 L106.14 39.19 L106.00 38.75 L105.84 38.32 L105.65 37.91 L105.44 37.50 L105.19 37.11 L104.93 36.74 L104.64 36.39 L104.32 36.05 L103.99 35.74 L103.64 35.45 L103.26 35.18 L102.88 34.94 L102.47 34.73 L102.05 34.54 L101.63 34.38 L101.19 34.24 L100.74 34.14 L100.29 34.06 L99.83 34.02 L99.26 34.00 L29.49 34.00 Z M67.67 113.95 L67.26 114.15 L66.83 114.32 L66.40 114.47 L65.96 114.59 L65.51 114.67 L65.06 114.73 L64.61 114.76 L64.15 114.76 L63.69 114.73 L63.24 114.67 L62.79 114.59 L62.35 114.47 L61.92 114.32 L61.50 114.15 L61.09 113.95 L60.69 113.72 L49.16 106.58 L48.66 106.29 L48.24 106.09 L47.81 105.91 L47.37 105.76 L46.92 105.65 L46.46 105.56 L46.00 105.50 L45.54 105.48 L45.07 105.48 L44.61 105.52 L44.15 105.58 L43.70 105.68 L43.25 105.81 L42.81 105.96 L42.39 106.15 L41.97 106.36 L41.57 106.60 L41.19 106.86 L40.83 107.15 L40.49 107.47 L40.17 107.80 L39.87 108.16 L39.59 108.53 L39.35 108.93 L39.12 109.33 L38.93 109.76 L38.76 110.19 L38.63 110.63 L38.52 111.09 L38.44 111.54 L38.40 112.01 L38.38 112.59 L38.38 214.89 L38.40 215.46 L38.44 215.91 L38.52 216.36 L38.62 216.81 L38.75 217.25 L38.91 217.68 L39.10 218.09 L39.32 218.50 L39.56 218.89 L39.83 219.26 L40.12 219.61 L40.43 219.95 L40.76 220.26 L41.12 220.55 L41.49 220.82 L41.88 221.06 L42.28 221.27 L42.70 221.46 L43.13 221.62 L43.57 221.76 L44.01 221.86 L44.46 221.94 L44.92 221.98 L45.49 222.00 L83.26 222.00 L83.83 221.98 L84.29 221.94 L84.74 221.86 L85.19 221.76 L85.63 221.62 L86.05 221.46 L86.47 221.27 L86.88 221.06 L87.26 220.82 L87.64 220.55 L87.99 220.26 L88.32 219.95 L88.64 219.61 L88.93 219.26 L89.19 218.89 L89.44 218.50 L89.65 218.09 L89.84 217.68 L90.00 217.25 L90.14 216.81 L90.24 216.36 L90.31 215.91 L90.36 215.46 L90.38 214.89 L90.38 149.91 L90.39 149.45 L90.44 148.99 L90.51 148.54 L90.62 148.09 L90.75 147.65 L90.91 147.23 L91.10 146.81 L91.32 146.41 L91.56 146.02 L91.82 145.64 L92.11 145.29 L92.43 144.96 L92.76 144.64 L93.12 144.35 L93.49 144.08 L93.88 143.84 L94.28 143.63 L94.70 143.44 L95.13 143.28 L95.57 143.14 L96.01 143.04 L96.46 142.96 L96.92 142.92 L97.38 142.91 L97.84 142.92 L98.29 142.96 L98.74 143.04 L99.19 143.14 L99.63 143.28 L100.06 143.44 L100.47 143.63 L100.88 143.84 L101.27 144.08 L101.64 144.35 L101.99 144.64 L102.33 144.96 L177.24 219.87 L177.66 220.26 L178.01 220.55 L178.38 220.82 L178.77 221.06 L179.18 221.27 L179.59 221.46 L180.02 221.62 L180.46 221.76 L180.91 221.86 L181.36 221.94 L181.81 221.98 L182.39 222.00 L217.13 222.00 L217.70 221.98 L218.15 221.94 L218.61 221.86 L219.05 221.76 L219.49 221.62 L219.92 221.46 L220.34 221.27 L220.74 221.06 L221.13 220.82 L221.50 220.55 L221.85 220.26 L222.27 219.87 L231.50 210.65 L231.89 210.23 L232.18 209.87 L232.44 209.50 L232.69 209.11 L232.90 208.71 L233.09 208.29 L233.25 207.86 L233.38 207.43 L233.49 206.98 L233.56 206.53 L233.61 206.07 L233.62 205.62 L233.61 205.16 L233.56 204.70 L233.49 204.25 L233.38 203.80 L233.25 203.37 L233.09 202.94 L232.90 202.52 L232.69 202.12 L232.44 201.73 L232.18 201.36 L231.89 201.00 L231.50 200.58 L173.86 142.95 L173.55 142.62 L173.26 142.26 L172.99 141.89 L172.75 141.50 L172.53 141.10 L172.34 140.68 L172.18 140.25 L172.05 139.81 L171.94 139.37 L171.87 138.91 L171.83 138.46 L171.81 138.00 L171.83 137.54 L171.87 137.09 L171.94 136.63 L172.05 136.19 L172.18 135.75 L172.34 135.32 L172.53 134.90 L172.75 134.50 L172.99 134.11 L173.26 133.74 L173.55 133.38 L173.86 133.05 L231.50 75.42 L231.89 75.00 L232.18 74.64 L232.44 74.27 L232.69 73.88 L232.90 73.48 L233.09 73.06 L233.25 72.63 L233.38 72.20 L233.49 71.75 L233.56 71.30 L233.61 70.84 L233.62 70.38 L233.61 69.93 L233.56 69.47 L233.49 69.02 L233.38 68.57 L233.25 68.14 L233.09 67.71 L232.90 67.29 L232.69 66.89 L232.44 66.50 L232.18 66.13 L231.89 65.77 L231.50 65.35 L204.79 38.65 L204.37 38.25 L204.02 37.96 L203.64 37.70 L203.25 37.46 L202.85 37.24 L202.43 37.05 L202.01 36.89 L201.57 36.76 L201.12 36.65 L200.67 36.58 L200.21 36.53 L199.76 36.52 L199.30 36.53 L198.84 36.58 L198.39 36.65 L197.95 36.76 L197.51 36.89 L197.08 37.05 L196.66 37.24 L196.26 37.46 L195.87 37.70 L195.50 37.96 L195.14 38.25 L194.73 38.65 L102.33 131.04 L101.99 131.36 L101.64 131.65 L101.27 131.92 L100.88 132.16 L100.47 132.37 L100.06 132.56 L99.63 132.72 L99.19 132.86 L98.74 132.96 L98.29 133.04 L97.84 133.08 L97.38 133.09 L96.92 133.08 L96.46 133.04 L96.01 132.96 L95.57 132.86 L95.13 132.72 L94.70 132.56 L94.28 132.37 L93.88 132.16 L93.49 131.92 L93.12 131.65 L92.76 131.36 L92.43 131.04 L92.11 130.71 L91.82 130.36 L91.56 129.98 L91.32 129.59 L91.10 129.19 L90.91 128.77 L90.75 128.35 L90.62 127.91 L90.51 127.46 L90.44 127.01 L90.39 126.55 L90.38 126.09 L90.38 112.59 L90.36 112.01 L90.31 111.54 L90.23 111.09 L90.13 110.63 L89.99 110.19 L89.83 109.76 L89.63 109.33 L89.41 108.93 L89.16 108.53 L88.89 108.16 L88.59 107.80 L88.27 107.47 L87.92 107.15 L87.56 106.86 L87.18 106.60 L86.78 106.36 L86.37 106.15 L85.94 105.96 L85.50 105.81 L85.06 105.68 L84.60 105.58 L84.14 105.52 L83.68 105.48 L83.22 105.48 L82.75 105.50 L82.29 105.56 L81.84 105.65 L81.39 105.76 L80.94 105.91 L80.51 106.09 L80.10 106.29 L79.59 106.58 L68.06 113.72 Z"/></svg><span>Kiru</span></div>
-  <div class="appmode" id="appmode" title="Five tools, one app. Your work in each stays put when you switch.">
-    <button data-m="video" class="on" title="Beat Sync: the guided, music-first editor">Beat Sync</button><button data-m="timeline" title="Timeline: the manual multi-track editor">Timeline</button><button data-m="image" title="Image Editor: layers, cut-outs, text, paint">Image</button><button data-m="puppet" title="Puppet: cut-out characters that bounce to the beat">Puppet</button><button data-m="animation" title="Animation: scenes and music videos that move to the beat">Animation</button></div>
-  <div class="steps" id="steps">
-    <button data-step="structure" class="on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><b>1</b><span>Structure</span></button>
-    <button data-step="clips" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3.5"/><path d="M8 4v16M16 4v16M3 9.3h5M3 14.7h5M16 9.3h5M16 14.7h5"/></svg><b>2</b><span>Clips</span></button>
-    <button data-step="velocity" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><b>3</b><span>Velocity</span></button>
-    <button data-step="pulse" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7H21"/></svg><b>4</b><span>Pulse</span></button>
-    <button data-step="trans" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="9" height="13" rx="2.5"/><path d="M15 5.5h3.5A2.5 2.5 0 0 1 21 8v8a2.5 2.5 0 0 1-2.5 2.5H15" stroke-dasharray="2.6 2.6"/><path d="M9 12h8M14.5 9.5 17 12l-2.5 2.5"/></svg><b>5</b><span>Transitions</span></button>
-    <button data-step="overlays" disabled class="substep"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><b>5</b><span>Polish</span></button>
-    <button data-step="polish" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><b>6</b><span>Polish</span></button>
-    <button data-step="render" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><b>7</b><span>Export</span></button>
-  </div>
-  <div class="rail-sp"></div>
-  <div class="rail-tools">
-  <div class="aspect" id="proj-box">
-    <button id="btn-proj" class="rb" title="Project: save, open, start new. Your edit is also autosaved in this browser."><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="l1">Project</span></button>
+  <div class="appmode" id="appmode" title="Six tools, one app. Your work in each stays put when you switch.">
+    <button data-m="video" class="on" title="Beat Sync: the guided, music-first editor"><svg class="ph" aria-hidden="true"><use href="#ph-metronome"/></svg><span>Beat Sync</span></button><button data-m="timeline" title="Timeline: the manual multi-track editor"><svg class="ph" aria-hidden="true"><use href="#ph-film-strip"/></svg><span>Timeline</span></button><button data-m="image" title="Image Editor: layers, cut-outs, text, paint"><svg class="ph" aria-hidden="true"><use href="#ph-image"/></svg><span>Image</span></button><button data-m="puppet" title="Puppet: cut-out characters that bounce to the beat"><svg class="ph" aria-hidden="true"><use href="#ph-person-simple-tai-chi"/></svg><span>Puppet</span></button><button data-m="animation" title="Animation: scenes and music videos that move to the beat"><svg class="ph" aria-hidden="true"><use href="#ph-mountains"/></svg><span>Animation</span></button><button data-m="downloads" title="Downloads: videos, sound and pictures from almost any site, also whole playlists and profiles"><svg class="ph" aria-hidden="true"><use href="#ph-download-simple"/></svg><span>Download</span></button></div>
+  <div class="mode-title pywebview-drag-region"><b id="mode-t">Timeline</b><span id="mode-s">manual multi-track editor</span></div>
+  <div class="top-mid pywebview-drag-region"><div class="aspect" id="proj-box">
+    <button id="btn-proj" class="proj-name" title="Project: save, open, start new. Your edit is also autosaved in this browser."><svg class="ph" aria-hidden="true"><use href="#ph-floppy-disk"/></svg><span id="proj-t">New project</span><svg class="ph" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
     <div class="pop hidden menu" id="proj-pop">
       <div class="pop-h">Project</div>
       <button id="pj-save"><b>Save project</b><span>a small .kiru file &middot; Ctrl+S</span></button>
@@ -89,66 +83,27 @@ body.booting > :not(#boot){visibility:hidden}
       <button id="pj-style"><b>My styles&hellip;</b><span>save the look of this edit, reuse it on the next</span></button>
       <div class="pop-note" id="pj-note">Autosave is on: this browser remembers your edit.</div>
     </div>
-  </div>
-  <button id="btn-queue" class="rb" title="Export Queue: edits rendered one after another (e.g. overnight)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="l1">Queue</span><span class="q-badge" id="q-badge"></span></button>
-  <button id="btn-device" class="rb" title="Performance: how Kiru is tuned for this PC (low-end, balanced, high-end, or automatic)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17.5a8 8 0 1 1 14 0"/><path d="M12 13.5 15.5 9"/><circle cx="12" cy="13.5" r="1.3"/></svg><span class="l1" id="device-lab">Speed</span></button>
-  <button id="btn-help" class="rb help-btn" title="Step-by-step guide for this screen (F1)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8M12 17.2v.1"/></svg><span class="l1">Help</span></button>
-  <button id="btn-settings" class="rb" title="Settings: theme, language, performance, audio devices, the guide"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.5z"/></svg><span class="l1">Settings</span></button>
-  <button id="btn-theme" class="rb" title="Light / dark mode"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-moon"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><span class="l1">Theme</span></button>
-  </div>
-</nav>
-<header class="pywebview-drag-region">
-  <div class="mode-title pywebview-drag-region"><b id="mode-t">Timeline</b><span id="mode-s">manual multi-track editor</span></div>
-  <button id="btn-song" class="btn ghost"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Load song</button>
-  <div id="song-chip" class="chip-song hidden"><span id="song-name"></span><span id="song-bpm"></span>
-    <button id="btn-range" class="link" title="Pick a different part of the song and analyze again">Change range</button></div>
-  <div class="gbar" id="gbar">
-    <button id="g-undo" class="btn ghost" disabled title="Undo the last change (Ctrl+Z)">&#8630;<span class="bl">Undo</span></button>
-    <button id="g-redo" class="btn ghost" disabled title="Redo (Ctrl+Shift+Z)">&#8631;<span class="bl">Redo</span></button>
-    <i></i>
-    <button id="g-save" class="btn ghost" title="Save Project: a .kiru file with this edit (Ctrl+S)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span class="bl">Save Project</span></button>
-    <button id="g-open" class="btn ghost" title="Open Project: continue a saved .kiru file (Ctrl+O)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="bl">Open Project</span></button>
-  </div>
-  <div class="gvol" id="gvol" title="Preview volume: how loud Kiru plays here. It does not change the exported video.">
-    <button id="g-mute" class="btn ghost" title="Mute / unmute the preview"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="wv" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11"/><path class="mx" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
-    <input type="range" id="g-vol" min="0" max="100" step="1" value="100" aria-label="Preview volume">
-  </div>
-  <div class="spacer"></div>
-  <span class="sys" title="FFmpeg and librosa do the work on this PC"><span class="pill" id="p-ffmpeg">ffmpeg &hellip;</span><span class="pill" id="p-librosa">librosa &hellip;</span></span>
-  <div class="aspect" id="aspect-box">
-    <button id="aspect-btn" class="btn ghost" title="Output shape for the preview and the export"><span class="ar-ic"></span><span id="aspect-lab">16:9</span></button>
-    <div class="pop hidden" id="orient">
-      <div class="pop-h">Aspect ratio</div>
-      <button data-o="landscape" class="on"><i style="--w:16;--h:9"></i><b>16:9</b><span>YouTube &middot; 1920&times;1080</span></button>
-      <button data-o="portrait"><i style="--w:9;--h:16"></i><b>9:16</b><span>TikTok &middot; Reels &middot; Shorts &middot; 1080&times;1920</span></button>
-      <button data-o="square"><i style="--w:12;--h:12"></i><b>1:1</b><span>Square post &middot; 1080&times;1080</span></button>
-      <button data-o="tall"><i style="--w:12;--h:15"></i><b>4:5</b><span>Instagram feed &middot; 1080&times;1350</span></button>
-      <button data-o="wide"><i style="--w:21;--h:9"></i><b>21:9</b><span>Cinematic ultrawide &middot; 2560&times;1080</span></button>
-    </div>
-  </div>
-  <select id="perf-sel" class="perf-sel" title="Preview performance: Standard keeps every effect in the preview; High-Performance keeps playback smooth (all effects are still in the export)">
-    <option value="standard">Standard preview</option><option value="high">Fast preview</option></select>
-  <span id="as-ind" class="as-ind" title="Kiru is saving your work (auto-save)"><i></i><span id="as-txt">Saving&hellip;</span></span>
-  <button id="bg-chip" class="bg-chip hidden" title="An export is running in the background. Click to open the Export Queue."><i></i><span id="bg-chip-t"></span><span class="bgbar"><b id="bg-chip-b"></b></span></button>
-  <button id="g-totl" class="btn ghost hidden" title="Send this Beat Sync edit to the Timeline as it is right now, finished or not: every cut that has a clip, with its effects, plus the song. Beat Sync keeps its own copy.">&#10148; Send to Timeline</button>
-  <button id="top-proxy" class="btn ghost tl-tog" title="Proxy ON: the Timeline plays light copies of your clips (smooth on any PC). OFF: full resolution. The export always uses the originals.">Proxy: ON</button>
-  <button id="btn-render" class="btn primary" disabled>Export</button>
+  </div><span id="as-ind" class="as-ind" title="Kiru is saving your work (auto-save)"><i></i><span id="as-txt">Saving&hellip;</span></span><button id="bg-chip" class="bg-chip hidden" title="An export is running in the background. Click to open the Export Queue."><i></i><span id="bg-chip-t"></span><span class="bgbar"><b id="bg-chip-b"></b></span></button></div>
+  <div class="gbar" id="gbar"><button id="g-undo" class="ib" disabled title="Undo the last change (Ctrl+Z)"><svg class="ph" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg></button><button id="g-redo" class="ib" disabled title="Redo (Ctrl+Shift+Z)"><svg class="ph" aria-hidden="true"><use href="#ph-arrow-u-up-right"/></svg></button><button id="g-save" class="ib" title="Save Project: a .kiru file with this edit (Ctrl+S)"><svg class="ph" aria-hidden="true"><use href="#ph-floppy-disk"/></svg></button><button id="g-open" class="ib" title="Open Project: continue a saved .kiru file (Ctrl+O)"><svg class="ph" aria-hidden="true"><use href="#ph-folder-open"/></svg></button></div>
+  <button class="ib" id="tl-tobs" title="Send to Beat Sync: Kiru reads where YOUR cuts are, lines them up with the song on the audio track, and builds the Beat Sync grid from them (same clips, same starts and speeds). Then the wizard's transitions, thumps and effects work on your cuts."><svg class="ph" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg></button><span class="hidden"><button id="top-proxy" class="btn ghost tl-tog" title="Proxy ON: the Timeline plays light copies of your clips (smooth on any PC). OFF: full resolution. The export always uses the originals.">Proxy: ON</button></span>
+  <button id="g-totl" class="ib hidden" title="Send this Beat Sync edit to the Timeline as it is right now, finished or not: every cut that has a clip, with its effects, plus the song. Beat Sync keeps its own copy."><svg class="ph" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg></button>
+  <button id="btn-queue" class="ib" title="Export Queue: edits rendered one after another (e.g. overnight)"><svg class="ph" aria-hidden="true"><use href="#ph-list-checks"/></svg><span class="q-badge" id="q-badge"></span></button>
+  <button id="btn-help" class="ib help-btn" title="Step-by-step guide for this screen (F1)"><svg class="ph" aria-hidden="true"><use href="#ph-question"/></svg></button>
+  <button id="btn-settings" class="ib" title="Settings: theme, language, performance, audio devices, the guide"><svg class="ph" aria-hidden="true"><use href="#ph-gear-six"/></svg></button>
+  <div class="hidden"><button id="btn-device" class="rb" title="Performance: how Kiru is tuned for this PC (low-end, balanced, high-end, or automatic)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17.5a8 8 0 1 1 14 0"/><path d="M12 13.5 15.5 9"/><circle cx="12" cy="13.5" r="1.3"/></svg><span class="l1" id="device-lab">Speed</span></button><button id="btn-theme" class="rb" title="Light / dark mode"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="ic-moon"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><span class="l1">Theme</span></button><span class="sys" title="FFmpeg and librosa do the work on this PC"><span class="pill" id="p-ffmpeg">ffmpeg &hellip;</span><span class="pill" id="p-librosa">librosa &hellip;</span></span><select id="perf-sel" class="perf-sel" title="Preview performance: Standard keeps every effect in the preview; High-Performance keeps playback smooth (all effects are still in the export)">
+    <option value="standard">Standard preview</option><option value="high">Fast preview</option></select><button id="btn-render" class="btn primary" disabled>Export</button></div>
+  <button id="top-export" class="btn primary" title="Check the edit, pick a format and make the video"><svg class="ph" aria-hidden="true"><use href="#ph-export"/></svg><span>Export</span></button>
   <div class="win-ctl" id="win-ctl"><button data-w="min" title="Minimize">&#8211;</button><button data-w="max" title="Maximize / restore">&#9633;</button><button data-w="close" class="x" title="Close">&#10005;</button></div>
 </header>
-
-<section id="songbar" class="darkzone">
-  <canvas id="wave"></canvas>
-  <div id="wave-empty" class="wave-empty">Drop a song here, or&nbsp;<u>click to choose one</u></div>
-  <div id="wave-info" class="wave-info hidden"></div>
-
-</section>
 
 <!-- include html/beat-sync.html -->
 <!-- include html/image-editor.html -->
 <!-- include html/puppet.html -->
 <!-- include html/animation.html -->
 <!-- include html/timeline.html -->
+<!-- include html/downloads.html -->
 <!-- include html/dialogs.html -->
+<!-- include html/clip-finder.html -->
 <script>/*KIRU_SETTINGS*/</script>
 <script>
 <!-- include js/core.js -->
@@ -166,7 +121,9 @@ body.booting > :not(#boot){visibility:hidden}
 <!-- include js/visualizer.js -->
 <!-- include js/track-object.js -->
 <!-- include js/overlays.js -->
+<!-- include js/themes.js -->
 <!-- include js/look.js -->
+<!-- include js/guide.js -->
 <!-- include js/device.js -->
 <!-- include js/song-layers.js -->
 <!-- include js/render-queue.js -->
@@ -175,6 +132,7 @@ body.booting > :not(#boot){visibility:hidden}
 <!-- include js/projects.js -->
 <!-- include js/text-engine.js -->
 <!-- include js/timeline.js -->
+<!-- include js/motion-layers.js -->
 <!-- include js/background-builder.js -->
 <!-- include js/timeline-tracks.js -->
 <!-- include js/effect-controls.js -->
@@ -186,6 +144,10 @@ body.booting > :not(#boot){visibility:hidden}
 <!-- include js/window-transitions.js -->
 <!-- include js/timeline-tracking.js -->
 <!-- include js/send-between.js -->
+<!-- include js/motion-panels.js -->
+<!-- include js/template-player.js -->
+<!-- include js/template-tools.js -->
+<!-- include js/watermarks.js -->
 <!-- include js/image-editor.js -->
 <!-- include js/image-templates.js -->
 <!-- include js/image-labels.js -->
@@ -193,6 +155,9 @@ body.booting > :not(#boot){visibility:hidden}
 <!-- include js/voice.js -->
 <!-- include js/puppet.js -->
 <!-- include js/animation.js -->
+<!-- include js/downloads.js -->
+<!-- include js/clip-finder.js -->
+<!-- include js/studio.js -->
 <!-- include js/undo.js -->
 <!-- include js/settings.js -->
 <!-- include js/help.js -->

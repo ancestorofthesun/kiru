@@ -1,4 +1,3 @@
-/* ================================================================ steps 3-5 */
 const STEPS = ['structure', 'clips', 'velocity', 'pulse', 'trans', 'overlays', 'polish', 'render'];
 const TRANS_NAME = Object.fromEntries(TRANS.map(t => [t[0], t[1]]));
 for (const b of CAM_BASE) TRANS_NAME[b + 'p'] = TRANS_NAME[b] + ' \u00b7 Punch';
@@ -10,7 +9,6 @@ const PRATE_NAME = Object.fromEntries(PRATES.map(r => [r[0], r[1]]));
 function renderActive() {
   ({ structure: renderStructure, clips: renderClipsPanel, velocity: renderVelPanel, overlays: renderOverlaysPanel, pulse: renderPulsePanel, trans: renderTransPanel, polish: renderPolishPanel, render: renderRenderPanel }[S.phase] || (() => {}))();
 }
-/* shared section list for steps 2-5; `info(m, i)` gives the right-hand label */
 function pillsHTML(info) {
   return usedMacros().map(i => { const m = S.macros[i];
     return `<div class="mpill${i === S.msel ? ' sel' : ''}" data-i="${i}"><span class="sw" style="background:${m.color}"></span>` +
@@ -31,10 +29,7 @@ document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', 
 function playRange(a, b) { pause(); S.t = clamp(a, timeLo(), S.b); playSecEnd = Math.min(b, S.b); play(); }
 function playMacro() { const l = secsOfMacro(S.macros[S.msel].id); if (l.length) playRange(l[0].start, l[l.length - 1].end); }
 
-/* ------------------------------------------------------------- Step 3: pulse */
 $('#prate').innerHTML = PRATES.map(([k, a, b]) => `<button data-r="${k}"><span class="a">${a}</span><span class="b">${b}</span></button>`).join('');
-/* pulse points: the beat grid at the section's pulse rate (manual cut edits never touch this) */
-/* the auto thumps for a section's pulse rate (ids are stable so edits stick) */
 function pulseRaw(m) {
   const B = S.an.beats, idx = beatsOf(m), r = m.prate || '1', out = [];
   if (r === 'off') return out;
@@ -46,7 +41,6 @@ function pulseRaw(m) {
   else if (r === 'heavy') { for (const i of idx) if (B[i][2]) out.push({ pid: 'b' + i, t: B[i][0], h: true }); }
   return out;
 }
-/* final thumps = auto grid - removed + moved + added (manual edits win, per section) */
 function pulsePoints(m) {
   const E = m.pedits || emptyEdits();
   let pts = pulseRaw(m).filter(p => !E.removed.includes(p.pid)).map(p => (p.pid in E.moved ? { ...p, t: E.moved[p.pid], moved: true } : p));
@@ -60,7 +54,7 @@ const pEditCount = m => { const E = m.pedits; return E ? Object.keys(E.moved).le
 function pushPulseUndo() { histCheck(); }
 function pulseUndo() { histUndo(); }
 let thumpSeq = 0;
-function thumpTime(m, t, shift) {        // snap to the quarter-beat grid, or to video frames with Shift
+function thumpTime(m, t, shift) {
   const v = shift ? S.a + Math.round((t - S.a) * FPS) / FPS : snapGrid(t);
   return clamp(v, m.start, m.end - 1 / FPS);
 }
@@ -71,7 +65,7 @@ function afterThumpEdit(t) {
 $('#prate').onclick = e => {
   const b = e.target.closest('button'), m = S.macros[S.msel]; if (!b) return;
   if ((m.prate || '1') === b.dataset.r && !pEditCount(m)) return;
-  pushPulseUndo(); m.prate = b.dataset.r; m.pedits = emptyEdits(); recalc(); renderPulsePanel();   // new rate = fresh auto grid
+  pushPulseUndo(); m.prate = b.dataset.r; m.pedits = emptyEdits(); recalc(); renderPulsePanel();
 };
 $('#prate-all').onclick = () => {
   const r = S.macros[S.msel].prate || '1'; pushPulseUndo();
@@ -80,15 +74,14 @@ $('#prate-all').onclick = () => {
 $('#pu-reset').onclick = () => { const m = S.macros[S.msel]; if (!m || !pEditCount(m)) return; pushPulseUndo(); m.pedits = emptyEdits(); recalc(); renderPulsePanel(); };
 $('#pu-undo').onclick = pulseUndo;
 
-/* Tap to Sync: play the section, every Space press drops a thump at that moment */
 function startTap() {
   const m = S.macros[S.msel]; if (!m || S.tap) return;
   const a = Math.max(S.a, m.start), b = Math.min(S.b, m.end);
   const from = $('#tap-from').value === 'playhead' && S.t >= a && S.t < b - 0.3 ? S.t : a;
-  if (!S.pulse.on) { pulseOn.checked = true; syncPulseUI(); }      // you want to hear/see the thumps
+  if (!S.pulse.on) { pulseOn.checked = true; syncPulseUI(); }
   S.tap = { mid: m.id, from, until: b, taps: [], last: -1e9, started: false };
   $('#tap-list').innerHTML = ''; $('#tap-play').classList.add('hidden');
-  playRange(from, b);                     // playback starts asynchronously; the main loop marks it started
+  playRange(from, b);
   S.tap.asked = performance.now();
   renderTapUI(); $('#tap-go').blur();
 }
@@ -116,7 +109,7 @@ function stopTap() {
 function tapHit() {
   const T = S.tap; if (!T || !S.playing) return;
   const t = audio.currentTime;
-  if (t < T.from || t >= T.until || t - T.last < 0.06) return;          // ignore double hits
+  if (t < T.from || t >= T.until || t - T.last < 0.06) return;
   T.taps.push(t); T.last = t; T.flash = performance.now();
   const el = document.createElement('span'); el.textContent = fmt2(t); $('#tap-list').appendChild(el);
   $('#tap-count').textContent = `${T.taps.length} tap${T.taps.length > 1 ? 's' : ''}`;
@@ -140,7 +133,6 @@ $('#tap-nudge-row').addEventListener('click', e => {
   for (const a of m.pedits.added) if (a.tap) a.t = clamp(a.t + (+b.dataset.nudge) / FPS, m.start, m.end - 1 / FPS);
   afterThumpEdit(null);
 });
-/* the big pulsing circle on the preview while recording */
 function drawTapOverlay() {
   const R = S.tap; if (!R) return;
   const age = R.flash ? (performance.now() - R.flash) / 1000 : 9, hit = Math.max(0, 1 - age / 0.25);
@@ -177,7 +169,6 @@ function renderPulsePanel() {
   $('#pu-reset').disabled = !ne; $('#pu-undo').disabled = !HIST.undo.length;
 }
 
-/* -------------------------------------------------------- Step 4: transitions */
 $('#tdef').innerHTML = TRANS.map(([t, label]) => `${trShelf(t)}<button data-t="${t}">${label}</button>`).join('');
 const trCuts = $('#tr-cuts');
 const pairKey = s => { const i = S.sections.indexOf(s), B = S.sections[i + 1]; return B ? s.key + '>' + B.key : null; };
@@ -192,7 +183,7 @@ $('#tdef-col').addEventListener('input', e => { S.tcol = e.target.value; $('#tde
 $('#tdef-col').addEventListener('change', () => { pushUndo(); renderTransPanel(); });
 $('#mgease').addEventListener('input', e => { S.mgEase = +e.target.value; $('#mgease-v').textContent = S.mgEase + '%'; TR3L.clear(); autosaveSoon(); });
 const canPunch = b => CAM_BASE.includes(b) || SHAPE_BASE.includes(b);
-const withBase = (cur, b) => { const P = trParse(cur); return trJoin(b, P.punch && canPunch(b), P.zoom && SHAPE_BASE.includes(b)); };   // keeps Punch / Zoom when the new one has them
+const withBase = (cur, b) => { const P = trParse(cur); return trJoin(b, P.punch && canPunch(b), P.zoom && SHAPE_BASE.includes(b)); };
 $('#tdef').onclick = e => {
   const b = e.target.closest('button'), m = S.macros[S.msel]; if (!b || !m) return;
   S.macroTrans[m.id] = withBase(S.macroTrans[m.id] || S.transDefault, b.dataset.t); recalc(); renderTransPanel();

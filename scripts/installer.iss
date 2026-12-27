@@ -4,7 +4,7 @@
 ; © 2026 Aden. All rights reserved.
 
 #ifndef AppVersion
-  #define AppVersion "1.3.3"
+  #define AppVersion "1.4.0"
 #endif
 
 [Setup]
@@ -103,7 +103,6 @@ Filename: "{app}\language.ini"; Section: "Kiru"; Key: "language"; String: "{lang
 Source: "..\dist\Kiru\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
-Name: "{app}\templates"
 Name: "{app}\fonts"
 Name: "{app}\Exports"
 

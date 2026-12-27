@@ -17,9 +17,8 @@ Queued exports go to ./Exports.
 
 import sys
 
-# every part of the engine adds its own addresses (/api/...) to the server when it is imported
-from engine import (animation, background, clips, color, config, cut_tracking, cutouts, effects, files, fonts, helpers, look,
-                    manga, motion, ocr, page, reframe, render, render_queue, routes, shell, song, text_layers,
+from engine import (animation, background, clips, color, config, cut_tracking, cutouts, downloads, effects, files, fonts, helpers, look,
+                    manga, motion, ocr, page, reframe, render, render_queue, routes, shell, song, templates, text_layers,
                     timeline, tracking, transitions, visualizer, voice)
 from engine.background import ai_selftest_main, gpu_check_main
 from engine.config import app, HOST, PORT
@@ -28,8 +27,8 @@ from engine.routes import autosave_clear
 from engine.shell import start_warmups
 from engine.startup import main
 
-PARTS = (animation, background, clips, color, config, cut_tracking, cutouts, effects, files, fonts, helpers, look,
-         manga, motion, ocr, page, reframe, render, render_queue, routes, shell, song, text_layers, timeline,
+PARTS = (animation, background, clips, color, config, cut_tracking, cutouts, downloads, effects, files, fonts, helpers, look,
+         manga, motion, ocr, page, reframe, render, render_queue, routes, shell, song, templates, text_layers, timeline,
          tracking, transitions, visualizer, voice)
 
 

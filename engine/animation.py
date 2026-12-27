@@ -6,16 +6,15 @@ import subprocess
 
 from flask import jsonify, request, send_file
 
-from .config import app, BASE_DIR, CLIPS, FPS, SONGS
+from .video_colors import TAGS_709, TO_709
+from .config import app, BASE_DIR, CLIPS, FPS, SONGS, UPLOAD_DIR
 from .helpers import _fnum, err
 from .clips import AUDIOS
 from .cutouts import _REMBG, _still_mask
 from .shell import FLOW_JOBS
 
-# ---------------------------------------------------------------------------- Background builder: the page draws every frame of
-# the loop (the same drawing as its live preview) and sends them here as JPEGs; FFmpeg makes the clip that goes into the bin.
 BAKE = {}
-BAKE_DIR = os.path.join(BASE_DIR, "project_assets", "baked")          # finished backgrounds and baked scenes: kept, projects point at them
+BAKE_DIR = os.path.join(BASE_DIR, "project_assets", "baked")
 
 
 @app.post("/api/win/cutout")
@@ -80,21 +79,26 @@ def api_bake_done(jid):
     have = len([f for f in os.listdir(b["dir"]) if f.endswith("." + ext)])
     if have < b["n"]:
         return err(f"Only {have} of {b['n']} frames arrived.", 400)
-    out = os.path.join(BAKE_DIR, f"bg_{jid}.{'mov' if b['alpha'] else 'mp4'}")
-    codec = (["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"] if b["alpha"]          # see-through: ProRes 4444 keeps the alpha
-             else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
     q = request.get_json(silent=True) or {}
+    out = os.path.join(UPLOAD_DIR if q.get("clip") else BAKE_DIR, f"bg_{jid}.{'mov' if b['alpha'] else 'mp4'}")
+    codec = (["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"] if b["alpha"]
+             else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12" if q.get("clip") else "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
     snd = AUDIOS.get(q.get("audio")) or SONGS.get(q.get("audio"))
     song, amap = [], []
-    if snd and not b["alpha"]:                      # Animation: the film gets its song, from the beat it starts on, with a soft end
+    if snd and not b["alpha"]:
         dur = b["n"] / b["fps"]
         song = ["-ss", f"{_fnum(q.get('at'), 0, 0, 1e6):.4f}", "-t", f"{dur:.4f}", "-i", snd["path"]]
         amap = ["-map", "0:v", "-map", "1:a:0", "-c:a", "aac", "-b:a", "256k", "-af", f"afade=t=out:st={max(0.0, dur - 0.6):.3f}:d=0.6", "-t", f"{dur:.4f}"]
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(b["fps"]), "-i", os.path.join(b["dir"], f"f%05d.{ext}"), *song, *codec, *amap, out], capture_output=True, text=True)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(b["fps"]), "-i", os.path.join(b["dir"], f"f%05d.{ext}"), *song, "-vf", TO_709, *codec, *TAGS_709, *amap, out], capture_output=True, text=True)
     shutil.rmtree(b["dir"], ignore_errors=True)
     BAKE.pop(jid, None)
     if r.returncode != 0 or not os.path.isfile(out):
         return err("The clip could not be made: " + (r.stderr or "")[-300:], 500)
+    if q.get("clip"):
+        cid = "bake" + jid
+        CLIPS[cid] = {"status": "ready", "kind": "video", "path": out, "src": out, "name": "Timeline", "duration": b["n"] / b["fps"], "width": int(_fnum(q.get("w"), 1920, 2, 8000)),
+                      "height": int(_fnum(q.get("h"), 1080, 2, 8000)), "audio": False, "fps": float(b["fps"]), "v0": 0}
+        return jsonify(id=cid)
     return jsonify(url=f"/api/bake/file/{os.path.basename(out)}")
 
 
@@ -128,7 +132,7 @@ def media(kind, mid):
         return send_file(SONGS[mid]["play_path"], conditional=True)
     if kind == "thumb" and mid in CLIPS and CLIPS[mid].get("thumb"):
         return send_file(CLIPS[mid]["thumb"], mimetype="image/jpeg", conditional=True)
-    if kind == "image" and mid in CLIPS and CLIPS[mid].get("image"):          # a photo's original (keeps transparency)
+    if kind == "image" and mid in CLIPS and CLIPS[mid].get("image"):
         return send_file(CLIPS[mid]["image"], conditional=True)
     if kind == "clip" and mid in CLIPS and CLIPS[mid]["status"] == "ready":
         c = CLIPS[mid]

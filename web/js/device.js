@@ -1,5 +1,3 @@
-/* ================= device profile: Low-end / Balanced / High-end, picked automatically from this PC's specs or by hand.
-   It only tunes the editor (preview effects, preloading, light preview copies, live blur in the UI). Exports are identical. */
 const DEV_KEY = 'kiru.device';
 const DEV = { choice: 'auto', tier: 'mid', specs: null, asked: false };
 const TIER_NAME = { low: 'Low-end', mid: 'Balanced', high: 'High-end' };
@@ -13,9 +11,8 @@ function devApply(tier, choice, remember) {
   if (was !== S.perf) rebuildStage();
   while (pool.length > poolMax()) { const p = pool.pop(); p.v.pause(); p.v.removeAttribute('src'); p.v.load(); p.v.remove(); }
 }
-const setPerf = (mode, remember) => devApply(mode === 'high' ? 'high' : 'mid', 'manual', remember);     // older callers
-/* what the browser can tell us, plus a 40 ms drawing test (a slow graphics card shows up here even with many cores) */
-function devBrowser(lite) {           // lite: no WebGL context and no drawing benchmark (never run those while Kiru is starting)
+const setPerf = (mode, remember) => devApply(mode === 'high' ? 'high' : 'mid', 'manual', remember);
+function devBrowser(lite) {
   const o = { threads: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, gl: '', bench: 0 };
   if (lite) { o.gl = 'unknown'; return o; }
   try { const c = document.createElement('canvas').getContext('webgl'); const x = c && c.getExtension('WEBGL_debug_renderer_info'); o.gl = x ? String(c.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ''; } catch (_) {}
@@ -27,12 +24,12 @@ function devBrowser(lite) {           // lite: no WebGL context and no drawing b
   } catch (_) {}
   return o;
 }
-function devJudge(sp, br) {            // -> { tier, why: [lines] }
+function devJudge(sp, br) {
   const threads = Math.max(sp.threads || 0, br.threads || 0), ram = sp.ram_gb || br.mem || 0, gl = br.gl || '';
   const gpuName = sp.gpu || (gl.match(/(NVIDIA[^,)]*|AMD Radeon[^,)]*|Radeon[^,)]*|Intel\(R\)[^,)]*|Apple M\d[^,)]*|Arc[^,)]*)/i) || [''])[0].replace(/\s+Direct3D.*$/, '').trim();
   const software = /swiftshader|llvmpipe|basic render|software/i.test(gl);
   const strongGpu = /RTX|GTX 1[06-9]|GTX 9[78]|RX [5-9]\d{3}|RX \d{3,4} ?XT|Arc\(?TM\)? A[57]|Arc [AB][57]|Apple M[1-9]/i.test(gpuName + ' ' + gl) || (sp.vram_mb || 0) >= 5500;
-  const unknown = !gpuName && (!gl || gl === 'unknown');               // no name at all: no real graphics card was found
+  const unknown = !gpuName && (!gl || gl === 'unknown');
   const weakGpu = software || unknown || (!strongGpu && /Intel.*(HD|UHD) Graphics|Iris(?! Xe)|Radeon(\(TM\))? (R[2-7]|HD)|Radeon(\(TM\))? (Vega|Graphics)|GeForce (MX|GT |[678]\d\dM|9[0-4]\dM)|Mali|Adreno|PowerVR/i.test(gpuName + ' ' + gl));
   let score = 0;
   score += threads >= 12 ? 2 : threads >= 8 ? 1 : threads <= 4 ? -2 : 0;
@@ -45,13 +42,11 @@ function devJudge(sp, br) {            // -> { tier, why: [lines] }
     `Memory: ${ram ? ram + ' GB' : 'unknown'}`,
     `Graphics: ${gpuName || 'not detected'}${sp.vram_mb ? ` · ${Math.round(sp.vram_mb / 1024)} GB` : ''}${sp.nvenc ? ' · fast NVENC export' : ''}`] };
 }
-/* Automatic also watches: when the preview stutters while it plays, it steps down by itself (Low-end only hides blur and glow in the
-   preview; the export is the same) */
 const DEVW = { last: 0, slow: 0, n: 0, said: false };
 function devWatch(now) {
   const W0 = DEVW, dt = now - W0.last; W0.last = now;
   if (DEV.choice !== 'auto' || DEV.tier === 'low' || !S.playing || document.hidden || dt <= 0 || dt > 1000) { W0.n = W0.slow = 0; return; }
-  W0.n++; if (dt > 48) W0.slow++;                          // (under about 20 pictures a second)
+  W0.n++; if (dt > 48) W0.slow++;
   if (W0.n < 90) return; const bad = W0.slow / W0.n; W0.n = W0.slow = 0; W0.bad = bad > 0.4 ? (W0.bad || 0) + 1 : 0;
   if (W0.bad >= 2) { W0.bad = 0; devApply(DEV.tier === 'high' ? 'mid' : 'low', 'auto', true); toast(T('The preview was stuttering, so Kiru switched to a lighter one. The export is not changed. Settings has the choice.'), 'ok'); }
 }
@@ -85,31 +80,29 @@ $('#perf-sel').addEventListener('change', e => setPerf(e.target.value, true));
 function perfAsked() { return DEV.asked; }
 (function devInit() {
   let saved = null, legacy = null; try { saved = JSON.parse(localStorage.getItem(DEV_KEY) || 'null'); legacy = localStorage.getItem(PERF_KEY); } catch (_) {}
-  if (saved && TIER_NAME[saved.tier]) { DEV.asked = true; devApply(saved.tier, saved.choice || 'manual', false); }        // (nothing is measured again at start-up)
-  else if (legacy) { DEV.asked = true; devApply(legacy === 'high' ? 'high' : 'mid', 'manual', false); }      // set by an older version
+  if (saved && TIER_NAME[saved.tier]) { DEV.asked = true; devApply(saved.tier, saved.choice || 'manual', false); }
+  else if (legacy) { DEV.asked = true; devApply(legacy === 'high' ? 'high' : 'mid', 'manual', false); }
   else devApply('mid', 'auto', false);
 })();
 
-/* first run: ask about the PC once. (There is no welcome pop-up: the Assistant in the corner shows what to do next.) */
 function closeWelcome() {}
-function maybeWelcome() {            // first run: nothing to answer, nothing measured while starting. Balanced now; a few seconds
-  if (perfAsked()) return; DEV.asked = true;      // after the editor is up Kiru reads the PC's specs (no graphics test) and settles the profile
-  setTimeout(() => devDetect(true).then(r => { let mine = null; try { mine = localStorage.getItem(DEV_KEY); } catch (_) {} if (mine) return;      // you already chose one yourself
+function maybeWelcome() {
+  if (perfAsked()) return; DEV.asked = true;
+  setTimeout(() => devDetect(true).then(r => { let mine = null; try { mine = localStorage.getItem(DEV_KEY); } catch (_) {} if (mine) return;
     devApply(r.tier, 'auto', true); toast(`Kiru tuned itself for this PC: <b>${TIER_NAME[r.tier]}</b>. Change it any time in <b>Settings</b>.`, 'ok'); }).catch(() => devApply('mid', 'auto', true)), 6000);
 }
-/* ---- Tap to Cut (Structure step): the song plays, Space drops a cut marker, stopping slices the edit at exactly those taps */
 function tapCutStart() {
   if (S.tapcut) return tapCutStop(); if (!S.an || !S.macros.length) { toast('Load a song first.', 'bad'); return; } if (S.tap) stopTap();
   const from = S.t >= S.a && S.t < S.b - 0.3 ? S.t : S.a;
   S.tapcut = { taps: [], asked: performance.now(), started: false }; playRange(from, S.b);
-  $('#btn-tapcut').classList.add('primary'); $('#btn-tapcut').innerHTML = '&#9632; Stop tapping (Esc)'; $('#btn-tapcut').blur();
+  $('#btn-tapcut').classList.add('primary'); $('#btn-tapcut span').textContent = 'Stop (Esc)'; $('#btn-tapcut').blur();
   toast('<b>Tap to Cut.</b> Press <b>Space</b> on every spot where you want a cut. <b>Esc</b> stops and makes the cuts.', 'ok');
 }
 function tapCutHit() { const T = S.tapcut; if (!T || !S.playing) return; const t = Math.round(audio.currentTime * FPS) / FPS;
-  if (t <= S.a + 3 / FPS || t >= S.b - 3 / FPS || T.taps.some(x => Math.abs(x - t) < 3 / FPS)) return; T.taps.push(t); $('#btn-tapcut').innerHTML = `&#9632; Stop tapping (Esc) &middot; ${T.taps.length}`; }
+  if (t <= S.a + 3 / FPS || t >= S.b - 3 / FPS || T.taps.some(x => Math.abs(x - t) < 3 / FPS)) return; T.taps.push(t); $('#btn-tapcut span').textContent = `Stop (Esc) \u00b7 ${T.taps.length}`; }
 function tapCutStop(discard) {
   const T = S.tapcut; if (!T) return; S.tapcut = null; pause();
-  $('#btn-tapcut').classList.remove('primary'); $('#btn-tapcut').innerHTML = '&#9986; Tap to Cut';
+  $('#btn-tapcut').classList.remove('primary'); $('#btn-tapcut span').textContent = 'Tap';
   if (discard || !T.taps.length) { if (!discard) toast('No taps, so nothing was cut.', 'ok'); return; }
   pushUndo(); let n = 0;
   for (const t of T.taps) { const m = S.macros[macroAt(t)]; if (!m || t <= m.start + 3 / FPS || t >= m.end - 3 / FPS) continue;
@@ -132,9 +125,9 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && (helpOpen || welOpen)) { e.preventDefault(); e.stopImmediatePropagation(); closeHelp(); closeWelcome(); return; }
   const typing = isTyping(e.target);
   if (e.key === 'F1' || (e.key === '?' && !typing)) { e.preventDefault(); e.stopImmediatePropagation(); helpOpen ? closeHelp() : openHelp(); return; }
-  if (helpOpen || welOpen) e.stopImmediatePropagation();   // don't play/step the editor behind an open guide
+  if (helpOpen || welOpen) e.stopImmediatePropagation();
   const qOpen = !$('#q-modal').classList.contains('hidden') || !$('#qa-modal').classList.contains('hidden');
-  if (qOpen) {            // the queue dialogs own the keyboard (typing the name still works)
+  if (qOpen) {
     if (e.key === 'Escape') { e.preventDefault(); if (!$('#qa-modal').classList.contains('hidden')) $('#qa-cancel').click(); else $('#q-modal').classList.add('hidden'); }
     else if (e.key === 'Enter' && !$('#qa-modal').classList.contains('hidden')) { e.preventDefault(); $('#qa-ok').click(); }
     e.stopImmediatePropagation();

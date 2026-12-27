@@ -1,10 +1,4 @@
-/* ================================================================ Effects Library (Timeline)
-   Each clip keeps a list c.fx = [{ t, on, a (intensity 0-100), s (speed 0-100) }]. The preview below and tl_fx_source /
-   tl_fx_shake / tl_fx_pulse in the renderer use the same numbers. Applied in TL_FXORDER, on the clip's own picture. */
 const FXI = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-/* ================================================================ Effects Library, second wave (= app.py FX2_*: same numbers, same order)
-   Geometry (tlFx2Geo) runs before the clip's matte is kept, so a cut-out's edge moves with it; the rest (tlFx2Post) after. Random
-   choices come from fxh(seed, frame, slot), the same integer hash as app.py; grain, dust and ray textures come from /api/fxtex. */
 const FX2_GEO = ['kaleido', 'mtile', 'swirl', 'bulge', 'wave', 'slice', 'stretch', 'drip'];
 const FX2_LOOKS = ['duotone', 'keepcol', 'hkbw', 'noir', 'coldfade', 'bluemono', 'warmfilm', 'tealorange', 'bleach', 'neon', 'pastel', 'night', 'thresh'];
 const FX2_POST = ['depix', 'defocus', 'dirblur', 'rgbsmear', ...FX2_LOOKS, 'glowedge', 'streak', 'rays', 'flicker', 'expo', 'invflash', 'strobe', 'blocks', 'squares', 'halftone', 'grain', 'dust', 'scan'];
@@ -21,9 +15,9 @@ const fx2Defaults = t => FX2_ALL.includes(t) ? { sp: 50, seed: 1 + Math.floor(Ma
 const FX2C = [0, 1, 2, 3].map(() => document.createElement('canvas')), FX2TEX = {};
 function fx2Cv(i, w, h) { const cv = FX2C[i]; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const x = cv.getContext('2d', { willReadFrequently: true }); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.imageSmoothingEnabled = true; x.clearRect(0, 0, w, h); return x; }
 function fx2Tex(kind, q) { const key = kind + (q || ''); let im = FX2TEX[key]; if (!im) { im = FX2TEX[key] = new Image(); im.onload = () => { TL.dirtyTL = true; S && (S.dirty = true); }; im.src = '/api/fxtex/' + kind + (q || ''); } return im.complete && im.naturalWidth ? im : null; }
-const fx2Snap = (A, w, h) => { const t = fx2Cv(0, w, h); t.drawImage(A, 0, 0); return FX2C[0]; };     // a copy of the picture so far
+const fx2Snap = (A, w, h) => { const t = fx2Cv(0, w, h); t.drawImage(A, 0, 0); return FX2C[0]; };
 const fx2Fresh = A => { const x = A.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.imageSmoothingEnabled = true; return x; };
-function fx2Warp(kind, X, Y, mw, mh, a, s, m) {            // = app.py fx2_warp (one point)
+function fx2Warp(kind, X, Y, mw, mh, a, s, m) {
   const cx = mw / 2, cy = mh / 2, R = (0.15 + 0.85 * s) * 0.5 * Math.hypot(mw, mh), dx = X - cx, dy = Y - cy, r = Math.hypot(dx, dy), q = Math.min(1, r / R);
   if (kind === 'swirl') { const th = a * 2.5 * Math.PI * (1 - q) ** 2, c = Math.cos(th), sn = Math.sin(th); return [cx + dx * c - dy * sn, cy + dx * sn + dy * c]; }
   const p = m !== 'pinch' ? 1 + a * 0.9 : 1 - a * 0.6, f = r < R ? Math.pow(Math.max(q, 1e-9), p - 1) : 1; return [cx + dx * f, cy + dy * f];
@@ -65,14 +59,14 @@ function tlFx2Geo(c, k, A, w, h, mw, mh, r) {
       x.imageSmoothingEnabled = true; }
   }
 }
-function fx2DepixLevels(f, mw, mh, D) {            // = app.py fx2_depix_levels
+function fx2DepixLevels(f, mw, mh, D) {
   const B0 = Math.max(4, (8 + 56 * f.a) * mh / 1080), out = [];
   for (let k = 0; k < D; k++) { const b = B0 * (1 - k / D) ** 2; if (b < 1.5) break; const q = B0 * 0.72 ** Math.round(Math.log(b / B0) / Math.log(0.72)), nw = Math.max(1, Math.trunc(mw / q)), nh = Math.max(1, Math.trunc(mh / q)), sig = Math.round(f.a * 0.01 * mh * (q / B0) * 4) / 4;
     const L = out[out.length - 1]; if (L && L[2] === nw && L[3] === nh && L[4] === sig) L[1] = k; else out.push([k, k, nw, nh, sig]); }
   return out;
 }
 const FX2LUT = new Map();
-function fx2LookFn(key, f) {                          // = app.py fx2_look_fn (one colour at a time)
+function fx2LookFn(key, f) {
   const a = f.a, c1 = fx2Hex(f.col || (FX2_COLS[key] || ['#ffffff'])[0]).map(v => v / 255), c2 = fx2Hex(f.col2 || ((FX2_COLS[key] || [])[1] || '#ffffff')).map(v => v / 255);
   const cl = v => Math.min(1, Math.max(0, v)), sst = (e0, e1, v) => { const t = cl((v - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
   const hueOf = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < 1e-6) return [0, 0, d]; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; if (h < 0) h += 6; return [h / 6, mx > 1e-6 ? d / mx : 0, d]; };
@@ -134,7 +128,7 @@ function tlFx2Post(c, k, A, w, h, mw, mh, r) {
     else if (key === 'rays') { const n = 4 + Math.round(f.sp * 12), im = fx2Tex('rays', '?n=' + n); if (!im) continue; const t = k / FPS, D = Math.ceil(Math.hypot(mw, mh) / 2) * 2;
       let ang, ox, oy, Dsz; if (f.m === 'top') { ang = 0.18 * Math.sin(t * (0.6 + 3 * f.s)); Dsz = Math.ceil(D * 1.6 / 2) * 2; ox = Math.floor((mw - Dsz) / 2); oy = -Math.floor(Dsz / 2) - Math.floor(mh / 10); }
       else { ang = t * (0.2 + 2.8 * f.s); Dsz = D; ox = Math.floor((mw - D) / 2); oy = Math.floor((mh - D) / 2); }
-      const S2 = Math.max(2, Math.floor(Dsz / 2)) * r, s = fx2Cv(1, Math.round(S2), Math.round(S2));       // (turned at half size, like the export) s.translate(S2 / 2, S2 / 2); s.rotate(ang); s.drawImage(im, -S2 / 2, -S2 / 2, S2, S2); s.setTransform(1, 0, 0, 1, 0, 0);
+      const S2 = Math.max(2, Math.floor(Dsz / 2)) * r, s = fx2Cv(1, Math.round(S2), Math.round(S2));
       s.globalCompositeOperation = 'multiply'; s.fillStyle = f.col || '#ffffff'; s.fillRect(0, 0, S2, S2); s.globalCompositeOperation = 'destination-in'; s.save(); s.translate(S2 / 2, S2 / 2); s.rotate(ang); s.drawImage(im, -S2 / 2, -S2 / 2, S2, S2); s.restore();
       x.globalAlpha = Math.min(1, f.a); x.drawImage(FX2C[1], ox * r, oy * r, Dsz * r, Dsz * r); x.globalAlpha = 1; }
     else if (key === 'flicker' || key === 'expo') { const P = Math.round(4 + (1 - f.s) * 26), b = key === 'flicker' ? (fxh(f.seed, k, 0) < 0.08 + 0.6 * f.s ? 1 - f.a * 0.85 : 1) : 1 + f.a * 1.2 * Math.exp(-6 * (k % P) / P);
@@ -228,9 +222,9 @@ const TL_FXDEF = {
 };
 const TL_FXORDER = ['mirror', 'flipv', 'gkey', 'kmirror', 'mosaic', 'zblur', 'sharp', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', 'mblur', 'shake', 'pulse', 'wiggle', 'posterize', ...FX2_ALL];
 const TL_FXSRC = ['mirror', 'flipv', 'gkey', 'kmirror', 'mosaic', 'zblur', 'sharp', 'rgb', 'chroma', 'glitch', 'vhs', 'bloom', 'leak', 'vig', 'bars', ...FX2_ALL];
-let TLFX_K = null;                       // the frame being drawn, while a layer's effects are on
+let TLFX_K = null;
 function tlFx(c, t) { const L = c.fx; if (!L || !L.length) return null; const e = L.find(x => x.t === t && x.on !== false); if (!e) return null;
-  if (e.win && TLFX_K != null && t !== 'mblur' && !e.win.some(w => TLFX_K >= w[0] && TLFX_K <= w[1])) return null;       // (only on some frames)
+  if (e.win && TLFX_K != null && t !== 'mblur' && !e.win.some(w => TLFX_K >= w[0] && TLFX_K <= w[1])) return null;
   if (t === 'posterize') return { fps: clamp(Math.round(+e.fps || 12), 1, FPS) };
   if (t === 'mosaic') return { a: clamp(+e.a || 0, 0, 100) / 100, block: clamp(+e.block || 12, 2, 96) };
   if (FX2_ALL.includes(t)) { const ms = FX2_MODES[t]; return { a: clamp(+e.a || 0, 0, 100) / 100, s: clamp(+e.s || 0, 0, 100) / 100, sp: clamp(e.sp == null ? 50 : +e.sp, 0, 100) / 100, seed: Math.round(clamp(+e.seed || 1, 0, 1e9)),
@@ -242,20 +236,17 @@ function tlFxAdd(c, t) {
   if (c.adj && t === 'gkey') { toast('Green Screen goes on the clip that has the green background, not on an Adjustment Layer.', 'bad'); return false; }
   tlPush(); c.fx = c.fx || []; const e = c.fx.find(x => x.t === t);
   if (e) { e.on = true; delete e.win; } else c.fx.push(t === 'gkey' ? { t, on: true, a: 50, s: 25, sp: 50, col: '#00ff00' } : t === 'posterize' ? { t, on: true, fps: 12 } : t === 'mosaic' ? { t, on: true, a: 100, block: 12 } : { t, on: true, a: t === 'bars' ? 65 : FX2_LOOKS.includes(t) ? 100 : 50, s: t === 'defocus' ? 0 : 50, ...fx2Defaults(t) });
-  TL.sel = c.id; tlRTab('ec'); tlChanged(); toast(`<b>${TL_FXDEF[t][0]}</b> added. Its sliders are in Effect Controls.`, 'ok'); return true;
+  TL.sel = c.id; TL.ecWant = 'fx'; tlRTab('ec'); tlChanged(); toast(`<b>${TL_FXDEF[t][0]}</b> added. Its sliders are on the right.`, 'ok'); return true;
 }
-function tlRTab(t) { $('#tl-rtabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  $('#tl-fxbody').classList.toggle('hidden', t !== 'ec'); $('#tl-libbody').classList.toggle('hidden', t !== 'lib'); $('#tl-fx-clip').classList.toggle('hidden', t !== 'ec');
-  $('#tl-voicebody').classList.toggle('hidden', t !== 'voice'); TL.rtab = t; if (typeof vxSync === 'function') vxSync(); }
-$('#tl-rtabs').onclick = e => { const b = e.target.closest('button'); if (b) tlRTab(b.dataset.t); };
+function tlRTab(t) { if (t !== 'ec') tlLTab(t); else if (typeof tlEcTab === 'function') tlEcPick(); }
+function tlLTab(t) { TL.rtab = t === 'clips' ? 'ec' : t; $('#tl-ltabs').querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', b.dataset.l === t)); $('#tl-lp-clips').classList.toggle('hidden', t !== 'clips'); $('#tl-libbody').classList.toggle('hidden', t !== 'lib'); $('#tl-voicebody').classList.toggle('hidden', t !== 'voice'); if (typeof vxSync === 'function') vxSync(); }
+$('#tl-ltabs').onclick = e => { const b = e.target.closest('[data-l]'); if (b) tlLTab(b.dataset.l); };
 function tlPaintLib() { const c = tlSelClip(); $('#tl-fxlib').querySelectorAll('.fxchip').forEach(b => b.classList.toggle('has', !!(c && (c.fx || []).some(e => e.t === b.dataset.fx && e.on !== false)))); }
-/* ---- the library: effects, one-click motion (they write ordinary keyframes), transitions for a cut, text styles, graphics, sounds ---- */
-const E_ = {                       // easing curves used by the presets
+const E_ = {
   outCubic: q => 1 - Math.pow(1 - q, 3), inCubic: q => q * q * q, inOut: q => 0.5 - 0.5 * Math.cos(Math.PI * q), outExpo: q => q >= 1 ? 1 : 1 - Math.pow(2, -10 * q),
   outBack: q => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(q - 1, 3) + c1 * Math.pow(q - 1, 2); }, inBack: q => { const c1 = 1.70158, c3 = c1 + 1; return c3 * q * q * q - c1 * q * q; },
   spring: q => q >= 1 ? 1 : 1 - Math.exp(-6.5 * q) * Math.cos(2 * Math.PI * 1.7 * q),
   outBounce: q => { const n = 7.5625, d = 2.75; if (q < 1 / d) return n * q * q; if (q < 2 / d) return n * (q -= 1.5 / d) * q + 0.75; if (q < 2.5 / d) return n * (q -= 2.25 / d) * q + 0.9375; return n * (q -= 2.625 / d) * q + 0.984375; } };
-/* write keyframes for one property over local frames [k0, k1]: fn(q 0..1, k) -> value. Keys already outside that span stay. */
 function tlKeys(c, prop, k0, k1, fn, step) {
   k0 = clamp(Math.round(k0), 0, c.dur - 1); k1 = clamp(Math.round(k1), k0, c.dur - 1); step = step || 1;
   const keep = (c.kf[prop] || []).filter(e => e[0] < k0 || e[0] > k1), out = [];
@@ -269,16 +260,14 @@ function tlPosKeys(c, k0, k1, off, step) { const b = tlAnimated(c, 'pos') ? null
 function tlNumKeys(c, prop, k0, k1, fn, step) { const b = tlAnimated(c, prop) ? null : c.p[prop]; tlKeys(c, prop, k0, k1, (q, k) => Math.round(fn(q, b == null ? tlVal(c, prop, k) : b, k) * 100) / 100, step); }
 const tlHere = c => { const f = tlFrame(); return f >= c.start && f < c.start + c.dur - 2 ? f - c.start : 0; };
 const tlRnd = seed => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 - 0.5; };
-function tlFxEnsure(c, t, a, win) {      // win = [first, last] local frame: the effect is only for that stretch (a transition's motion blur)
+function tlFxEnsure(c, t, a, win) {
   if (!tlFxOk(c)) return; c.fx = c.fx || []; const e = c.fx.find(x => x.t === t); const w = win ? [[Math.max(0, Math.round(win[0])), Math.max(0, Math.round(win[1]))]] : null;
   if (e) { const wasOn = e.on !== false; e.on = true; e.a = Math.max(e.a, a); if (!w) delete e.win; else if (e.win) e.win = tlWinMerge(e.win.concat(w)); else if (!wasOn) e.win = w; }
   else c.fx.push(w ? { t, on: true, a, s: 50, win: w } : { t, on: true, a, s: 50 });
 }
 function tlWinMerge(ws) { const a = ws.filter(w => w[1] >= w[0]).sort((p, q) => p[0] - q[0]), o = []; for (const w of a) { const l = o[o.length - 1]; if (l && w[0] <= l[1] + 1) l[1] = Math.max(l[1], w[1]); else o.push([w[0], w[1]]); } return o.slice(0, 96); }
 function tlWinIn(f, k) { return !f.win || f.win.some(w => k >= w[0] - 1 && k <= w[1] + 1); }
-/* [name, hint, icon path, what it does(c)]  -  every one only writes keyframes / adds an effect, so it can be edited or removed afterwards */
 const TL_PRESETS = {
-  /* Modern YT */
   punch: ['Punch-In', 'snaps to 115% and settles back', 'M12 5v14M5 12h14', c => { const k = tlHere(c); tlScaleKeys(c, k, k + 14, (q, kk) => kk - k <= 4 ? 1 + 0.15 * E_.outCubic((kk - k) / 4) : 1.15 - 0.15 * E_.outCubic((kk - k - 4) / 10)); }],
   szoom: ['Smooth Zoom', '100% to 120% across the clip', 'M4 20l6-6M14 4h6v6M20 4l-8 8', c => tlScaleKeys(c, 0, c.dur - 1, q => 1 + 0.2 * E_.inOut(q), Math.max(1, Math.ceil(c.dur / 40)))],
   whipl: ['Whip Pan (from right)', 'flies in with heavy motion blur', 'M20 12H6M10 7l-5 5 5 5', c => { const W = tlW(); tlPosKeys(c, 0, 9, q => [W * 0.9 * (1 - E_.outExpo(q)), 0]); tlFxEnsure(c, 'mblur', 100, [0, 9]); }],
@@ -288,11 +277,9 @@ const TL_PRESETS = {
   poptext: ['Pop-Up Text', 'springs up with a bounce, thick outline', 'M5 6h14M12 6v13M8 19h8', c => { if (!c.text) return 'text';
     c.text.ol = { on: true, w: Math.max(8, Math.round(c.text.size * 0.12)), color: '#000000', pos: 'outside' }; c.anim.in = { type: 'none', dur: 0.4 }; tlTxDirty(c);
     tlScaleKeys(c, 0, 20, q => Math.max(0.02, E_.spring(q))); tlNumKeys(c, 'opacity', 0, 3, (q, b) => b * q); }],
-  /* Motion */
   kenburns: ['Ken Burns', 'a slow push-in that drifts', 'M4 6h16v12H4zM9 10h6v4H9z', c => { const st = Math.max(1, Math.ceil(c.dur / 30)); tlScaleKeys(c, 0, c.dur - 1, q => 1.08 + 0.14 * q, st); tlPosKeys(c, 0, c.dur - 1, q => [tlW() * 0.03 * (0.5 - q), tlH() * 0.02 * (0.5 - q)], st); }],
   kenout: ['Ken Burns (pull out)', 'starts close and eases back', 'M4 6h16v12H4zM7 9h10v6H7z', c => { const st = Math.max(1, Math.ceil(c.dur / 30)); tlScaleKeys(c, 0, c.dur - 1, q => 1.22 - 0.14 * q, st); }],
   camshake: ['Camera Shake', 'handheld shake for the whole clip', 'M7 7h10v10H7zM3 9v6M21 9v6M9 3h6M9 21h6', c => { if (!tlFxOk(c)) return 'video'; tlFxEnsure(c, 'shake', 35); }],
-  /* Animate in */
   popin: ['Pop In', 'springs in from nothing', 'M12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0M12 3v3M12 18v3M3 12h3M18 12h3', c => { tlScaleKeys(c, 0, 18, q => Math.max(0.02, E_.spring(q))); tlNumKeys(c, 'opacity', 0, 3, (q, b) => b * q); }],
   slidel: ['Slide In (from left)', 'overshoots and settles', 'M4 12h13M13 7l5 5-5 5', c => tlPosKeys(c, 0, 14, q => [-tlW() * 0.7 * (1 - E_.outBack(q)), 0])],
   slider: ['Slide In (from right)', 'overshoots and settles', 'M20 12H7M11 7l-5 5 5 5', c => tlPosKeys(c, 0, 14, q => [tlW() * 0.7 * (1 - E_.outBack(q)), 0])],
@@ -301,17 +288,14 @@ const TL_PRESETS = {
   spinin: ['Spin In', 'twirls in while it grows', 'M20 12a8 8 0 11-3-6.2M20 4v5h-5', c => { tlNumKeys(c, 'rot', 0, 14, (q, b) => b - 200 * (1 - E_.outCubic(q))); tlScaleKeys(c, 0, 14, q => Math.max(0.02, E_.outBack(q))); }],
   zoomin: ['Zoom In', 'lands from large, fading in', 'M4 4h6M4 4v6M20 20h-6M20 20v-6M9 9l6 6', c => { tlScaleKeys(c, 0, 10, q => 1.7 - 0.7 * E_.outCubic(q)); tlNumKeys(c, 'opacity', 0, 6, (q, b) => b * q); }],
   fadein: ['Fade In', 'half a second', 'M4 12a8 8 0 0116 0', c => tlNumKeys(c, 'opacity', 0, 14, (q, b) => b * q)],
-  /* Animate out */
   popout: ['Pop Out', 'shrinks away with a little wind-up', 'M8 8l8 8M16 8l-8 8', c => { const e = c.dur - 1; tlScaleKeys(c, e - 9, e, q => Math.max(0.02, 1 - E_.inBack(q))); }],
   slideoutl: ['Slide Out (to left)', 'accelerates off screen', 'M20 12H7M11 7l-5 5 5 5', c => { const e = c.dur - 1; tlPosKeys(c, e - 10, e, q => [-tlW() * 1.1 * E_.inCubic(q), 0]); }],
   slideoutr: ['Slide Out (to right)', 'accelerates off screen', 'M4 12h13M13 7l5 5-5 5', c => { const e = c.dur - 1; tlPosKeys(c, e - 10, e, q => [tlW() * 1.1 * E_.inCubic(q), 0]); }],
   fadeout: ['Fade Out', 'half a second', 'M4 12a8 8 0 0016 0', c => { const e = c.dur - 1; tlNumKeys(c, 'opacity', e - 14, e, (q, b) => b * (1 - q)); }],
-  /* Loops */
   float: ['Float', 'bobs gently up and down', 'M3 14c3-4 6-4 9 0s6 4 9 0', c => tlPosKeys(c, 0, c.dur - 1, (q, k) => [0, tlH() * 0.012 * Math.sin(2 * Math.PI * k / 60)], Math.max(3, Math.ceil(c.dur / 160)))],
   swing: ['Swing', 'sways like a hanging sign', 'M12 3v5M6 8h12l-2 11H8z', c => tlNumKeys(c, 'rot', 0, c.dur - 1, (q, b, k) => b + 6 * Math.sin(2 * Math.PI * k / 48) * Math.exp(-k / 150), Math.max(3, Math.ceil(c.dur / 160)))],
   beat: ['Heartbeat', 'a small pulse every second', 'M3 12h4l2-5 4 10 2-5h6', c => tlScaleKeys(c, 0, c.dur - 1, (q, k) => 1 + 0.06 * Math.exp(-5 * (k % 30) / 30), Math.max(2, Math.ceil(c.dur / 200)))],
 };
-/* transitions: dropped on a clip, they shape the CUT AT ITS START (the clip before it on the same track + this one). Keyframes on both. */
 function tlPrev(c) { return TL.clips.find(x => x.track === c.track && x.id !== c.id && Math.abs(x.start + x.dur - c.start) <= 1 && !x.audioOnly) || null; }
 const TL_TRANSI = {
   tzoom: ['Zoom Punch', 'punches in, cuts, settles', 'M12 5v14M5 12h14M4 4l3 3M20 20l-3-3', (A, B, n) => { if (A) { const e = A.dur - 1; tlScaleKeys(A, e - n, e, q => 1 + 0.4 * E_.inCubic(q)); tlFxEnsure(A, 'mblur', 70, [A.dur - 1 - 2 * n, A.dur - 1]); } tlScaleKeys(B, 0, n, q => 1.4 - 0.4 * E_.outCubic(q)); tlFxEnsure(B, 'mblur', 70, [0, 2 * n]); }],
@@ -328,13 +312,12 @@ const TL_TRANSI = {
   tzout: ['Zoom Out', 'falls away, the next lands from close', 'M4 4h6v6M20 20h-6v-6M10 4L4 10M14 20l6-6', (A, B, n) => { if (A) { const e = A.dur - 1; tlScaleKeys(A, e - n, e, q => 1 - 0.35 * E_.inCubic(q)); tlNumKeys(A, 'opacity', e - n, e, (q, b) => b * (1 - E_.inCubic(q))); }
     tlScaleKeys(B, 0, n, q => 1.5 - 0.5 * E_.outCubic(q)); tlFxEnsure(B, 'mblur', 60, [0, 2 * n]); }],
 };
-function tlWhip(A, B, n, dx, dy) {        // 125% so no edge shows, an eased shove the same way on both sides of the cut, heavy motion blur
+function tlWhip(A, B, n, dx, dy) {
   const W = tlW() * 0.12 * dx, H = tlH() * 0.12 * dy;
   if (A) { const e = A.dur - 1; tlScaleKeys(A, e - 2 * n, e, q => 1 + 0.25 * Math.min(1, q * 2)); tlPosKeys(A, e - n, e, q => [W * E_.inCubic(q), H * E_.inCubic(q)]); tlFxEnsure(A, 'mblur', 100, [A.dur - 1 - 2 * n, A.dur - 1]); }
   tlScaleKeys(B, 0, 2 * n, q => 1.25 - 0.25 * Math.max(0, q * 2 - 1)); tlPosKeys(B, 0, n, q => [-W * (1 - E_.outCubic(q)), -H * (1 - E_.outCubic(q))]); tlFxEnsure(B, 'mblur', 100, [0, 2 * n]);
 }
 const TL_SFXI = [['whoosh', 'Whoosh'], ['whoosh_fast', 'Fast whoosh'], ['swipe', 'Swipe'], ['pop', 'Pop'], ['click', 'Click'], ['ding', 'Ding'], ['boom', 'Boom / impact'], ['riser', 'Riser'], ['glitch', 'Glitch zap'], ['camera', 'Camera shutter']];
-/* text styles + graphics seen in long-form videos: they make a new layer at the playhead, already animated */
 const TL_TEXTI = {
   nametag: ['Name Tag', 'bold name with a thick outline, pops in', { text: 'NAME HERE', y: 0.8, size: 0.105, color: '#ffffff', ol: 0.13, pre: 'popin' }],
   subtitle: ['Subtitle', 'yellow caption at the bottom', { text: 'Your subtitle goes here', y: 0.9, size: 0.05, color: '#ffe14a', ol: 0.12, pre: 'fadein', font: 'Arial' }],
@@ -342,7 +325,7 @@ const TL_TEXTI = {
   label: ['Label', 'a small pointer label, slides in', { text: 'My label', y: 0.2, size: 0.07, color: '#ffe14a', ol: 0.14, pre: 'slideu' }],
   title3d: ['Glow Title', 'white title with a soft glow', { text: 'YOUR TITLE', y: 0.5, size: 0.12, color: '#ffffff', glow: true, pre: 'popin' }],
 };
-const TL_GFX = {                   // drawn here, added to the bin as PNGs (so they are ordinary picture clips you can keyframe)
+const TL_GFX = {
   arrow: ['Arrow', g => { g.lineWidth = 46; g.beginPath(); g.moveTo(70, 256); g.lineTo(380, 256); g.stroke(); g.beginPath(); g.moveTo(300, 150); g.lineTo(442, 256); g.lineTo(300, 362); g.stroke(); }],
   carrow: ['Curved Arrow', g => { g.lineWidth = 40; g.beginPath(); g.moveTo(80, 120); g.bezierCurveTo(150, 380, 300, 420, 410, 330); g.stroke(); g.beginPath(); g.moveTo(330, 250); g.lineTo(425, 322); g.lineTo(330, 420); g.stroke(); }],
   ring: ['Circle Highlight', g => { g.lineWidth = 30; g.beginPath(); g.ellipse(256, 256, 200, 150, -0.08, 0.3, Math.PI * 2 + 0.75); g.stroke(); }, '#ff3b30'],
@@ -354,8 +337,7 @@ const TL_GFX = {                   // drawn here, added to the bin as PNGs (so t
 const TR3_ICON = { cube: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', flip: 'M12 3v18M9 7L4 9v6l5 2zM15 7l5 2v6l-5 2z', squeeze: 'M4 6v12M20 6v12M7 12h3M14 12h3M9 10l2 2-2 2M15 10l-2 2 2 2',
   radial: 'M12 12V4a8 8 0 11-8 8z', star: 'M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 16.500 6.600 19.500l1.200-6L3.300 9.300l6.100-.700z', diamond: 'M12 3l8 9-8 9-8-9z',
   mgspark: 'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3', mgstar: 'M12 2l3 6.500 7 .800-5.200 4.800 1.400 7L12 17.500 5.800 21.100l1.400-7L2 9.300l7-.800z', mgleak: 'M7 8a3 3 0 100 .100M11 6l9-2M12 9l8 3M10 12l5 8', mslam: 'M4 20h16M12 3v11M7 10l5 5 5-5', mlines: 'M12 12L3 4M12 12l9-8M12 12L2 13M12 12l10 1M12 12L6 21M12 12l6 9M12 12V2', mimpact: 'M3 5h18v14H3zM12 5v14M12 5h9v14h-9z' };
-/* Manga Motion: presets made for still panels */
-function tlSpeedLines(c) {            // a picture of white speed lines (made here, once per frame size) laid over the clip, jittering every 2 frames
+function tlSpeedLines(c) {
   const W = tlW(), H = tlH(), S_ = Math.ceil(Math.hypot(W, H) * 1.05), cv = document.createElement('canvas'); cv.width = cv.height = S_; const x = cv.getContext('2d'), R = tlRnd(77), n = 110;
   x.translate(S_ / 2, S_ / 2); x.fillStyle = '#fff';
   for (let i = 0; i < n; i++) { const a = (i + R()) / n * Math.PI * 2, w = (0.004 + 0.012 * Math.abs(R())) * Math.PI, r0 = Math.min(W, H) * (0.30 + 0.22 * Math.abs(R())), r1 = S_ / 2;
@@ -370,7 +352,7 @@ function tlSpeedLines(c) {            // a picture of white speed lines (made he
   cv.toBlob(async b => { await tlImport([new File([b], name, { type: 'image/png' })]); const t0 = performance.now();
     const tick = () => { const m = TL.media.find(q => q.name === name); if (m && m.status === 'ready') place(m); else if (performance.now() - t0 < 60000) setTimeout(tick, 150); }; tick(); }, 'image/png');
 }
-function tlImpactFrame(c) {           // two very short Adjustment Layers at the playhead: a white-hot black-and-white frame, then a dark one; the panel punches in
+function tlImpactFrame(c) {
   const k = tlHere(c), f = c.start + k, mk = (st, d, bri) => { tlSeekF(st); tlAddAdj(); const a = TL.clips[TL.clips.length - 1]; a.start = st; a.dur = d; a.p.sat = -100; a.p.bri = bri; return a; };
   const keepSel = TL.sel, back = tlFrame(); mk(f, 2, 60); mk(f + 2, 3, -45); tlSeekF(back); TL.sel = keepSel;
   tlScaleKeys(c, k, k + 8, (q, kk) => kk - k <= 2 ? 1 + 0.12 * (kk - k) / 2 : 1.12 - 0.12 * E_.outCubic((kk - k - 2) / 6));
@@ -412,7 +394,6 @@ const tlLibInfo = (kind, k) => kind === 'fx' ? [TL_FXDEF[k][0], TL_FXDEF[k][1], 
 $('#tl-fxlib').innerHTML = `<input class="fxsearch" id="tl-libq" placeholder="Search effects, motion, transitions, sounds&hellip;" spellcheck="false">` + TL_LIBG.map(([name, note, items]) =>
   `<div class="fxgrp" data-g="${name}"><div class="fxgrp-h"><b>${name}</b><span>${note}</span></div><div class="fxgrid">` + items.map(([kind, k]) => { const [n, d, ic] = tlLibInfo(kind, k);
     return `<div class="fxchip" draggable="true" data-lib="${kind}:${k}"${kind === 'fx' ? ` data-fx="${k}"` : ''} title="${kind === 'sfx' ? 'Double-click to add at the playhead, or drag onto an audio track' : kind === 'tx' || kind === 'gfx' ? 'Double-click to add at the playhead' : 'Drag onto a clip, or double-click to apply to the selected clip'}"><span class="fi">${ic}</span><b>${n}</b><span>${d}</span></div>`; }).join('') + `</div></div>`).join('');
-/* ---- My Presets: "Save as Preset" in Effect Controls -> a shelf at the top of the library (kept on this PC) */
 const TLUP = { list: (() => { try { const a = JSON.parse(localStorage.getItem('kiru.tlPresets') || '[]'); return Array.isArray(a) ? a.filter(p => p && p.id && p.name && p.attr) : []; } catch (e) { return []; } })() };
 function tlUpSave() { try { localStorage.setItem('kiru.tlPresets', JSON.stringify(TLUP.list)); } catch (e) {} if (typeof setSave === 'function') setSave(); }
 function tlPaintMyPre() {

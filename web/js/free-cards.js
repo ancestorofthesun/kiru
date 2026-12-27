@@ -1,8 +1,7 @@
-/* ---------------------------------------- Free cards: every card is a layer of the cut (rec.ovs) with a frame round it (v.card) */
 const cfIdx = rec => ((rec && rec.ovs) || []).map((v, j) => v.card && v.card.on && v.card.fc ? j : -1).filter(j => j >= 0);
 const LOOKK = ['shape', 'aspect', 'rad', 'bw', 'bcol', 'so', 'sb', 'sd', 'sa', 'sc'];
 const cardLook = cd => Object.fromEntries(LOOKK.map(k => [k, cd[k]]));
-function cardsToFree(rec) {                          // the group of cards comes apart: same places, same clips, same look
+function cardsToFree(rec) {
   const s = selSec(), cd = Object.assign(CARD0(), rec.card || {}), keep = rec.cfStash; rec.ovs = rec.ovs || [];
   if (keep && keep.length) { rec.ovs.push(...keep.slice(0, OV_MAX - rec.ovs.length)); delete rec.cfStash; }
   else {
@@ -16,12 +15,11 @@ function cardsToFree(rec) {                          // the group of cards comes
   if (isTri(rec)) { rec.paneSets = rec.paneSets || {}; rec.paneSets[rec.layout] = rec.panes; syncPrimary(rec); rec.layout = 'single'; recalcClips(); }
   rec.card = Object.assign(cd, { on: true, free: true }); S.ovSel = cfIdx(rec)[0] || 0;
 }
-function freeToCards(rec, n) {                       // back to a group: the free cards are kept aside (Free brings them back)
+function freeToCards(rec, n) {
   const ix = cfIdx(rec), cs = ix.map(j => rec.ovs[j]); rec.cfStash = cs; rec.ovs = rec.ovs.filter((v, j) => !ix.includes(j)); S.ovSel = 0;
   rec.card = Object.assign(CARD0(), rec.card || {}, { free: false }); if (rec.card.bg === 'clip') rec.card.bg = 'blur';
   if (n > 1) { const lay = n === 3 ? 'tri' : OH > OW ? 'split' : 'duo'; rec.paneSets = rec.paneSets || {}; if (!rec.paneSets[lay]) { rec.paneSets[lay] = emptyPanes(n); rec.paneSets[lay].forEach((p, k) => { if (cs[k]) p.b = cs[k].lid; }); } }
 }
-/* the moments of the beats inside the cut, in seconds from its first frame (0 = the cut itself); every = 0.5: half beats too */
 function cfBeats(s, every) {
   const N = Math.max(1, Math.round(s.L)), B = bsBeatsLocal(s.clipF0, N).filter(f => f > 2), ib = FPS * 60 / ((S.an && S.an.bpm) || 120); let A = [0, ...B];
   if (every < 1) { const o = []; A.forEach((f, i) => { const nx = i + 1 < A.length ? A[i + 1] : f + ib; o.push(f); const h = Math.round((f + nx) / 2); if (h < N - 2) o.push(h); }); A = o; }
@@ -29,7 +27,7 @@ function cfBeats(s, every) {
   return A.map(f => f / FPS);
 }
 const cfWhen = (s, v) => { const f = ovAt(v); if (!f) return T('with the cut'); const B = cfBeats(s, 1), i = B.findIndex(q => Math.abs(q * FPS - f) < 1.5); return i > 0 ? `${T('beat')} ${i + 1}` : (f / FPS).toFixed(2) + ' s'; };
-function cfNew(rec, lid) {                            // a new card: the look of the picked one, a free place, the next beat
+function cfNew(rec, lid) {
   const s = selSec(), ix = cfIdx(rec), n = ix.length, last = n ? rec.ovs[ix.includes(S.ovSel | 0) ? S.ovSel : ix[n - 1]] : null, look = last ? { ...last.card } : { on: true, fc: true, ...cardLook(Object.assign(CARD0(), rec.card || {})), aspect: 'portrait' };
   Object.assign(look, { on: true, fc: true, pz: 100, px: 0, py: 0 });
   const PL = [[0.5, 0.5], [0.24, 0.42], [0.76, 0.58], [0.3, 0.7], [0.7, 0.3], [0.14, 0.62], [0.86, 0.4], [0.5, 0.26], [0.42, 0.78], [0.6, 0.46]], p = PL[n % PL.length];
@@ -83,7 +81,6 @@ $('#cf-when').onchange = ev => { const rec = cardRec(), w = ev.target.value; ev.
 $('#cf-in').onchange = ev => { const rec = cardRec(), act = ev.target.value; if (!rec) return; pushUndo(); cfIdx(rec).forEach(j => { const v = rec.ovs[j]; v.mo = Object.assign(MO0(), v.mo || {}); v.mo.in = Object.assign({ dur: 0.4, ease: 'punch', delay: 0 }, v.mo.in || {}, { act }); if (v.mo.in.dur > 0.4) v.mo.in.dur = 0.4; }); cfDone(rec); };
 $('#cf-same').onclick = () => { const rec = cardRec(), ix = cfIdx(rec); if (!ix.length) return; const from = rec.ovs[ix.includes(S.ovSel | 0) ? S.ovSel : ix[0]]; pushUndo(); ix.forEach(j => Object.assign(rec.ovs[j].card, cardLook(ovCard(from)))); cfDone(rec); };
 
-/* the panel: when a layer is on screen, its own clip's start and speed, its turn, its card */
 function ovMoreHTML(v, j, e, s) {
   const N = Math.max(1, Math.round(s.L)), T1 = N / FPS, f2 = x => (+x || 0).toFixed(2), vid = e.kind !== 'photo', d = e.dur || 0, B = cfBeats(s, 1).slice(0, 9), at = ovAt(v), cd = Object.assign(CARD0(), OVCARD0(), v.card || {}), on = !!(v.card && v.card.on);
   const sl = (k, lab, min, max, st, val, un, tip, more) => `<div class="srow"${tip ? ` title="${tip}"` : ''}><span class="sl">${lab}</span><input type="range" data-ox="${j}:${k}" min="${min}" max="${max}" step="${st}" value="${val}"><span class="val" data-oxv="${j}:${k}">${un(val)}</span>${more || ''}</div>`;

@@ -10,10 +10,35 @@ from flask import jsonify, request
 from .config import app, WORK_DIR
 from .helpers import _rm, err, probe, run, save_upload
 
-# ---------------------------------------------------------------------------
-# Image Editor: automatic cut-outs (rembg / GrabCut), all on this PC
-# ---------------------------------------------------------------------------
-_REMBG = {"session": None, "lock": threading.Lock(), "fine": None, "fine_failed": False}
+_REMBG = {"session": None, "lock": threading.Lock(), "fine": None, "fine_failed": False, "drawn": None, "drawn_failed": False}
+
+
+def looks_drawn(rgb):
+    """Anime, manga and cartoons have clean, flat areas; photos and films have grain and soft shading nearly everywhere."""
+    import cv2
+    import numpy as np
+    h, w = rgb.shape[:2]
+    g = cv2.resize(rgb, (480, max(2, int(480 * h / w))), interpolation=cv2.INTER_AREA)
+    b = cv2.blur(g, (5, 5)).astype(np.int16)
+    return float((np.abs(g.astype(np.int16) - b).max(2) < 3).mean()) > 0.42
+
+
+def _drawn_mask(rgb, make, remove):
+    """The model made for drawn people (isnet-anime): whole faces, hair and hands where the general one leaves holes. None = it isn't sure."""
+    import numpy as np
+    if _REMBG["drawn_failed"] or not looks_drawn(np.asarray(rgb)):
+        return None
+    try:
+        if _REMBG["drawn"] is None:
+            _REMBG["drawn"] = make("isnet-anime")
+        m = remove(rgb, session=_REMBG["drawn"], only_mask=True).convert("L")
+    except Exception:
+        _REMBG["drawn"], _REMBG["drawn_failed"] = None, True
+        return None
+    v = np.asarray(m, np.float32) / 255
+    area, edge = float((v > 0.5).mean()), v[v > 0.05]
+    sure = 1 - float((4 * edge * (1 - edge)).mean()) if len(edge) else 0
+    return m if 0.012 < area < 0.96 and sure > 0.8 else None
 
 
 def _still_mask(img):
@@ -27,20 +52,27 @@ def _still_mask(img):
     from rembg import new_session, remove
     def make(name):
         try:
+            import onnxruntime as ort
+            opt = ort.SessionOptions()
+            opt.enable_cpu_mem_arena = opt.enable_mem_pattern = False
+            return new_session(name, sess_opts=opt, providers=ai_providers())
+        except TypeError:
+            pass
+        try:
             return new_session(name, providers=ai_providers())
-        except TypeError:                                   # older rembg: no providers argument
+        except TypeError:
             return new_session(name)
+    m = _drawn_mask(img.convert("RGB"), make, remove)
     sess = None
-    if _REMBG["fine"] is None and not _REMBG["fine_failed"]:
+    if m is None and _REMBG["fine"] is None and not _REMBG["fine_failed"]:
         try:
             _REMBG["fine"] = make("isnet-general-use")
         except Exception:
-            _REMBG["fine_failed"] = True                      # offline / old rembg: the usual model does it
+            _REMBG["fine_failed"] = True
     sess = _REMBG["fine"]
     _REMBG["used"] = time.time()
     rgb = img.convert("RGB")
-    m = None
-    if sess is not None:
+    if m is None and sess is not None:
         try:
             m = remove(rgb, session=sess, only_mask=True)
         except Exception:
@@ -61,7 +93,7 @@ def _still_mask(img):
         q = np.clip(box(ka) * g + box(mp - ka * mI), 0, 1)
         q = np.clip((q - 0.08) / 0.84, 0, 1)
         unsure = cv2.dilate(((p_ > 0.04) & (p_ < 0.96)).astype(np.uint8), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0
-        a = (np.where(unsure, q, p_) * 255 + 0.5).astype(np.uint8)       # (only the edge band changes; solid inside / outside stay as the model said)
+        a = (np.where(unsure, q, p_) * 255 + 0.5).astype(np.uint8)
     except Exception:
         pass
     return a
@@ -129,7 +161,7 @@ def api_img_decode():
     _uid, path = save_upload(f, WORK_DIR)
     out = path + ".png"
     try:
-        try:                                            # plain pictures first: Pillow keeps 16-bit / alpha best
+        try:
             from PIL import Image
             with Image.open(path) as im:
                 if getattr(im, "n_frames", 1) == 1 or im.format in ("TIFF", "GIF", "WEBP", "PNG"):
@@ -191,7 +223,7 @@ def api_img_grabcut():
         return err("Could not read that picture.")
     rgba = np.array(img)
     H, W = rgba.shape[:2]
-    k = min(1.0, 900.0 / max(H, W))                       # GrabCut on a smaller copy: fast, then scaled back up
+    k = min(1.0, 900.0 / max(H, W))
     sw, sh = max(8, round(W * k)), max(8, round(H * k))
     small = cv2.resize(cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2BGR), (sw, sh), interpolation=cv2.INTER_AREA)
     poly = np.array([[float(x) * k, float(y) * k] for x, y in pts], np.float32).round().astype(np.int32)
@@ -201,9 +233,9 @@ def api_img_grabcut():
     if inside < 64:
         return err("That mark is too small - draw a loop around the whole object.")
     if inside > sw * sh * 0.97:
-        cv2.rectangle(mask, (0, 0), (sw - 1, sh - 1), cv2.GC_BGD, 2)    # (loop covers everything: the border is background)
+        cv2.rectangle(mask, (0, 0), (sw - 1, sh - 1), cv2.GC_BGD, 2)
     band = max(2, round(min(sw, sh) / 150))
-    cv2.polylines(mask, [poly], True, cv2.GC_PR_BGD, band)               # the loop itself: probably background
+    cv2.polylines(mask, [poly], True, cv2.GC_PR_BGD, band)
     bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
     try:
         cv2.grabCut(small, mask, None, bgd, fgd, 6, cv2.GC_INIT_WITH_MASK)
@@ -212,19 +244,19 @@ def api_img_grabcut():
     m = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, 8)              # drop specks: keep the big pieces
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, 8)
     if n > 2:
         keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= stats[1:, cv2.CC_STAT_AREA].max() * 0.08]
         m = np.where(np.isin(lab, keep), 255, 0).astype(np.uint8)
     if not m.any():
         return err("No object found inside that mark - try a slightly bigger loop.")
     m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
-    m = cv2.GaussianBlur(m, (3, 3), 0.8)                                  # soft anti-aliased edge
+    m = cv2.GaussianBlur(m, (3, 3), 0.8)
     a = np.minimum(m, rgba[:, :, 3])
     return _cutout_result(img, a, outline)
 
 
-_REFINE_AI = {}          # md5 of the layer picture -> the subject mask (so every scribble doesn't re-run the model)
+_REFINE_AI = {}
 
 
 def _ai_subject_mask(img, key):
@@ -232,7 +264,7 @@ def _ai_subject_mask(img, key):
     if key in _REFINE_AI:
         return _REFINE_AI[key]
     try:
-        from rembg import new_session, remove  # noqa: F401  (only checks that it is installed)
+        from rembg import new_session, remove
     except Exception:
         return None
     try:
@@ -298,9 +330,8 @@ def api_img_refine():
                 for q in (pts[0], pts[-1]):
                     cv2.circle(target, tuple(int(v) for v in q), r, kinds[kind], -1)
 
-    # 1. the starting guess: the subject mask as *probable* subject / background (GrabCut may overrule it)
     mask = np.full((sh, sw), cv2.GC_PR_BGD, np.uint8)
-    allowed = np.zeros((sh, sw), np.uint8)                       # where the subject may be at all
+    allowed = np.zeros((sh, sw), np.uint8)
     if ai is not None:
         a_s = cv2.resize(ai, (sw, sh), interpolation=cv2.INTER_AREA)
         mask[a_s >= 128] = cv2.GC_PR_FGD
@@ -315,21 +346,20 @@ def api_img_refine():
         cv2.rectangle(bm, (int(x0), int(y0)), (int(x1), int(y1)), 255, -1)
         if ai is None or not (mask == cv2.GC_PR_FGD).any():
             mask[bm > 0] = cv2.GC_PR_FGD
-        allowed = bm                                             # a box is the hard limit: nothing outside it
+        allowed = bm
     else:
         grow = np.zeros((sh, sw), np.uint8)
         paint(grow, k, {"fg": 255})
         if grow.any():
             rr = max(6, round(min(sw, sh) * 0.06))
             allowed = np.maximum(allowed, cv2.dilate(grow, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1))))
-            if ai is None:                                       # no model: the area around the green strokes may be subject
+            if ai is None:
                 ys, xs = np.nonzero(grow)
                 pad = max(8, round(min(sw, sh) * 0.12))
                 yy0, yy1, xx0, xx1 = max(0, ys.min() - pad), min(sh, ys.max() + pad), max(0, xs.min() - pad), min(sw, xs.max() + pad)
                 allowed[yy0:yy1, xx0:xx1] = 255
     if allowed.any():
         mask[allowed == 0] = cv2.GC_BGD
-    # 2. the scribbles are certain
     paint(mask, k, {"fg": int(cv2.GC_FGD), "bg": int(cv2.GC_BGD)})
     if not (mask == cv2.GC_FGD).any() and not (mask == cv2.GC_PR_FGD).any():
         return err("Nothing marked as the subject yet - scribble green over it or drag a box around it.")
@@ -342,7 +372,6 @@ def api_img_refine():
         return err(f"Could not refine: {e}", 500)
     m = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    # drop specks that no green scribble asked for
     n, lab, stats, _ = cv2.connectedComponentsWithStats(m, 8)
     if n > 2:
         green = np.zeros((sh, sw), np.uint8)
@@ -350,7 +379,6 @@ def api_img_refine():
         big = stats[1:, cv2.CC_STAT_AREA].max()
         keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= big * 0.03 or green[lab == i].any()]
         m = np.where(np.isin(lab, keep), 255, 0).astype(np.uint8)
-    # 3. back to full size; keep the model's soft edge where it agrees, GrabCut's edge where it doesn't
     up = cv2.GaussianBlur(cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR), (3, 3), 0.8)
     if ai is not None:
         hard = up >= 128
@@ -359,7 +387,6 @@ def api_img_refine():
         a = np.where(hard & (ai < 128), np.maximum(up, 0), a)
     else:
         a = up
-    # the scribbles win at full resolution too (exactly where you drew)
     full = np.full((H, W), 128, np.uint8)
     paint(full, 1.0, {"fg": 255, "bg": 0})
     a = np.where(full == 255, 255, np.where(full == 0, 0, a)).astype(np.uint8)
@@ -399,7 +426,7 @@ def api_img_manga_cut():
     dens = cv2.GaussianBlur(edge, (0, 0), max(3.0, w / 40))
     dens /= float(dens.max()) + 1e-6
     yy, xx = np.mgrid[0:h, 0:w]
-    centre = np.exp(-(((xx - w / 2) / (0.45 * w)) ** 2 + ((yy - h * 0.55) / (0.5 * h)) ** 2))      # a figure is rarely pressed into a corner
+    centre = np.exp(-(((xx - w / 2) / (0.45 * w)) ** 2 + ((yy - h * 0.55) / (0.5 * h)) ** 2))
     sal = dens * (0.4 + 0.6 * centre)
     thr = max(0.18, cv2.threshold((sal * 255).astype(np.uint8), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0] / 255)
     blob = cv2.morphologyEx((sal > thr).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
@@ -424,11 +451,11 @@ def api_img_manga_cut():
     if n2 > 1:
         fg = (lab2 == 1 + int(np.argmax(st2[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
     cover = float(fg.mean())
-    if cover < 0.02 or cover > 0.9:                       # GrabCut gave up (flat page, or it took everything): the dense area itself
+    if cover < 0.02 or cover > 0.9:
         fg, engine = cv2.dilate(core, np.ones((7, 7), np.uint8)), "OpenCV threshold"
         cover = float(fg.mean())
     cnt, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    cv2.drawContours(fg, cnt, -1, 1, -1)                  # (holes inside the figure belong to it)
+    cv2.drawContours(fg, cnt, -1, 1, -1)
     a_full = cv2.GaussianBlur(cv2.resize(fg * 255, (W, H), interpolation=cv2.INTER_LINEAR), (0, 0), 1.2)
     character = np.dstack([rgb, np.minimum(a_full, alpha0)])
     hole = cv2.dilate(fg * 255, np.ones((9, 9), np.uint8))
@@ -457,7 +484,7 @@ def api_img_subject():
     except ImportError:
         return err("Pillow / numpy are not installed. Close the editor and double-click Start_Tool.bat again: it installs them.", 500)
     try:
-        from rembg import new_session, remove  # noqa: F401  (only checks that it is installed)
+        from rembg import new_session, remove
     except Exception:
         return err("The automatic cut-out (rembg) is not installed. Close the editor and double-click Start_Tool.bat again: it installs it.", 500)
     try:
@@ -466,14 +493,14 @@ def api_img_subject():
         return err("Could not read that picture.")
     try:
         with _REMBG["lock"]:
-            mask_a = _still_mask(img)          # the first time ever, this downloads the cut-out model (about 180 MB, once)
+            mask_a = _still_mask(img)
     except Exception as e:
         return err(_ai_model_error(e), 500)
     rgba = np.array(img)
     if request.form.get("clean") == "1":
         mask_a = _flat_ground(rgba, mask_a)
-    a = np.minimum(mask_a, rgba[:, :, 3])    # keep any transparency the layer had
-    if request.form.get("clean") == "1":      # Puppet: a crisp edge without the old background's halo
+    a = np.minimum(mask_a, rgba[:, :, 3])
+    if request.form.get("clean") == "1":
         try:
             a = _clean_cutout(rgba, a)
         except Exception:
@@ -487,7 +514,7 @@ def api_img_subject():
         try:
             import cv2
             k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * outline + 1, 2 * outline + 1))
-            solid = np.where(a >= 96, 255, 0).astype(np.uint8)          # a crisp sticker edge, not the soft mask fringe
+            solid = np.where(a >= 96, 255, 0).astype(np.uint8)
             grown = cv2.GaussianBlur(cv2.dilate(solid, k), (3, 3), 0.6)
         except ImportError:
             solid = Image.fromarray(np.where(a >= 96, 255, 0).astype(np.uint8))

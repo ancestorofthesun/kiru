@@ -25,22 +25,20 @@ import urllib.request
 
 APP_NAME = "Kiru"
 
-if sys.stdout is None or sys.stderr is None:           # started without a console (pythonw / the windowed .exe): give print() somewhere harmless to go
+if sys.stdout is None or sys.stderr is None:
     _null = open(os.devnull, "w")
     sys.stdout = sys.stdout or _null
     sys.stderr = sys.stderr or _null
 
 FROZEN = bool(getattr(sys, "frozen", False))
 HERE = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
-# where the user's own things live (the same rule as app.py): next to the program on Windows and from source,
-# the per-user data folder for a Mac .app or a Linux install
 DATA = HERE
 if FROZEN and os.name != "nt":
     DATA = os.path.join(os.path.expanduser("~/Library/Application Support") if sys.platform == "darwin"
                         else os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), APP_NAME)
     os.makedirs(DATA, exist_ok=True)
 
-PORT = 5000                                            # the first window; a second one takes the next free port up to PORT_LAST
+PORT = 5000
 PORT_LAST = 5019
 URL = f"http://127.0.0.1:{PORT}"
 SECOND_ASK = "Kiru is already open. Open a new window, a new tab, or switch to existing window?"
@@ -51,7 +49,7 @@ def fatal(message):
     try:
         if os.name == "nt":
             import ctypes
-            ctypes.windll.user32.MessageBoxW(0, str(message), APP_NAME, 0x10)       # MB_ICONERROR
+            ctypes.windll.user32.MessageBoxW(0, str(message), APP_NAME, 0x10)
         elif sys.platform == "darwin":
             import subprocess
             subprocess.run(["osascript", "-e", f'display alert "{APP_NAME}" message "{str(message).replace(chr(34), chr(39))}" as critical'], check=False)
@@ -69,7 +67,7 @@ def fatal(message):
 def add_bundled_ffmpeg():
     """The installer ships ffmpeg.exe / ffprobe.exe in an 'ffmpeg' folder: put it first on PATH."""
     for d in (os.path.join(HERE, "ffmpeg"), os.path.join(HERE, "_internal", "ffmpeg"), os.path.join(getattr(sys, "_MEIPASS", HERE), "ffmpeg"),
-              os.path.join(HERE, "..", "Resources", "ffmpeg"), "/opt/homebrew/bin", "/usr/local/bin"):      # (Mac: inside the .app, or Homebrew)
+              os.path.join(HERE, "..", "Resources", "ffmpeg"), "/opt/homebrew/bin", "/usr/local/bin"):
         if os.path.isdir(d):
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
             return d
@@ -84,7 +82,7 @@ class WindowApi:
     def __init__(self):
         self._win = None
         self._maxed = False
-        self._dirty = False                                                # the page tells us whenever there are unsaved changes
+        self._dirty = False
         self._closing = False
 
     def win_min(self):
@@ -181,7 +179,7 @@ def port_busy(port):
         pass
     finally:
         sk.close()
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as ck:      # the port could not be taken: is somebody really listening (or is it only just closed)?
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as ck:
         ck.settimeout(0.3)
         return ck.connect_ex(("127.0.0.1", port)) == 0
 
@@ -213,7 +211,7 @@ def start_engine(kiru):
     import logging
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     from werkzeug.serving import make_server
-    server = make_server(kiru.HOST, kiru.PORT, kiru.app, threaded=True)          # (binds and listens right here)
+    server = make_server(kiru.HOST, kiru.PORT, kiru.app, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     tm = threading.Timer(20.0, kiru.start_warmups)
     tm.daemon = True
@@ -228,8 +226,8 @@ def window_size(webview):
         if os.name == "nt":
             import ctypes
             u32 = ctypes.windll.user32
-            sw, sh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)       # the main screen, in pixels...
-            if u32.IsProcessDPIAware():                                    # ...which are real pixels only for a DPI-aware process
+            sw, sh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+            if u32.IsProcessDPIAware():
                 scale = max(1.0, u32.GetDpiForSystem() / 96.0)
                 sw, sh = int(sw / scale), int(sh / scale)
         else:
@@ -266,7 +264,7 @@ def process_name(pid):
         k32.OpenProcess.restype = ctypes.c_void_p
         k32.CloseHandle.argtypes = [ctypes.c_void_p]
         k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-        h = k32.OpenProcess(0x1000, False, int(pid))                        # PROCESS_QUERY_LIMITED_INFORMATION
+        h = k32.OpenProcess(0x1000, False, int(pid))
         if not h:
             return ""
         buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
@@ -361,16 +359,14 @@ def already_open():
     if hwnd:
         try:
             import ctypes
-            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 9)                  # SW_RESTORE
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 9)
             ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
         except Exception:
             pass
         return True
     if os.name != "nt":
         return True
-    # Windows, no Kiru window on screen: something invisible holds the port. If it is a Kiru left behind by an earlier
-    # run (ended badly, or one of the old builds' background engines), end it and carry on.
-    http_json(f"http://127.0.0.1:{PORT}/api/quit", timeout=1.5, post=True)             # (older builds' engines understand this)
+    http_json(f"http://127.0.0.1:{PORT}/api/quit", timeout=1.5, post=True)
     owner = port_owner(PORT)
     if owner and process_name(owner) in ("kiru.exe",):
         kill_tree(owner)
@@ -385,7 +381,7 @@ def kiru_ports():
     for port in range(PORT, PORT_LAST + 1):
         if port_busy(port):
             j = http_json(f"http://127.0.0.1:{port}/api/status", timeout=1.5)
-            if isinstance(j, dict) and (j.get("app") == "kiru" or ("ffmpeg" in j and "librosa" in j)):       # (builds before this one did not say "app")
+            if isinstance(j, dict) and (j.get("app") == "kiru" or ("ffmpeg" in j and "librosa" in j)):
                 out.append(port)
     return out
 
@@ -405,7 +401,7 @@ def focus_existing():
     try:
         import ctypes
         u32 = ctypes.windll.user32
-        u32.ShowWindow(ctypes.c_void_p(hwnd), 9)                                       # SW_RESTORE
+        u32.ShowWindow(ctypes.c_void_p(hwnd), 9)
         u32.SetForegroundWindow(ctypes.c_void_p(hwnd))
         return True
     except Exception:
@@ -417,7 +413,7 @@ def ask_in_app(port):
     -> "window" | "tab" | "switch", or None when no Kiru window is there to ask (then the system box is used)."""
     pre = (os.environ.get("KIRU_ON_SECOND") or "").strip().lower()
     base = f"http://127.0.0.1:{port}"
-    if pre in ("tab", "switch"):                                          # (answered beforehand: just tell the open Kiru)
+    if pre in ("tab", "switch"):
         st = http_json(base + "/api/status", timeout=2.0) or {}
         if st.get("shell"):
             http_json(base + "/api/shell/cmd", timeout=2.0, post={"cmd": "tab" if pre == "tab" else "focus"})
@@ -433,10 +429,10 @@ def ask_in_app(port):
     if not r or not r.get("id"):
         return None
     t0 = time.time()
-    while time.time() - t0 < 600:                                         # the question stays up until it is answered
+    while time.time() - t0 < 600:
         a = http_json(f"{base}/api/shell/answer?id={r['id']}", timeout=30.0)
         if a is None:
-            return None                                                   # that Kiru went away
+            return None
         if a.get("answer") in ("window", "tab", "switch"):
             _ASKED_IN_APP["v"] = True
             return a["answer"]
@@ -490,7 +486,7 @@ def task_dialog3(text, labels):
     btns = (BUTTON * len(labels))(*[BUTTON(100 + i, lb) for i, lb in enumerate(labels)])
     cfg = CONFIG()
     cfg.cbSize = ctypes.sizeof(CONFIG)
-    cfg.dwFlags = 0x0008 | 0x1000000                                                   # allow closing with Esc / X, size to the text
+    cfg.dwFlags = 0x0008 | 0x1000000
     cfg.pszWindowTitle = APP_NAME
     cfg.pszMainInstruction = "Kiru is already open."
     cfg.pszContent = text
@@ -502,7 +498,7 @@ def task_dialog3(text, labels):
     fn.restype = ctypes.c_long
     if fn(ctypes.byref(cfg), ctypes.byref(got), None, None) != 0:
         return None
-    return got.value - 100 if 100 <= got.value < 100 + len(labels) else 2             # (closed with X / Esc: the window that is there)
+    return got.value - 100 if 100 <= got.value < 100 + len(labels) else 2
 
 
 def ask_second():
@@ -549,7 +545,7 @@ def message_box(text, error=False):
     try:
         if os.name == "nt":
             import ctypes
-            ctypes.windll.user32.MessageBoxW(0, str(text), APP_NAME, 0x10 if error else 0x40)      # error / information icon
+            ctypes.windll.user32.MessageBoxW(0, str(text), APP_NAME, 0x10 if error else 0x40)
         elif sys.platform == "darwin":
             subprocess.run(["osascript", "-e", f'display alert "{APP_NAME}" message "{str(text).replace(chr(34), chr(39))}"'], check=False)
         else:
@@ -567,7 +563,7 @@ def confirm_box(text):
     try:
         if os.name == "nt":
             import ctypes
-            return ctypes.windll.user32.MessageBoxW(0, str(text), APP_NAME, 0x4 | 0x30 | 0x100 | 0x10000) == 6      # Yes/No, warning icon, No is the default, on top
+            return ctypes.windll.user32.MessageBoxW(0, str(text), APP_NAME, 0x4 | 0x30 | 0x100 | 0x10000) == 6
         if sys.platform == "darwin":
             r = subprocess.run(["osascript", "-e", f'display dialog "{str(text).replace(chr(34), chr(39))}" with title "{APP_NAME}" buttons {{"Cancel", "Close"}} default button "Cancel" with icon caution'],
                                capture_output=True, check=False)
@@ -584,28 +580,27 @@ def confirm_box(text):
 
 def main():
     add_bundled_ffmpeg()
-    if DATA != HERE:                                                       # Mac / Linux install: hand the bundled templates and cut-out models to the user's data folder once
+    if DATA != HERE:
         import shutil
-        for name in ("templates", "background_removal"):
+        for name in ("background_removal",):
             for src in (os.path.join(HERE, name), os.path.join(HERE, "..", "Resources", name)):
                 if os.path.isdir(src) and not os.path.isdir(os.path.join(DATA, name)):
                     shutil.copytree(src, os.path.join(DATA, name))
     os.chdir(DATA)
-    if "--gpu-check" in sys.argv or "--cutout-selftest" in sys.argv or "--ai-selftest" in sys.argv:           # Kiru.exe re-runs itself for these two checks
+    if "--gpu-check" in sys.argv or "--cutout-selftest" in sys.argv or "--ai-selftest" in sys.argv:
         import app as kiru
         sys.exit(kiru.gpu_check_main() if "--gpu-check" in sys.argv else kiru.ai_selftest_main())
     try:
         import webview
-    except ImportError:                                                    # no PyWebView: the browser, as before
+    except ImportError:
         import app as kiru
         return kiru.main()
 
-    # 1. started while Kiru is open? The open Kiru asks, in its own window. (Nothing here waits when Kiru is not open.)
     global PORT, URL
     running = kiru_ports()
     if os.name == "nt" and (running or port_busy(PORT)) and not visible_kiru_window() \
             and not any((http_json(f"http://127.0.0.1:{p}/api/status", timeout=1.5) or {}).get("shell") for p in running):
-        already_open()                                                     # no Kiru window on screen and no Kiru page alive: a left-over of an earlier run. End it.
+        already_open()
         running = kiru_ports()
     if running:
         choice = ask_in_app(running[0]) or ask_second()
@@ -615,7 +610,7 @@ def main():
             os._exit(0)
         if choice == "tab":
             st = http_json(f"http://127.0.0.1:{running[0]}/api/status", timeout=2.0) or {}
-            if not st.get("shell"):                                        # (no Kiru window with a tab bar there: the browser, as before)
+            if not st.get("shell"):
                 import webbrowser
                 webbrowser.open(f"http://127.0.0.1:{running[0]}/?tab=t{int(time.time() * 1000) % 100000000:x}")
             elif (os.environ.get("KIRU_ON_SECOND") or "").strip().lower() != "tab" and choice == "tab" and not ask_was_in_app():
@@ -626,9 +621,8 @@ def main():
         message_box(f"Kiru could not find a free port ({PORT} to {PORT_LAST} are all in use). Close a Kiru window and try again.", error=True)
         os._exit(1)
     PORT, URL = port, f"http://127.0.0.1:{port}"
-    os.environ["KIRU_PORT"] = str(port)                                    # (the engine reads it: its port, its own temp folder and auto-save)
+    os.environ["KIRU_PORT"] = str(port)
 
-    # 2. the window, at once, on its own loading page
     api = WindowApi()
     for key, val in (("ALLOW_DOWNLOADS", True), ("DRAG_REGION_DIRECT_TARGET_ONLY", True), ("OPEN_EXTERNAL_LINKS_IN_BROWSER", True)):
         if key in getattr(webview, "settings", {}):
@@ -655,15 +649,15 @@ def main():
             print(f"[{APP_NAME}] {msg}", file=sys.stderr)
             box["failed"] = True
 
-    def closing():                                                         # Alt+F4, the taskbar, the system menu: the same question
+    def closing():
         return api.may_close()
 
     def closed():
         try:
             kiru = box["kiru"]
             if kiru is not None:
-                kiru.wipe_temp()                                           # nothing of yours stays behind
-                kiru.autosave_clear()                                      # closed on purpose: nothing to recover next time
+                kiru.wipe_temp()
+                kiru.autosave_clear()
         finally:
             os._exit(1 if box.get("failed") else 0)
     try:

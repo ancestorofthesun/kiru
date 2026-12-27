@@ -11,9 +11,6 @@ from .config import app, FPS, HOST, log, PORT, TEMP_DIR, URL
 from .files import _port_open, install_close_handlers, make_temp, wipe_stale_instances, wipe_temp
 from .shell import start_warmups
 
-# ---------------------------------------------------------------------------
-# Startup
-# ---------------------------------------------------------------------------
 def port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
@@ -21,7 +18,7 @@ def port_in_use(port):
 
 
 def open_browser_when_ready():
-    for _ in range(50):          # wait up to ~10s for the server to answer
+    for _ in range(50):
         if port_in_use(PORT):
             webbrowser.open(URL)
             return

@@ -1,25 +1,23 @@
 "use strict";
-/* ?tab=xyz : this page is a browser tab on the engine of a Kiru window (its own auto-save).  ?nest=1 : a hidden helper page that reads a dropped .kiru project. */
 const KQS = new URLSearchParams(location.search), KTAB = (KQS.get('tab') || '').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 16), KNEST = KQS.get('nest') === '1';
 const AS_URL = '/api/autosave' + (KTAB ? '?slot=' + KTAB : '');
-/* ?frame=1 : this page is one TAB of the Kiru window (the page around it has the tab bar and the window buttons) */
 const KFRAME = KQS.get('frame') === '1' && parent !== window && (() => { try { return !!parent.KSHELL; } catch (e) { return false; } })();
+window.addEventListener('keydown', e => { const m = e.key === 'Escape' && document.querySelector('.mnu:not(.hidden)'); if (m) { m.classList.add('hidden'); e.stopImmediatePropagation(); } }, true);
 const kShell = () => { try { return KFRAME ? parent.KSHELL.bridge(window) : null; } catch (e) { return null; } };
 if (KFRAME) {
   document.documentElement.classList.add('framed');
   try { Object.defineProperty(window, 'pywebview', { configurable: true, get: () => { const b = kShell(); return b && b.api ? { api: b.api } : undefined; } }); } catch (e) {}
   window.addEventListener('keydown', e => { const b = kShell(); if (b && (e.ctrlKey || e.metaKey) && ['t', 'w', 'tab'].includes((e.key || '').toLowerCase()) && !e.altKey && b.key_(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 }
-(function () {          // settings kept in a file next to the program: put back whatever this window's own store has lost
+(function () {
   try { const ls = (window.KIRU_SETTINGS || {}).ls || {}; for (const k in ls) if (localStorage.getItem(k) == null && typeof ls[k] === 'string') localStorage.setItem(k, ls[k]); } catch (e) {}
 })();
-const BSQ = { on: (() => { try { return localStorage.getItem('kiru.bsq') === '1'; } catch (e) { return false; } })() };      // Beat Sync: the 1/4 preview
-let ACC = '#6ef0d0', ACC_RGB = '110,240,208';      // the accent the canvases draw with (follows the theme)
+const BSQ = { on: (() => { try { return localStorage.getItem('kiru.bsq') === '1'; } catch (e) { return false; } })() };
+let ACC = '#6ef0d0', ACC_RGB = '110,240,208';
 const FPS = 30, PULSE_FRAMES = 7, FLASH_FRAMES = 2, PULSE_ZOOM = 0.07, HEAVY_ZOOM = 0.10;
-const MIN_RANGE = 2.0;      // seconds
-const EDGE_F = 3;           // cuts closer than this many frames to the selection edge are ignored
-const BAND = 26;            // height of the section-name band on the detail waveform
-// Macro Section colours: distinct mid-tones; none of them is the white cut marker, the red playhead or the mint UI accent
+const MIN_RANGE = 2.0;
+const EDGE_F = 3;
+const BAND = 42;
 const MACRO_COLORS = ['#4ea8de', '#56c596', '#a084e8', '#ef7b9b', '#f0a35e', '#43c6c9', '#9fd356', '#d78bd8', '#7f9cf5', '#c9a77c'];
 const CLIP_COLORS = ['#e0b44c','#5aa9e6','#e06a5c','#6fbf73','#b48ae6','#e68a4c','#4cc9c0','#d46aa8','#c9d65a','#8a9bd4'];
 const LABELS = ['Song', 'Intro', 'Verse', 'Pre-Chorus', 'Build', 'Chorus', 'Drop', 'Break', 'Bridge', 'Outro', 'Section'];
@@ -46,9 +44,6 @@ const TR_MANGA = ['mslam', 'mlines', 'mimpact'];
 const TR_SHELF = { zoomin: 'Camera moves \u00b7 hard cut on the beat', circle: 'Shapes', fade: 'Blends', cube: '3D', mgspark: 'Motion graphics', mslam: 'Manga transitions',
   xpin: 'Wipes &amp; reveals', xsplit: 'Moves', xred: 'Flashes &amp; glitches', xshatter: 'Breaks &amp; twists', xwin: 'Your own picture' };
 const trShelf = t => TR_SHELF[t] ? `<span class="tshelf">${TR_SHELF[t]}</span>` : '';
-/* Camera moves: a hard cut ON the beat; the old shot speeds into the move, the new one comes out of it (the way Zoom Punch Sync
-   works), each frame motion-blurred from sub-frame positions. A trailing p = Punch (a cubic slam instead of a glide).
-   Shapes take p (snappy reveal, the new shot lands) and z (Zoom: the old shot pushes in). Same numbers as app.py (cam_motion). */
 const CAM_BASE = ['zoomin', 'zoomout', 'left', 'right', 'up', 'down', 'spin', 'vig'], SHAPE_BASE = ['circle', 'star', 'diamond'];
 const CAM_TYPES = {}; for (const b of CAM_BASE) { CAM_TYPES[b] = 1; CAM_TYPES[b + 'p'] = 1; }
 const CAM_SHUTTER = 0.6, CAM_KMAX = 12;
@@ -64,7 +59,7 @@ const punchEase = q => { q = Math.max(0, Math.min(1, q)); return q < 0.5 ? 16 * 
 function camProg(punch, side, x) { x = Math.max(0, Math.min(1, x));
   if (punch) return side === 'out' ? x * x * x : Math.pow(1 - x, 3);
   return side === 'out' ? 1 - Math.cos(x * Math.PI / 2) : 1 - Math.sin(x * Math.PI / 2); }
-function camVals(base, punch, zoom, side, x) {           // [scale, shift x (of W), shift y (of H), turn (rad, clockwise)]
+function camVals(base, punch, zoom, side, x) {
   const o = side === 'out';
   if (SHAPE_BASE.includes(base)) { const [za, zb, pw] = punch && zoom ? [0.6, 0.8, 3] : zoom ? [0.5, 0.5, 2] : [0.12, 0.35, 3]; x = Math.max(0, Math.min(1, x));
     return [o ? 1 + za * Math.pow(x, pw) : 1 + zb * Math.pow(1 - x, pw), 0, 0, 0]; }
@@ -75,7 +70,7 @@ function camVals(base, punch, zoom, side, x) {           // [scale, shift x (of 
     if (base === 'left' || base === 'right') tx = sg * D * P; else ty = sg * D * P; s = 1 + k * P; }
   else if (base === 'spin') { const th = punch ? Math.PI / 2 : Math.PI / 3; s = 1 + (punch ? 0.3 : 0.2) * P; r = (o ? th : -th) * P; }
   else if (base === 'vig') s = 1 + (punch ? 0.35 : 0.15) * P;
-  else if (base === 'zsync' || base === 'punch') s = 1 + (base === 'zsync' ? 1 : 0.1) * camProg(true, side, x);      // (Timeline: Zoom Punch Sync / Zoom Punch)
+  else if (base === 'zsync' || base === 'punch') s = 1 + (base === 'zsync' ? 1 : 0.1) * camProg(true, side, x);
   return [s, tx, ty, r];
 }
 function camK(base, punch, zoom, side, n, W, H) {
@@ -89,12 +84,12 @@ function camOffsets(side, K) {
   if (K <= 1) return [side === 'out' ? 1 : side === 'in' ? 0 : 0.5];
   return Array.from({ length: K }, (_, k) => side === 'out' ? 1 - CAM_SHUTTER * k / (K - 1) : side === 'in' ? CAM_SHUTTER * k / (K - 1) : 0.5 + CAM_SHUTTER * (k / (K - 1) - 0.5));
 }
-function camLens(L, T, cin, cout, tin, tout) {           // = app.py cam_lens
+function camLens(L, T, cin, cout, tin, tout) {
   let hh = cin ? Math.max(2, Math.min(T, L - 1)) : 0, tp = cout ? Math.max(2, Math.min(T, L - 1)) : 0; const room = L - tin - tout;
   if (hh + tp > room) { if (hh && tp) { hh = Math.floor(room / 2); tp = room - hh; } else if (hh) hh = room; else tp = room; }
   return [hh < 2 ? 0 : hh, tp < 2 ? 0 : tp];
 }
-function camAt(s, g) {                                   // the camera move on this frame of the cut, if any
+function camAt(s, g) {
   const si = S.sections.indexOf(s), prev = S.sections[si - 1], L = Math.round(s.L), f = Math.round(g - s.clipF0);
   const cin = prev && CAM_TYPES[prev.ttype] ? prev.ttype : null, cout = si < S.sections.length - 1 && CAM_TYPES[s.ttype] ? s.ttype : null;
   if (cin || cout) { const [hh, tp] = camLens(L, S.tlen, cin, cout, s.tin || 0, s.tout || 0);
@@ -106,7 +101,6 @@ function camAt(s, g) {                                   // the camera move on t
 }
 const camCv = k => { const c = camCv[k] || (camCv[k] = document.createElement('canvas')); return c; };
 function camDraw(src, cam) { camDrawTo(sctx, src, cam, W, H, OW, OH, S.blur, true); }
-/* x: where to draw (W x H canvas px); FW x FH: the size of the video; opaque: on black (Beat Sync) or see-through (Timeline: added up, then laid on) */
 function camDrawTo(X, src, cam, W, H, FW, FH, blur, opaque) {
   const P = trParse(cam.typ), side = cam.side; let K = blur ? camK(P.base, P.punch, P.zoom, side, cam.n, FW, FH) : 1;
   if (K > 1 && S.fxLite) { fxSkipped = true; K = 1; }

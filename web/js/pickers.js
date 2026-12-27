@@ -1,6 +1,3 @@
-/* ---- Kiru's own colour picker and font list. The system ones open as separate windows: behind Kiru's window (it has no
-   frame) and closed as soon as anything moves. These are part of the page, sit above everything, follow the control they
-   belong to (also while a Layer Style window is dragged) and only close on Esc, a click elsewhere or a choice. */
 const KP = { el: null, inp: null, key: '', h: 0, s: 0, v: 1, raf: 0, drag: '' };
 function kpHex(r, g, b) { return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join(''); }
 function kpRgb(hex) { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
@@ -12,7 +9,7 @@ function kpRgb2hsv(r, g, b) {
 }
 function kpRecent() { return ((typeof SET === 'object' && SET.recent) || []).filter(x => kpRgb(x)).slice(0, 12); }
 function kpRemember(hex) { if (typeof SET !== 'object') return; SET.recent = [hex, ...kpRecent().filter(x => x !== hex)].slice(0, 12); try { setSave(); } catch (e) {} }
-function kpKey(inp) {      /* how to find the same control again if the panel it is on is drawn anew while the picker is open */
+function kpKey(inp) {
   if (inp.id) return '#' + CSS.escape(inp.id);
   const a = [...inp.attributes].filter(x => x.name.startsWith('data-')).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
   return a ? 'input[type=color]' + a : '';
@@ -76,7 +73,7 @@ function kpPlace() {
   if (!KP.el || KP.el.classList.contains('hidden')) return;
   const inp = kpAnchor(); if (!inp) { kpClose(); return; }
   const r = inp.getBoundingClientRect(), d = KP.el, w = d.offsetWidth || 256, h = d.offsetHeight || 290, vw = innerWidth, vh = innerHeight;
-  if (!r.width && !r.height) { kpClose(); return; }                       /* its panel was closed */
+  if (!r.width && !r.height) { kpClose(); return; }
   let x = r.left, y = r.bottom + 6;
   if (y + h > vh - 8) y = r.top - h - 6;
   if (y < 8) y = Math.max(8, Math.min(vh - h - 8, r.top));
@@ -92,12 +89,11 @@ function kpOpen(inp) {
   setTimeout(() => { try { KP.el.querySelector('.kp-hex').focus({ preventScroll: true }); KP.el.querySelector('.kp-hex').select(); } catch (e) {} }, 0);
 }
 function kpClose() { if (!KP.el || KP.el.classList.contains('hidden')) return; cancelAnimationFrame(KP.raf); KP.el.classList.add('hidden'); const i = kpAnchor(); KP.inp = null; KP.key = ''; if (i) { try { i.focus({ preventScroll: true }); } catch (e) {} } }
-/* windows inside Kiru that can be dragged: grabbing their top bar keeps the picker open (it moves along) */
 const KP_HANDLES = '.im-st-top, .kp-keep, .modal-head, .set-head';
 document.addEventListener('click', e => {
   const inp = e.target.closest && e.target.closest('input[type=color]');
   if (!inp || inp.disabled) return;
-  e.preventDefault();                                     /* no system colour window */
+  e.preventDefault();
   if (KP.el && !KP.el.classList.contains('hidden') && kpAnchor() === inp) { kpClose(); return; }
   kpOpen(inp);
 }, true);
@@ -107,7 +103,6 @@ document.addEventListener('pointerdown', e => {
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && KP.el && !KP.el.classList.contains('hidden')) { e.stopPropagation(); e.preventDefault(); kpClose(); } }, true);
 
-/* ---- the font lists: the same idea, every font shown in its own lettering, with a search box ---- */
 const KS = { el: null, sel: null, raf: 0, key: '' };
 const KS_SELECTOR = 'select[id$="-font"], .im-st-card select';
 function kselBuild() {
@@ -163,7 +158,7 @@ function kselOpen(s) {
 function kselClose() { if (!KS.el || KS.el.classList.contains('hidden')) return; cancelAnimationFrame(KS.raf); KS.el.classList.add('hidden'); KS.sel = null; KS.key = ''; }
 document.addEventListener('mousedown', e => {
   const s = e.target.closest && e.target.closest(KS_SELECTOR); if (!s || s.disabled || e.button !== 0) return;
-  e.preventDefault();                                     /* no system drop-down window */
+  e.preventDefault();
   if (KS.sel === s && KS.el && !KS.el.classList.contains('hidden')) { kselClose(); return; }
   try { s.focus({ preventScroll: true }); } catch (x) {}
   kselOpen(s);

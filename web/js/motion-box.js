@@ -1,10 +1,3 @@
-/* ---------- Transform / Ken Burns */
-/* ================================================================ Universal Motion Controls
-   One "Animation" box for ANY element: a Timeline clip or text, a Beat Sync cut's own picture, its overlays, a text / picture layer.
-   el.mo = { in: { act, dur (s), ease, delay (s) }, out: { ... } }.  Nothing is drawn by hand: moSeries() turns it into per-frame
-   shift / scale / turn / opacity, and from there it becomes ordinary keyframes (Timeline, layers) or keyframe lists the renderer
-   interpolates (Beat Sync cuts and their overlays). Your own keyframes are left alone: the animation rides on top of them. */
-/* the Animations library: [key, name, group]. Groups become the sections of the menu. */
 const MO_IN = [['none', 'None', ''],
   ['fade', 'Fade in', 'Basic'], ['slide-up', 'Slide in \u2191 up', 'Basic'], ['slide-down', 'Slide in \u2193 down', 'Basic'], ['slide-left', 'Slide in \u2190 left', 'Basic'], ['slide-right', 'Slide in \u2192 right', 'Basic'],
   ['scale-up', 'Scale up (grows in)', 'Basic'], ['scale-down', 'Scale down (lands from large)', 'Basic'], ['rotate', 'Rotate in', 'Basic'], ['rise', 'Rise (up and fade)', 'Basic'], ['zoomin', 'Zoom in (from big)', 'Basic'],
@@ -17,15 +10,12 @@ const MO_OUT = [['none', 'None', ''],
   ['pop', 'Pop (swell, then gone)', 'Bouncy'], ['drop', 'Fall away', 'Bouncy'],
   ['stretch', 'Squash and launch (up)', 'Squash &amp; stretch'], ['stretchd', 'Squash and launch (down)', 'Squash &amp; stretch'],
   ['flip', 'Flip out', 'Turns'], ['spin', 'Spin out', 'Turns'], ['twist', 'Twist out', 'Turns'], ['shake', 'Shake out', 'Turns']];
-/* one click: an In, a Loop and an Out that go together */
 const MO_COMBOS = [['Pop & float', { in: 'pop', loop: ['float', 45, 0.8], out: 'pop' }], ['Drop & jelly', { in: 'drop', loop: ['jelly', 40, 1.2], out: 'drop' }],
   ['Stretch slam', { in: 'stretch', loop: ['none'], out: 'stretch' }], ['Flip & sway', { in: 'flip', loop: ['sway', 40, 0.7], out: 'flip' }],
   ['Spin pop', { in: 'spin', loop: ['heartbeat', 45, 1], out: 'spin' }], ['Rise & breathe', { in: 'rise', loop: ['pulse', 35, 0.5], out: 'rise' }],
   ['Elastic & bounce', { in: 'bouncein', loop: ['bounce', 45, 1], out: 'pop' }], ['Swing & pendulum', { in: 'swing', loop: ['swing', 35, 0.6], out: 'drop' }]];
 const MO0 = () => ({ in: { act: 'none', dur: 0.5, ease: 'punch', delay: 0 }, out: { act: 'none', dur: 0.5, ease: 'punch', delay: 0 }, loop: { act: 'none', amt: 50, spd: 1 },
   cam: { act: 'none', amt: 50, ease: 'smooth', bt: 0, bamt: 50, k: [] } });
-/* Camera (per cut / clip): a move over the whole shot, plus zooms / shakes on the beats inside it - no cutting. The picture is never
-   smaller than the frame (it zooms in enough to cover any turn or pan), so no black edges. */
 var MO_CAM = [['none', 'None', ''], ['push', 'Push in', 'Moves'], ['pull', 'Pull out', 'Moves'], ['driftl', 'Drift left', 'Moves'], ['driftr', 'Drift right', 'Moves'],
   ['rise', 'Rise', 'Moves'], ['sink', 'Sink', 'Moves'], ['tilt', 'Tilt (slow turn)', 'Moves'], ['pushtilt', 'Push + tilt', 'Moves'], ['dutch', 'Dutch angle (held)', 'Moves'], ['handheld', 'Handheld', 'Alive'], ['breathe', 'Breathing zoom', 'Alive']];
 const camOn = c => !!c && ((c.act && c.act !== 'none') || (c.bt > 0 && Array.isArray(c.k) && c.k.length));
@@ -44,26 +34,24 @@ function moCamApply(c, N, FW, FH, dx, dy, sc, rot) {
       case 'handheld': { const t = k / FPS; x = a * 0.012 * FW * (Math.sin(t * 1.7) + 0.5 * Math.sin(t * 3.9 + 1)); y = a * 0.012 * FH * (Math.sin(t * 1.3 + 2) + 0.5 * Math.sin(t * 4.3)); r = a * 1.1 * Math.sin(t * 1.1 + 0.4);
         z = 1 + a * 0.05; break; }
       case 'breathe': z = 1 + 0.06 * a * (0.5 - 0.5 * Math.cos(TAU * k / FPS / 4)); break;
-      case 'vel': { const f = feelCurve('flow', 'io', clamp(+c.flow || 0, 0, 100), u), Z = 0.1 + 0.3 * a;          // fast - slow - fast
+      case 'vel': { const f = feelCurve('flow', 'io', clamp(+c.flow || 0, 0, 100), u), Z = 0.1 + 0.3 * a;
         if (c.vs === 'in') { z = 1 + Z * f; r = (f - 0.5) * 3 * a; }
         else if (c.vs === 'out') { z = 1 + Z * (1 - f); r = (0.5 - f) * 3 * a; }
         else if (c.vs === 'spin') { z = 1 + Z * f; r = (1 - f) * 20 * a; }
         else { z = 1 + Z * 0.7; const span = (z - 1) * FW / 2 * 0.95; x = (c.vs === 'panl' ? 1 : -1) * span * (1 - 2 * f); }
         break; }
     }
-    if (c.bt > 0 && Array.isArray(c.k)) {                // beat zooms / shakes inside the shot
+    if (c.bt > 0 && Array.isArray(c.k)) {
       const ba = clamp(+c.bamt || 0, 0, 100) / 100; let kb = -1; for (const b of c.k) { if (b <= k) kb = b; else break; }
       if (kb >= 0) { const d = (k - kb) / FPS, ev = Math.exp(-d / 0.09);
         if (c.bt === 1 || c.bt === 3) z *= 1 + 0.16 * ba * ev;
         if (c.bt === 2 || c.bt === 3) { const h = fxh(17, kb, 0), j = fxh(17, kb, 1); x += ba * 0.03 * FW * ev * Math.sin(d * 70 + h * 6); y += ba * 0.03 * FH * ev * Math.cos(d * 63 + j * 6); r += ba * 2.5 * ev * Math.sin(d * 55); z *= 1 + ba * 0.07 * ev; } }
     }
     z *= cover(r * Math.PI / 180);
-    // shifts larger than what the zoom covers would show the edge: keep them inside
     const mx = (z - 1) * FW / 2, my = (z - 1) * FH / 2; x = clamp(x, -mx, mx); y = clamp(y, -my, my);
     dx[k] += x; dy[k] += y; sc[k] *= z; rot[k] += r;
   }
 }
-/* Loop: a move that keeps going for as long as the element is on screen (amt 0-100 = how far, spd = cycles per second) */
 const MO_LOOP = [['none', 'None', ''], ['alive', 'Alive (never quite still)', 'Gentle'], ['float', 'Float (up and down)', 'Gentle'], ['wiggle', 'Drift (figure eight)', 'Gentle'], ['pulse', 'Pulse (breathes)', 'Gentle'], ['sway', 'Sway (rocks)', 'Gentle'],
   ['bob', 'Hop', 'Bouncy'], ['bounce', 'Bounce (squashes on landing)', 'Bouncy'], ['jelly', 'Jelly (squash and stretch)', 'Bouncy'], ['heartbeat', 'Heartbeat', 'Bouncy'], ['beat', 'Beat pump (on the beat)', 'Bouncy'],
   ['bbounce', 'Beat bounce (squash on every beat)', 'To the beat'], ['blean', 'Beat lean (rocks on every beat)', 'To the beat'], ['bhop', 'Beat hop (lands on every beat)', 'To the beat'],
@@ -72,27 +60,23 @@ const moOpts = L => { let g = null, h = ''; for (const [k, n, gr] of L) { if (gr
 const moLoopOn = mo => !!(mo && mo.loop && mo.loop.act && mo.loop.act !== 'none');
 const moOn = mo => !!mo && !!(camOn(mo.cam) || (mo.in && mo.in.act && mo.in.act !== 'none') || (mo.out && mo.out.act && mo.out.act !== 'none') || moLoopOn(mo) ||
   (mo.hits && mo.hits.act && mo.hits.act !== 'none' && mo.hits.k && mo.hits.k.length) || (mo.raw && (mo.raw.in || mo.raw.out || mo.raw.rec)) || bsecOn(mo));
-/* punch / glide = the camera moves' curves (camProg): fastest at the edge of the screen, a hard landing (punch) or a glide */
 const MO_E = { smooth: q => q * q * (3 - 2 * q), snappy: q => 1 - Math.pow(1 - q, 4), bounce: q => 1 + 2.70158 * Math.pow(q - 1, 3) + 1.70158 * Math.pow(q - 1, 2),
   punch: q => 1 - Math.pow(1 - q, 3), glide: q => Math.sin(q * Math.PI / 2),
   whip: q => feelOut('whip', 60, q), overshoot: q => feelOut('overshoot', 55, q), elastic: q => feelOut('elastic', 45, q) };
-/* Motion blur of an Animation: on by default for an in / out move (the box's checkbox), as before for everything else */
 const moBlurOn = mo => !!mo && (mo.blur === true || (mo.blur !== false && !!((mo.in && mo.in.act && mo.in.act !== 'none') || (mo.out && mo.out.act && mo.out.act !== 'none'))));
 const OV_MB_A = 0.7;
-function ovMbK(M, w, h) {                            // = app.py ov_mb_k (from the per-frame series)
+function ovMbK(M, w, h) {
   let worst = 0; const n = M.dx.length;
-  for (let k = 0; k < n; k++) { const a = Math.min(k, n - 1), b = Math.min(k + 1, n - 1), R = 0.5 * Math.hypot(w, h) * Math.max(M.sc[a], M.sc[b]);      // (the squash and stretch is left out: = app.py ov_mb_k)
+  for (let k = 0; k < n; k++) { const a = Math.min(k, n - 1), b = Math.min(k + 1, n - 1), R = 0.5 * Math.hypot(w, h) * Math.max(M.sc[a], M.sc[b]);
     worst = Math.max(worst, Math.hypot(M.dx[b] - M.dx[a], M.dy[b] - M.dy[a]) + 0.5 * Math.hypot(w, h) * Math.abs(M.sc[b] - M.sc[a]) + Math.abs(M.rot[b] - M.rot[a]) * Math.PI / 180 * R); }
   return clamp(Math.ceil(worst * OV_MB_A / (Math.max(OW, OH) / 140)), 1, MB_KMAX);
 }
 const moAt = (A, q) => { const n = A.length - 1, k0 = clamp(Math.floor(q), 0, n), k1 = Math.min(n, k0 + 1), f = clamp(q - k0, 0, 1); return A[k0] + (A[k1] - A[k0]) * f; };
-/* the per-frame series of an element, kept until something about it changes */
 const MOS = new WeakMap();
 function moSer(holder, mo, N, b) {
   const sig = JSON.stringify([mo, N, b, OW, OH]), hit = MOS.get(holder); if (hit && hit.sig === sig) return hit.S;
   const S_ = moSeries(mo, N, { in: b, out: b }, OW, OH); MOS.set(holder, { sig, S: S_ }); return S_;
 }
-/* the two phases in whole frames of an element N frames long: n = length, d = delay, a = first frame, nf / fs = its opacity ramp */
 function moPhases(mo, N) {
   const ph = (p, inn) => { if (!p || !p.act || p.act === 'none') return null;
     const n = clamp(Math.round((+p.dur || 0.5) * FPS), 1, Math.max(1, N)), d = clamp(Math.round((+p.delay || 0) * FPS), 0, Math.max(0, N - 1));
@@ -104,19 +88,18 @@ function moPhases(mo, N) {
     return o; };
   return { in: ph(mo.in, true), out: ph(mo.out, false) };
 }
-/* box = where the element sits without the animation: { in: {x0,y0,x1,y1} at its first frame, out: the same at its last } (frame px) */
 function moSeries(mo, N, box, FW, FH) {
   const P = moPhases(mo, N), dx = new Array(N).fill(0), dy = new Array(N).fill(0), sc = new Array(N).fill(1), rot = new Array(N).fill(0), op = new Array(N).fill(1);
   const sx = new Array(N).fill(1), sy = new Array(N).fill(1);
-  const apply = (k, p, r, inn, b, u) => {          // r = how far it still is from rest (in) / how far gone (out): 1 = fully away; u = the move's own clock, 0 -> 1 (in) / 1 -> 0 (out)
+  const apply = (k, p, r, inn, b, u) => {
     const s = inn ? 1 : -1;
     if (moSpecial(p.act, k, u, inn, b, FW, FH, dx, dy, sc, rot, sx, sy)) return;
     if (p.act === 'slide-down') dy[k] += inn ? -r * b.y1 : r * (FH - b.y0);
     else if (p.act === 'slide-up') dy[k] += inn ? r * (FH - b.y0) : -r * b.y1;
     else if (p.act === 'slide-right') dx[k] += inn ? -r * b.x1 : r * (FW - b.x0);
     else if (p.act === 'slide-left') dx[k] += inn ? r * (FW - b.x0) : -r * b.x1;
-    else if ((p.act === 'scale-up' && inn) || (p.act === 'scale-down' && !inn)) sc[k] *= Math.max(0.001, 1 - r);          // grows in / shrinks away
-    else if (p.act === 'scale-up' || p.act === 'scale-down') sc[k] *= 1 + 0.8 * r;      // lands from large / grows out
+    else if ((p.act === 'scale-up' && inn) || (p.act === 'scale-down' && !inn)) sc[k] *= Math.max(0.001, 1 - r);
+    else if (p.act === 'scale-up' || p.act === 'scale-down') sc[k] *= 1 + 0.8 * r;
     else if (p.act === 'rotate') rot[k] += -s * 180 * r;
   };
   for (let k = 0; k < N; k++) {
@@ -124,26 +107,21 @@ function moSeries(mo, N, box, FW, FH) {
     if (i) { if (k < i.d) { op[k] = 0; continue; } const ui = clamp((k - i.d) / i.n, 0, 1); apply(k, i, 1 - i.E(ui), true, box.in, ui); if (i.nf) op[k] *= clamp((k - i.fs) / i.nf, 0, 1); }
     if (o) { if (k >= N - o.d) { op[k] = 0; continue; } const q = clamp((k - o.a + 1) / o.n, 0, 1); if (q > 0) apply(k, o, 1 - o.E(1 - q), false, box.out, 1 - q); if (o.nf) op[k] *= 1 - clamp((k - o.fs) / o.nf, 0, 1); }
   }
-  /* raw: a move that was MEASURED in a reference video, one value per frame (shift in parts of the frame, scale, degrees):
-     "in" sits on the element's first frames, "out" on its last ones. This is how a Custom Transition carries the exact camera path. */
   if (mo.raw) for (const [ph, R] of [['in', mo.raw.in], ['out', mo.raw.out], ['rec', mo.raw.rec]]) { if (!R || !Array.isArray(R.dx)) continue; const m = R.dx.length;
-    if (ph === 'rec') { for (let k = 0; k < N; k++) { const j = m === N || N < 2 ? Math.min(k, m - 1) : Math.round(k * (m - 1) / (N - 1));          // (a recording made for another length is stretched over this one)
-      dx[k] += (+R.dx[j] || 0) * FW; dy[k] += (+(R.dy || [])[j] || 0) * FH; sc[k] *= clamp(+(R.sc || [])[j] || 1, 0.05, 8); rot[k] += +(R.rot || [])[j] || 0; } continue; }       // (rec = Record Motion: the whole cut, from its first frame)
+    if (ph === 'rec') { for (let k = 0; k < N; k++) { const j = m === N || N < 2 ? Math.min(k, m - 1) : Math.round(k * (m - 1) / (N - 1));
+      dx[k] += (+R.dx[j] || 0) * FW; dy[k] += (+(R.dy || [])[j] || 0) * FH; sc[k] *= clamp(+(R.sc || [])[j] || 1, 0.05, 8); rot[k] += +(R.rot || [])[j] || 0; } continue; }
     for (let j = 0; j < m; j++) { const k = ph === 'in' ? j : N - m + j; if (k < 0 || k >= N) continue;
       dx[k] += (+R.dx[j] || 0) * FW; dy[k] += (+(R.dy || [])[j] || 0) * FH; sc[k] *= clamp(+(R.sc || [])[j] || 1, 0.05, 8); rot[k] += +(R.rot || [])[j] || 0; } }
   if (moLoopOn(mo)) moLoopApply(mo.loop, N, FW, FH, dx, dy, sc, rot, mo.t0 || 0, sx, sy);
-  bsecApply(mo, N, FW, FH, dx, dy, sc, rot);              // Effect Controls: the cut's own Position / Scale / Rotation (+ keyframes)
-  for (let k = 0; k < N; k++) { sx[k] = Math.max(0.02, sx[k]); sy[k] = Math.max(0.02, sy[k]); }      // (never quite flat: = app.py mo_squash)
+  bsecApply(mo, N, FW, FH, dx, dy, sc, rot);
+  for (let k = 0; k < N; k++) { sx[k] = Math.max(0.02, sx[k]); sy[k] = Math.max(0.02, sy[k]); }
   if (mo.hits && mo.hits.act && mo.hits.act !== 'none' && Array.isArray(mo.hits.k) && mo.hits.k.length) moHitsApply(mo.hits, N, FW, FH, dx, dy, sc, rot, sx, sy);
   if (camOn(mo.cam)) moCamApply(mo.cam, N, FW, FH, dx, dy, sc, rot);
-  if (mo.pivot === 'b') {                               // Pivot: Bottom - it squashes, scales and turns about its bottom edge (feet stay on the floor)
+  if (mo.pivot === 'b') {
     const py = ((box.in.y1 - box.in.y0) || FH) / 2;
     for (let k = 0; k < N; k++) { const th = rot[k] * Math.PI / 180, z = sc[k] * sy[k] * py; dx[k] += Math.sin(th) * z; dy[k] += py - Math.cos(th) * z; } }
   return { dx, dy, sc, rot, op, P, sx, sy };
 }
-/* the library's own moves: their own curves (overshoot, bounces, squash and stretch); u = 0 (away) -> 1 (at rest) */
-/* Squash hits: on each hit (tapped with B while it plays, or put on the beats) it squashes / stretches / hops / leans / punches
-   and springs back. Bounciness: 0 = one firm hit that settles at once, 100 = a long wobbly rebound. Only the latest hit counts. */
 const MO_HITS = [['none', 'None'], ['squash', 'Squash (down, springs back)'], ['stretch', 'Stretch (up, springs back)'], ['hop', 'Hop (jumps, squashes on landing)'], ['lean', 'Lean (rocks to the other side each hit)'], ['punch', 'Punch (bigger, springs back)']];
 function moHitsApply(H, N, FW, FH, dx, dy, sc, rot, sx, sy) {
   const ks = H.k.map(v => Math.round(+v)).filter(v => v >= 0 && v < N).sort((a, b) => a - b); if (!ks.length) return;
@@ -161,8 +139,8 @@ function moHitsApply(H, N, FW, FH, dx, dy, sc, rot, sx, sy) {
       case 'lean': { const dir = j % 2 ? -1 : 1, prev = j === 0 ? 0 : -dir; rot[k] += A * 12 * (dir + (prev - dir) * v); const q = A * 0.1 * Math.max(0, v); sx[k] *= 1 + q; sy[k] *= 1 - q; break; }
     } }
 }
-const MO_ARM = { base: null, arg: null };              // the Animation box last touched: B taps go to it
-const MO_OWN = new Set(['pop', 'bouncein', 'zoomin', 'rise', 'drop', 'swing', 'flip', 'spin', 'twist', 'shake', 'jellyin', 'stretch', 'stretchd']);     // (these move with their own curve: no Easing choice)
+const MO_ARM = { base: null, arg: null };
+const MO_OWN = new Set(['pop', 'bouncein', 'zoomin', 'rise', 'drop', 'swing', 'flip', 'spin', 'twist', 'shake', 'jellyin', 'stretch', 'stretchd']);
 const backOut = u => 1 + 2.70158 * Math.pow(u - 1, 3) + 1.70158 * Math.pow(u - 1, 2);
 const bounceOut = u => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) { u -= 1.5 / d; return n * u * u + 0.75; } if (u < 2.5 / d) { u -= 2.25 / d; return n * u * u + 0.9375; } u -= 2.625 / d; return n * u * u + 0.984375; };
 const elasticOut = u => u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.cos(u * Math.PI * 4.5) * Math.exp(-6 * u);
@@ -181,11 +159,11 @@ function moSpecial(act, k, u, inn, b, FW, FH, dx, dy, sc, rot, sx, sy) {
     case 'twist': rot[k] += -90 * (1 - E3(u)) * (inn ? 1 : -1); sc[k] *= 1 - 0.6 * (1 - E3(u)); return true;
     case 'shake': { const A = 0.03 * FW * (1 - u); dx[k] += A * Math.sin(u * Math.PI * 9); rot[k] += 4 * (1 - u) * Math.sin(u * Math.PI * 7); return true; }
     case 'jellyin': { sc[k] *= Math.max(0.001, E3(u * 1.6)); const j = 0.35 * Math.exp(-4 * u) * Math.sin(u * Math.PI * 5); sx[k] *= 1 + j; sy[k] *= 1 - j; return true; }
-    case 'stretch': case 'stretchd': { const dir = act === 'stretch' ? 1 : -1;      // travels stretched along the move, lands with a squash that springs back
+    case 'stretch': case 'stretchd': { const dir = act === 'stretch' ? 1 : -1;
       if (inn) { const t1 = clamp(u / 0.65, 0, 1), r1 = 1 - E3(t1); dy[k] += dir * r1 * (dir > 0 ? FH - b.y0 : b.y1);
         if (u < 0.65) { const st = 0.55 * Math.sin(Math.PI * t1 * 0.9) * (1 - t1 * 0.6); sy[k] *= 1 + st; sx[k] *= 1 / (1 + st * 0.6); }
         else { const t2 = (u - 0.65) / 0.35, q = 0.3 * Math.sin(Math.PI * t2) * (1 - t2 * 0.5) * (t2 < 0.5 ? 1 : -0.5); sx[k] *= 1 + q; sy[k] *= 1 - q; } }
-      else { const v = 1 - u, t1 = clamp(v / 0.35, 0, 1);                          // a squash, then it launches away stretched
+      else { const v = 1 - u, t1 = clamp(v / 0.35, 0, 1);
         if (v < 0.35) { const q = 0.28 * Math.sin(Math.PI * t1 * 0.5); sx[k] *= 1 + q; sy[k] *= 1 - q; }
         else { const t2 = (v - 0.35) / 0.65, e = t2 * t2 * t2; dy[k] -= dir * e * (dir > 0 ? b.y1 + 40 : FH - b.y0 + 40); const st = 0.6 * Math.sin(Math.PI * Math.min(1, t2 * 1.2)); sy[k] *= 1 + st; sx[k] *= 1 / (1 + st * 0.6); } }
       return true; }
@@ -195,7 +173,7 @@ function moSpecial(act, k, u, inn, b, FW, FH, dx, dy, sc, rot, sx, sy) {
 function moLoopApply(L, N, FW, FH, dx, dy, sc, rot, t0, sx, sy) {
   sx = sx || new Array(N).fill(1); sy = sy || new Array(N).fill(1);
   const a = clamp(+L.amt || 0, 0, 100) / 100, f = clamp(+L.spd || 1, 0.1, 6), A = a * 0.06 * FH, TAU = 2 * Math.PI;
-  const bpm = (S && S.an && S.an.bpm) || 120, beatF = FPS * 60 / bpm;                  // (Beat pump: the song's beat; double speed = twice a beat)
+  const bpm = (S && S.an && S.an.bpm) || 120, beatF = FPS * 60 / bpm;
   for (let k = 0; k < N; k++) { const t = (k + t0) / FPS, w = TAU * f * t;
     switch (L.act) {
       case 'float': dy[k] -= A * Math.sin(w); break;
@@ -209,7 +187,7 @@ function moLoopApply(L, N, FW, FH, dx, dy, sc, rot, t0, sx, sy) {
       case 'swing': rot[k] += a * 28 * Math.sin(w); dx[k] += A * 0.5 * Math.sin(w); break;
       case 'spin': rot[k] += 360 * f * t * (a > 0 ? 1 : 0) * (L.rev ? -1 : 1); break;
       case 'shake': { const kk = Math.floor((k + t0) * f / 1.5), A2 = a * 0.018 * FW; dx[k] += A2 * (2 * fxh(11, kk, 0) - 1); dy[k] += A2 * (2 * fxh(11, kk, 1) - 1); rot[k] += a * 3 * (2 * fxh(11, kk, 2) - 1); break; }
-      case 'bbounce': case 'blean': case 'bhop': {                                     // on the song's beat (Speed 1 = every beat, 2 = twice a beat)
+      case 'bbounce': case 'blean': case 'bhop': {
         const bp = (k + t0) * f / beatF, n = Math.floor(bp), q = bp - n;
         if (L.act === 'bbounce') { const v = 1 - a * 0.22 * Math.exp(-10 * q) + a * 0.12 * Math.exp(-Math.pow((q - 0.28) / 0.12, 2)); sy[k] *= v; sx[k] *= 1 / Math.pow(v, 0.6); }
         else if (L.act === 'blean') { const d = n % 2 ? 1 : -1, e = 1 - Math.pow(1 - Math.min(1, q * 2.2), 3); rot[k] += a * 9 * d * (2 * e - 1); const sq = a * 0.08 * Math.exp(-9 * q); sx[k] *= 1 + sq; sy[k] *= 1 - sq; }
@@ -223,14 +201,12 @@ function moLoopApply(L, N, FW, FH, dx, dy, sc, rot, t0, sx, sy) {
       case 'jitter': { const kk = Math.floor((k + t0) * f / 3); if (fxh(13, kk, 0) < 0.35) { const A2 = a * 0.05 * FW; dx[k] += A2 * (2 * fxh(13, kk, 1) - 1); dy[k] += A2 * 0.5 * (2 * fxh(13, kk, 2) - 1); sc[k] *= 1 + a * 0.12 * fxh(13, kk, 3); } break; }
     } }
 }
-/* for the renderer of a Beat Sync cut / overlay: keyframe lists + the opacity ramps + the frames it is visible on */
 function moPlan(mo, N, box, FW, FH) {
   if (!moOn(mo) || N < 2) return null;
   const S_ = moSeries(mo, N, box, FW, FH), P = S_.P, r3 = v => Math.round(v * 1000) / 1000, ks = (arr, d) => { const k = tlKeysFrom(arr.map(r3)); return k || (Math.abs(arr[0] - d) > 1e-6 ? [[0, r3(arr[0])]] : null); };
   return { blur: moBlurOn(mo), dx: ks(S_.dx, 0), dy: ks(S_.dy, 0), sc: ks(S_.sc, 1), rot: ks(S_.rot, 0), sx: ks(S_.sx, 1), sy: ks(S_.sy, 1), fi: P.in && P.in.nf ? [P.in.fs, P.in.nf] : null, fo: P.out && P.out.nf ? [P.out.fs, P.out.nf] : null,
     vis: [P.in ? P.in.d : 0, P.out ? N - P.out.d - 1 : N - 1] };
 }
-/* keyframe-capable elements (Timeline clips, text, layers): the same series written into Position / Scale / Rotation / Opacity keyframes */
 const MOC = new WeakMap(); let MO_RAW = false;
 const moBBox = q => { const xs = q.map(p => p[0]), ys = q.map(p => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
 function moClip(c, FW, FH, holder) {
@@ -245,7 +221,7 @@ function moClip(c, FW, FH, holder) {
   if (S_.dx.some(v => v) || S_.dy.some(v => v)) bake('pos', (v, k) => [r2(v[0] + S_.dx[k]), r2(v[1] + S_.dy[k])], (a, b) => Math.abs(a[0] - b[0]) < 0.02 && Math.abs(a[1] - b[1]) < 0.02);
   const sq = !c.text && (S_.sx.some(v => Math.abs(v - 1) > 1e-4) || S_.sy.some(v => Math.abs(v - 1) > 1e-4));
   let pp = c.p;
-  if (sq) { const uni = c.p.uniform !== false; pp = { ...c.p, uniform: false };       // squash and stretch: the clip's width and height apart
+  if (sq) { const uni = c.p.uniform !== false; pp = { ...c.p, uniform: false };
     if (uni) { kf.scaleW = kf.scale ? JSON.parse(JSON.stringify(kf.scale)) : null; kf.scaleH = kf.scale ? JSON.parse(JSON.stringify(kf.scale)) : null; if (!kf.scaleW) { delete kf.scaleW; delete kf.scaleH; } pp.scaleW = pp.scaleH = c.p.scale; delete kf.scale; }
     const cu = { ...c, p: pp, kf: { ...kf } };
     for (const [prop, A] of [['scaleW', S_.sx], ['scaleH', S_.sy]]) { const arr = []; for (let k = 0; k < N; k++) arr.push(r2(tlVal(cu, prop, k) * S_.sc[k] * A[k])); kf[prop] = tlKeysFrom(arr) || [[0, arr[0]]]; delete ke[prop]; } }
@@ -255,7 +231,6 @@ function moClip(c, FW, FH, holder) {
   const cc = { ...c, p: pp, kf, ke, _baked: true };
   MOC.set(holder, { sig, cc }); return cc;
 }
-/* ---- the box itself (same markup wherever it sits) + one set of listeners for all of them */
 const MO_HTML = `<div class="mo-box" data-mo="{pf}"><div class="lbl" style="margin:0 0 4px">Combos <span class="r sub">in + loop + out in one click</span></div><div class="mo-combos" title="One click: an In, a Loop and an Out that go together">${MO_COMBOS.map(([n], i) => `<button data-mk="combo" data-c="${i}">${n}</button>`).join('')}</div>` + [['in', 'Animate in', MO_IN, 'Delay'], ['out', 'Animate out', MO_OUT, 'Ends early by']].map(([ph, title, acts, dl]) =>
   `<div class="mo-ph" data-ph="${ph}"><div class="srow"><span class="sl"><b>${title}</b></span><select class="seqsel" data-mk="act" style="flex:1;min-width:0" title="What the element does when it ${ph === 'in' ? 'appears' : 'leaves'}">${moOpts(acts)}</select></div>
    <div class="mo-more"><div class="srow"><span class="sl">Duration</span><input type="range" data-mk="dur" min="0.1" max="3" step="0.05" title="How long the move takes"><span class="val" data-mv="dur"></span></div>
@@ -278,7 +253,7 @@ const MO_HTML = `<div class="mo-box" data-mo="{pf}"><div class="lbl" style="marg
   `<div class="srow" title="The point it squashes, scales and turns about. Bottom keeps a character's feet on the floor."><span class="sl">Pivot</span><div class="seg mini" data-mk="pivot"><button data-pv="c">Centre</button><button data-pv="b">Bottom</button></div></div>` +
   `<div class="row" style="gap:14px"><label class="chk" title="Smears the element along its move, like a camera shutter (you see it in the preview and the export)"><input type="checkbox" data-mk="blur"> Motion blur</label><button class="link" data-mk="play">&#9654; Play it</button><button class="link" data-mk="reset">&#8634; no animation</button></div></div>`;
 const moBoxHTML = pf => MO_HTML.replace(/\{pf\}/g, pf);
-const MO_REG = {};                       // 'tl' | 'cut' | 'ov' | 'go' -> { get(arg), before(), changed(el, arg), play(el, arg, ph) }
+const MO_REG = {};
 let moEdit = false;
 function moPaint(pf, mo) {
   const box = document.querySelector(`[data-mo="${pf}"]`); if (!box) return; mo = Object.assign(MO0(), mo || {});
@@ -344,34 +319,43 @@ function moEvent(ev) {
 }
 for (const ty of ['input', 'change', 'click']) document.addEventListener(ty, moEvent);
 const TF0 = () => ({ zoom: 100, x: 0, y: 0, kb: false, dir: 'in', amt: 20, lock: true, zx: 100, zy: 100, ox: 0, oy: 0 });
-/* the thing the Transform panel edits: the cut, or (Triptych / Duo) the selected pane */
 const tfTarget = rec => !rec ? null : isTri(rec) ? rec.panes[clamp(S.selPane | 0, 0, rec.panes.length - 1)] : rec;
 const tfRec = () => { const rec = tfTarget(recOf(selSec())); if (rec && !rec.tf) rec.tf = TF0(); if (rec && rec.tf.lock == null) Object.assign(rec.tf, { lock: true, zx: rec.tf.zoom, zy: rec.tf.zoom }); return rec; };
 const tfZ = tf => tf.lock === false ? [tf.zx || 100, tf.zy || 100] : [tf.zoom, tf.zoom];
+const tfOld = tf => !!tf && (tfZ(tf).some(z => z !== 100) || !!(tf.x || tf.y || tf.ox || tf.oy));
+const tfInside = rec => !!rec && (isTri(rec) || !!cardOf(rec) || coOn(rec) || !!(rec.bgr && rec.bgr.on));
+const tfMode = rec => tfInside(rec) || tfOld(rec && rec.tf);
 const TF_MIN = 20, tfOn = tf => !!tf && (tfZ(tf).some(z => z !== 100) || tf.kb);
 function paintTransform(rec, e) {
   const cut = recOf(selSec()), multi = isTri(cut);
   if (multi && rec === cut) { rec = tfTarget(cut); e = rec && S.binById[rec.b]; }
   $('#tf-who').textContent = multi ? '\u00b7 ' + paneNames(cut)[clamp(S.selPane | 0, 0, cut.panes.length - 1)] + ' pane' : '';
   $('#tf-box').classList.toggle('off', multi && !(rec && rec.b));
+  { const full = tfMode(cut), kb = !!(rec && rec.tf && rec.tf.kb), bt = $('#bsec-title');
+    $('#tf-title').textContent = multi ? 'Zoom, position & rotation of one pane' : cardOf(cut) ? 'Picture inside the card' : full ? 'Zoom inside the cut' : 'Slow zoom (Ken Burns)';
+    for (const q of ['lock', 'x', 'y']) $(`#tf-${q}-row`).classList.toggle('hidden', !(full || (kb && q !== 'lock'))); $('#tf-note').classList.toggle('hidden', !full);
+    for (const q of ['#tf-rot-row', '#tf-rot-q']) $(q).classList.toggle('hidden', !multi);
+    { const eb = $('#bsec-box'), tb = $('#tf-box'), first = multi ? tb : eb, second = multi ? eb : tb; if (eb && first.nextElementSibling !== second && second.nextElementSibling === first) second.before(first); }
+    $('#tf-box').dataset.full = full ? 1 : ''; if (bt) bt.textContent = multi ? 'Position of the whole cut' : 'Position, scale and rotation'; }
   if (!rec) return;
   const tf = Object.assign(TF0(), rec.tf || {}), lock = tf.lock !== false;
   $('#tf-lock').checked = lock;
-  $('#tf-zoom-row').classList.toggle('hidden', !lock); $('#tf-zx-row').classList.toggle('hidden', lock); $('#tf-zy-row').classList.toggle('hidden', lock);
+  { const full = !!$('#tf-box').dataset.full; $('#tf-zoom-row').classList.toggle('hidden', !full || !lock); $('#tf-zx-row').classList.toggle('hidden', !full || lock); $('#tf-zy-row').classList.toggle('hidden', !full || lock); }
+  { const t = paneTurn(tf), el = $('#tf-rot'); if (document.activeElement !== el) el.value = t; $('#tf-rot-v').textContent = t + '\u00b0'; $('#tf-rot-q').querySelector('[data-q="0"]').disabled = !t; }
   for (const [k, u] of [['zoom', '%'], ['zx', '%'], ['zy', '%'], ['x', ''], ['y', ''], ['amt', '%']]) {
     const el = $('#tf-' + k); if (document.activeElement !== el) el.value = tf[k]; $(`#tf-${k}-v`).textContent = tf[k] + u;
   }
   $('#tf-kb').checked = !!tf.kb; $('#tf-x').disabled = $('#tf-y').disabled = !tfOn(tf);
   $('#tf-dir').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.d === tf.dir); b.disabled = !tf.kb; });
-  $('#tf-amt').disabled = !tf.kb; $('#tf-tag').classList.toggle('hidden', !tfOn(tf));
-  if (e && e.kind === 'photo' && !rec.tfSeen) { $('#tf-box').open = true; rec.tfSeen = true; }
+  $('#tf-amt').disabled = !tf.kb; $('#tf-tag').classList.toggle('hidden', !tfOn(tf) && !paneTurn(tf));
+  if (multi && !paintTransform.told) { paintTransform.told = true; $('#tf-box').open = true; }
   if (multi) paintTriTags(cut);
 }
-/* the little "zoomed" marker on the pane thumbnails, without rebuilding them mid-drag */
 function paintTriTags(rec) {
-  const NM = paneNames(rec);
+  const NM = paneNames(rec), geo = triGeom(rec);
   triEl.querySelectorAll('.pane').forEach(el => { const pp = rec.panes[+el.dataset.k], t = el.querySelector('.ptag');
-    if (pp && t) t.innerHTML = NM[+el.dataset.k].toUpperCase() + (pp.mirror ? ' &middot; &#8644;' : '') + (tfOn(pp.tf) ? ' &middot; &#8853;' : ''); });
+    if (pp && t) t.innerHTML = NM[+el.dataset.k].toUpperCase() + (pp.mirror ? ' &middot; &#8644;' : '') + (tfOn(pp.tf) ? ' &middot; &#8853;' : '') + (paneTurn(pp.tf) ? ` &middot; ${paneTurn(pp.tf)}&deg;` : '');
+    const im = el.querySelector('.pimg'); if (pp && im) paneThumbStyle(im, pp, geo, +el.dataset.k); });
 }
 $('#tf-lock').addEventListener('change', ev => {
   const rec = tfRec(), s = selSec(); if (!rec) return; const tf = rec.tf;
@@ -381,6 +365,12 @@ $('#tf-lock').addEventListener('change', ev => {
 for (const k of ['zoom', 'zx', 'zy', 'x', 'y', 'amt']) $('#tf-' + k).addEventListener('input', ev => {
   const rec = tfRec(), s = selSec(); if (!rec) return; rec.tf[k] = +ev.target.value; paintTransform(rec, S.binById[rec.b]); paintCutRow(s); peekCut(s);
 });
+$('#tf-rot').addEventListener('input', ev => { const rec = tfRec(); if (!rec || !isTri(recOf(selSec()))) return;
+  let v = +ev.target.value; const near = [-90, 0, 90].find(q => Math.abs(v - q) <= 2); if (near != null) v = near;
+  setPaneTurn(rec, v); paintTransform(rec, S.binById[rec.b]); peekCut(selSec()); });
+$('#tf-rot').addEventListener('change', ev => { ev.target.blur(); const rec = tfRec(); if (rec) paintTransform(rec, S.binById[rec.b]); });
+$('#tf-rot-q').onclick = ev => { const b = ev.target.closest('button'), rec = tfRec(); if (!b || !rec || !isTri(recOf(selSec()))) return; const q = +b.dataset.q;
+  setPaneTurn(rec, q ? paneTurn(rec.tf) + q : 0); paintTransform(rec, S.binById[rec.b]); peekCut(selSec()); };
 $('#tf-kb').addEventListener('change', ev => { const rec = tfRec(), s = selSec(); if (!rec) return; rec.tf.kb = ev.target.checked; paintTransform(rec, S.binById[rec.b]); if (rec.tf.kb && $('#speed-play').checked) playCut(s); });
 $('#tf-dir').onclick = ev => { const b = ev.target.closest('button'), rec = tfRec(); if (!b || !rec) return; rec.tf.dir = b.dataset.d; paintTransform(rec, S.binById[rec.b]); if ($('#speed-play').checked) playCut(selSec()); };
 $('#tf-reset').onclick = () => { const rec = tfRec(); if (!rec) return; rec.tf = TF0(); paintTransform(rec, S.binById[rec.b]); paintCutRow(selSec()); peekCut(selSec()); };
@@ -400,7 +390,6 @@ $('#cut-next').onclick = () => stepCut(1);
 $('#btn-back').onclick = () => setPhase('structure');
 $('#cl-macros').addEventListener('click', e => { const p = e.target.closest('.mpill'); if (p) selectClipMacro(+p.dataset.i, true); });
 
-/* whole-section buttons (explicit, never automatic) */
 $('#apply-video').onclick = () => {
   const s = selSec(), rec = recOf(s); if (!rec) return;
   for (const x of secsOfMacro(s.mid)) if (x !== s) S.cut[x.key] = { b: rec.b, fill: rec.fill, speed: rec.speed, sync: rec.sync, start: null,
@@ -422,7 +411,6 @@ $('#sec-base').addEventListener('input', e => {
   recalcClips(); paintCutCard(); renderCutRows();
 });
 
-/* the cut list = navigation; click a row to edit that cut */
 clCuts.addEventListener('click', e => { const row = e.target.closest('.crow3'); if (row && !manyClick(row.dataset.key, e)) { manyClear(); selectCutKey(row.dataset.key, true); } });
 
 function selectClipMacro(i, zoom) {
@@ -448,8 +436,6 @@ function stepCut(d) {
   const j = clamp((i < 0 ? 0 : i) + d, 0, S.sections.length - 1);
   if (S.sections[j]) selectCutKey(S.sections[j].key, true);
 }
-/* several cuts at once: Ctrl + click picks one more, Shift + click everything up to there, Ctrl + A all of them. Paste, Paste Attributes and
-   Remove video then work on all of them, as one step of Undo. */
 const MANY = new Set();
 function manyClear() { if (!MANY.size) return; MANY.clear(); manyPaint(); }
 function manyClick(key, e) {
@@ -463,7 +449,7 @@ function manyAll() { if (S.phase !== 'clips' || S.sections.length < 2) return fa
 const manyList = () => S.sections.filter(s => MANY.has(s.key));
 function manyPaint() { const b = $('#many-bar'), n = manyList().length; b.classList.toggle('hidden', n < 2); clCuts.querySelectorAll('.crow3').forEach(r => r.classList.toggle('many', MANY.has(r.dataset.key)));
   if (n >= 2) b.innerHTML = `<b>${n} ${T('cuts picked')}</b><button class="btn sm" data-many="like" title="${T('Effects, motion, speed, zoom, cards and overlays of the cut you are editing, for all the picked cuts. Each one keeps its own clip.')}">${T('Make them like this one')}</button><button class="btn sm" data-many="v" title="Ctrl + V">${T('Paste')}</button><button class="btn sm" data-many="del">${T('Remove videos')}</button><button class="link" data-many="x">${T('Clear')}</button>`; }
-function manyRun(label, fn) {                        // one change on every picked cut = one step back
+function manyRun(label, fn) {
   const L = manyList(), keep = S.selCut, t = S.t; pushUndo(); const busy = HIST.busy; HIST.busy = true; let n = 0; try { for (const s of L) if (fn(S.sections.find(x => x.key === s.key) || s) !== false) n++; } finally { HIST.busy = busy; }
   S.selCut = S.sections.some(x => x.key === keep) ? keep : S.selCut; S.t = t; recalcClips(); refreshClipUI(); renderBin(); manyPaint(); histCheck(); autosaveSoon(); toast(label.replace('{n}', n), 'ok'); }
 function manyAct(a) {
@@ -475,7 +461,6 @@ function manyAct(a) {
   if (a === 'v') { if (!BSCLIP.cut) { toast('Nothing copied yet: select a cut and press Ctrl+C.', 'bad'); return; } return manyRun(T('Pasted onto {n} cuts.'), s => { const c = JSON.parse(BSCLIP.cut); c.start = null; delete c.cgSeen; if (c.fx && c.fx.censor) delete c.fx.censor.track; S.cut[s.key] = c; }); }
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-many]'); if (b) manyAct(b.dataset.many); });
-/* clicks on the waveforms: select the cut under the mouse */
 function selectCutAt(t) {
   const s = S.sections[sectionIndexAt(t)]; if (!s) return;
   S.msel = macroIdx(s.mid); S.selCut = s.key; seek(s.start); renderActive(); markSelectedRow(true);
@@ -509,19 +494,18 @@ function markSelectedRow(scroll) {
   for (const row of clCuts.children) {
     row.classList.toggle('sel', row.dataset.key === S.selCut); row.classList.toggle('many', MANY.has(row.dataset.key));
     row.classList.toggle('play', S.playing && row.dataset.key === playKey);
-    if (scroll && row.dataset.key === S.selCut) {           // scroll only inside the list...
+    if (scroll && row.dataset.key === S.selCut) {
       const top = row.offsetTop - clCuts.offsetTop, bot = top + row.offsetHeight;
       if (top < clCuts.scrollTop) clCuts.scrollTop = top;
       else if (bot > clCuts.scrollTop + clCuts.clientHeight) clCuts.scrollTop = bot - clCuts.clientHeight;
     }
   }
-  if (scroll) {                                               // ...and keep the "Selected cut" card in view
+  if (scroll) {
     const sc = $('#cl-scroll'), card = $('#cl-card');
     if (card.offsetTop - sc.offsetTop < sc.scrollTop) sc.scrollTop = card.offsetTop - sc.offsetTop - 8;
   }
 }
 
-/* the selected-cut card */
 function paintCutCard() {
   const s = selSec(); if (!s) return;
   const mi = macroIdx(s.mid), m = S.macros[mi], rec = recOf(s), e = rec && S.binById[rec.b], ok = !!readyOf(s), tri = isTri(rec);
@@ -552,7 +536,7 @@ function paintCutCard() {
   $('#cut-start-val').textContent = fmt2(s.clipStart);
   $('#cut-start-note').innerHTML = s.override ? '<span class="tagc">custom start</span>' : 'auto (spread through the clip)';
   $('#cut-start-auto').classList.toggle('hidden', !s.override);
-  const lock = V.sync || !!V.curve;                              // the speed comes from Sync / the graph
+  const lock = V.sync || !!V.curve;
   const sp = $('#speed'); if (document.activeElement !== sp) sp.value = Math.log2(clamp(V.speed, SPEED_MIN, SPEED_MAX));
   sp.disabled = lock;
   $('#speed-presets').querySelectorAll('button').forEach(b => { b.disabled = lock; b.classList.toggle('on', !lock && Math.abs(+b.dataset.v - V.speed) < 1e-6); });
@@ -607,7 +591,6 @@ function renderClipsPanel() {
   renderCutRows();
   renderBin();
 }
-/* the drop-zone video loops the selected cut's window at its speed */
 function loopInspector() {
   if (S.phase !== 'clips' || insScrub) return;
   const s = selSec(), r = s && readyOf(s);
@@ -621,7 +604,7 @@ function loopInspector() {
     ivid.currentTime = st; if (ivid.paused) ivid.play().catch(() => {});
   } else if (ivid.paused && !ivid.seeking) ivid.play().catch(() => {});
 }
-function refreshClipUI() { renderActive(); updateRenderBtn(); if (S.phase === 'polish') renderPolishPanel(); }
+function refreshClipUI() { renderActive(); if (S.phase !== 'clips') renderBin(); updateRenderBtn(); if (S.phase === 'polish') renderPolishPanel(); }
 function updateRenderBtn() {
   const btn = $('#btn-render');
   $('#g-totl').classList.toggle('hidden', document.body.classList.contains('alt') || !S.an || !S.sections.length);

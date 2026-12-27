@@ -1,5 +1,3 @@
-/* =================================================================== Beat Sync flow: Record Motion, Scratch, Copy Motion,
-   Tap to Beat, Audio Visualizer */
 const SHAKE_FRAMES = 10, SPARK_N = 12, SPARK_RINGS = [[10, 0.55, 0.0], [14, 0.85, 0.7], [18, 1.15, 1.9]];
 const flowSec = () => { const s = selSec(); return s && recOf(s) ? s : null; };
 const flowT0 = s => S.a + s.f0 / FPS, flowT1 = s => S.a + s.f1 / FPS, flowN = s => Math.max(1, Math.round(s.L));
@@ -25,7 +23,6 @@ function flowPaint() {
   $('#tapfx-note').textContent = TAPFX.kind ? `tapping: ${TAPFX.n} placed` : '';
 }
 function moNote(t) { $('#mo-note').textContent = t || ''; }
-/* ---- Record Motion: the cut plays; what you do to its picture in the preview is written down frame by frame */
 function moRecToggle() {
   if (RM.on) return moRecStop('Paused. Adjust, then press R again: recording goes on from where the playhead stands.');
   const s = flowSec(); if (!s) { toast('Select a cut that has a clip first.', 'bad'); return; }
@@ -42,7 +39,7 @@ function moRecTick() {
   const N = R.dx.length, k = flowK(s);
   const put = j => { R.dx[j] = RM.cur.dx; R.dy[j] = RM.cur.dy; R.sc[j] = RM.cur.sc; R.rot[j] = RM.cur.rot; };
   if (k >= RM.last) { for (let j = RM.last; j <= k; j++) put(j); RM.last = k;
-    if (k + 1 >= (R.n || 0)) { R.n = k + 1; for (let j = k + 1; j < N; j++) put(j); } }      // (past the last recorded frame the picture stays where you hold it; frames recorded earlier are only replaced as the playhead passes them)
+    if (k + 1 >= (R.n || 0)) { R.n = k + 1; for (let j = k + 1; j < N; j++) put(j); } }
   if (!S.playing && performance.now() - RM.t0 > 700) return moRecStop(k >= N - 3 ? 'Recorded to the end of the cut.' : 'Paused. Press R again to go on from here.');
   requestAnimationFrame(moRecTick);
 }
@@ -69,7 +66,6 @@ function flowMenu(e) { if (RM.on) { e.preventDefault(); return; } const s = flow
   kMenu(e.clientX, e.clientY, [{ label: 'Copy Motion', dis: !moOn(rec.mo), run: moCopy }, { label: 'Paste Motion', dis: !MO_CLIP, run: moPaste }, '-',
     { label: RM.on ? 'Pause recording' : 'Record Motion', run: moRecToggle }, { label: 'Clear recorded motion', dis: !(rec.mo && rec.mo.raw && rec.mo.raw.rec), run: moClear }]); }
 stageOn('contextmenu', flowMenu); $('#cl-card').addEventListener('contextmenu', e => { if (!e.target.closest('input,select,textarea')) flowMenu(e); });
-/* ---- Scratch: the mouse is the record. Left / right over the preview scrubs the cut, the song follows in short bursts */
 function scratchSet(on) { SCR.on = on; if (on) { try { startAudioGraph(); } catch (e) {} moNote('Scratch is on: move the mouse left / right over the preview. Record (R) captures it as this cut\'s speed graph.'); } else moNote(''); flowPaint(); }
 function scratchMove(ev) { const s = flowSec(); if (!s || !ev.movementX) return; const r = stage.getBoundingClientRect();
   if (S.playing && !RM.scr) pause();
@@ -86,11 +82,10 @@ function scratchRecTick() { const Q = RM.scr; if (!Q) return; const n = Math.flo
     v.push(Math.round(clamp(d / ((b - a) / FPS), 0.1, 10) * 100) / 100); }
   rec.curve = { on: true, v, ease: true }; try { recalc(); } catch (e) {} S.t = flowT0(s);
   moNote('Scratch recorded as this cut\'s speed graph (12 points; pulling backwards becomes a near stop, because a speed graph only runs forwards).'); toast('<b>Scratch recorded.</b> It is this cut\'s speed graph now: see Speed in the cut card. Ctrl+Z undoes it.', 'ok'); flowPaint(); }
-/* ---- Tap to Beat for effects: the cut plays, Space drops the chosen effect on that exact frame */
 const TAPFX = { kind: null, n: 0, t0: 0 };
 function tapFxStart(kind) { if (TAPFX.kind === kind) return tapFxStop(); const s = flowSec(); if (!s) { toast('Select a cut first.', 'bad'); return; }
-  pushPulseUndo(); if (!S.pulse.on) { for (const m of S.macros) m.prate = 'off'; S.pulse.on = true; }          // (Pulse was off: only what you tap thumps, not every beat)
-  TAPFX.kind = kind; TAPFX.n = 0; TAPFX.t0 = performance.now(); playRange(Math.max(S.a, flowT0(s) - 0.6), S.b); flowPaint();          // (it plays on past the cut until you stop it: a short cut would be over before the second tap)
+  pushPulseUndo(); if (!S.pulse.on) { for (const m of S.macros) m.prate = 'off'; S.pulse.on = true; }
+  TAPFX.kind = kind; TAPFX.n = 0; TAPFX.t0 = performance.now(); playRange(Math.max(S.a, flowT0(s) - 0.6), S.b); flowPaint();
   const tick = () => { if (!TAPFX.kind) return; if (!S.playing && performance.now() - TAPFX.t0 > 800) return tapFxStop(); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
 function tapFxStop() { const n = TAPFX.n, k = TAPFX.kind; TAPFX.kind = null; if (S.playing) pause(); flowPaint(); if (k) toast(n ? `<b>${n}</b> ${{ spark: 'Sparkle Burst', zoom: 'Zoom Punch', shake: 'Screen Shake', slam: 'Slam' }[k]}${n === 1 ? '' : 's'} placed. They are thump diamonds in the Pulse step, where you can move or delete each one.` : 'Tap to Beat stopped: nothing was placed.', 'ok'); }
 function tapFxHit() { const t = S.a + Math.round((S.t - S.a) * FPS) / FPS, m = S.macros[macroAt(t)]; if (!m) return;

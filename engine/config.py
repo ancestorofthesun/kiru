@@ -24,7 +24,7 @@ Output: 16:9, 9:16, 1:1, 4:5 or 21:9 at 30 fps (H.264 / HEVC / ProRes / VP9).
 Queued exports go to ./Exports.
 """
 
-log = logging.getLogger("kiru")        # everything Kiru says on the console goes through this logger
+log = logging.getLogger("kiru")
 if not log.handlers:
     _h = logging.StreamHandler(sys.stdout or open(os.devnull, "w"))
     _h.setFormatter(logging.Formatter("%(message)s"))
@@ -32,11 +32,8 @@ if not log.handlers:
     log.setLevel(logging.INFO)
     log.propagate = False
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
 HOST = "127.0.0.1"
-PORT_FIRST, PORT_LAST = 5000, 5019       # every Kiru window has its own engine on its own port: the first one 5000, the next one 5001...
+PORT_FIRST, PORT_LAST = 5000, 5019
 
 
 def _env_num(name, default):
@@ -58,36 +55,34 @@ def _port_arg():
 
 PORT = _port_arg()
 URL = f"http://localhost:{PORT}"
-INSTANCE = "" if PORT == PORT_FIRST else f"_{PORT}"      # a second window keeps its temp folder and its auto-save apart from the first one's
+INSTANCE = "" if PORT == PORT_FIRST else f"_{PORT}"
 
-OUTPUT_W = 1920          # default 16:9; set per render from the edit's aspect ratio
+OUTPUT_W = 1920
 OUTPUT_H = 1080
 FPS = 30
 
-PULSE_FRAMES = 7         # zoom eases back over 7 frames
-FLASH_FRAMES = 2         # heavy-beat white flash length
-PULSE_ZOOM = 0.07        # normal beat -> 107%
-HEAVY_ZOOM = 0.10        # heavy beat  -> 110%
+PULSE_FRAMES = 7
+FLASH_FRAMES = 2
+PULSE_ZOOM = 0.07
+HEAVY_ZOOM = 0.10
 
-# Installed build (Kiru.exe): everything the user owns (templates, fonts, exports, cut-out models, the temp folder) lives next to the
-# program in %LOCALAPPDATA%\Kiru, which needs no administrator rights. From source: next to app.py.
 FROZEN = bool(getattr(sys, "frozen", False))
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))          # the folder with app.py, web/ and locales/
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else ROOT
-if FROZEN and os.name != "nt":                        # a Mac .app / a Linux install is read-only: keep the user's things in their own data folder
+if FROZEN and os.name != "nt":
     BASE_DIR = os.path.join(os.path.expanduser("~/Library/Application Support") if sys.platform == "darwin"
                             else os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "Kiru")
     os.makedirs(BASE_DIR, exist_ok=True)
-if not FROZEN:                                         # from source (and the build's own tests): the FFmpeg the build bundles, when none is on PATH
+if not FROZEN:
     import shutil as _sh
     _vend = os.path.join(BASE_DIR, "vendor", "ffmpeg")
     if not _sh.which("ffmpeg") and os.path.isfile(os.path.join(_vend, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")):
         os.environ["PATH"] = _vend + os.pathsep + os.environ.get("PATH", "")
-if os.name == "nt":                                   # a windowed app must not flash a console for every FFmpeg call
+if os.name == "nt":
     _popen_init = subprocess.Popen.__init__
 
     def _quiet_popen(self, *a, **k):
-        k.setdefault("creationflags", 0x08000000)       # CREATE_NO_WINDOW
+        k.setdefault("creationflags", 0x08000000)
         _popen_init(self, *a, **k)
     subprocess.Popen.__init__ = _quiet_popen
 
@@ -100,13 +95,12 @@ UPLOAD_DIR = os.path.join(TEMP_DIR, "uploads")
 WORK_DIR = os.path.join(TEMP_DIR, "work")
 EXPORT_DIR = os.path.join(TEMP_DIR, "exports")
 
-EXPORT_MAX_AGE_SEC = 2 * 60 * 60     # unsaved exports live 2 hours
-JANITOR_INTERVAL_SEC = 5 * 60        # check every 5 minutes
+EXPORT_MAX_AGE_SEC = 2 * 60 * 60
+JANITOR_INTERVAL_SEC = 5 * 60
 
 app = Flask("kiru", root_path=ROOT)
 
 
-# the Image Editor's cut-out model lives next to the app (downloaded once by Start_Tool.bat), never fetched at run time
 def _bundled(sub, fname):
     """A model the installer shipped: next to Kiru.exe (Windows), or inside the app bundle (macOS Resources / Linux folder)."""
     exe_dir = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else ROOT
@@ -116,8 +110,8 @@ def _bundled(sub, fname):
     return None
 
 
-MODEL_DIR = os.path.join(BASE_DIR, "background_removal")      # the background-removal models + the GPU test notes
-VOICE_DIR = os.path.join(BASE_DIR, "voices")                  # downloaded voice models
+MODEL_DIR = os.path.join(BASE_DIR, "background_removal")
+VOICE_DIR = os.path.join(BASE_DIR, "voices")
 
 
 def _move_old_folders():
@@ -139,7 +133,7 @@ def _move_old_folders():
         try:
             left = os.listdir(src)
             if all(os.path.exists(VOICE_DIR if n == "voice" else os.path.join(MODEL_DIR, n)) for n in left):
-                shutil.rmtree(src, ignore_errors=True)         # (only copies that are already in the new place are left)
+                shutil.rmtree(src, ignore_errors=True)
         except OSError:
             pass
 
@@ -150,7 +144,7 @@ except Exception:
     pass
 os.environ.setdefault("U2NET_HOME", _bundled("background_removal", "isnet-general-use.onnx") or MODEL_DIR)
 
-SONGS = {}   # id -> {path, play_path, play_mime, name, analysis}
-CLIPS = {}   # id -> {path, play_path, play_mime, name, duration, width, height, status, error}
-JOBS = {}    # id -> render job state
-PHOTO_SECONDS = 10.0                      # a photo becomes a 10 s looping clip
+SONGS = {}
+CLIPS = {}
+JOBS = {}
+PHOTO_SECONDS = 10.0

@@ -1,7 +1,3 @@
-/* ============================================================ Voice: text to speech + captions
-   One panel (#vo-ui) that lives in three places: the Voice page, Beat Sync > Clips > Voice, and the Timeline's Voice tab.
-   It is moved into whichever of the three is on screen (vxSync), so its state - engine, voice, script - is the same everywhere.
-   A generated take is an ordinary .wav in Voiceovers/; speed and pitch are applied to the take afterwards (no new speech). */
 const VX = { ctx: 'page', engines: [], eng: 'kokoro', voices: [], q: '', pick: {}, speed: 1, pitch: 0, vol: 100, cap: { on: true, mode: 'phrase', look: 'clean' }, style: '', lang: 'Auto',
   takes: [], saved: [], job: null, busy: false, el: null, playing: '', more: false, ready: false, bsTab: 'cuts', langs: ['Auto'], poll: 0, lead: 0.03 };
 const vxSave = () => { try { localStorage.setItem('kiru.voice', JSON.stringify({ eng: VX.eng, pick: VX.pick, speed: VX.speed, pitch: VX.pitch, vol: VX.vol, cap: VX.cap, lang: VX.lang,
@@ -18,7 +14,6 @@ async function vxJob(url, body, onTick) {
 }
 const vxJob0 = async (url, body) => (await vxJ(url, body)).job;
 const vxEng = () => VX.engines.find(e => e.id === VX.eng) || VX.engines[0] || { id: 'kokoro', state: 'download', name: 'Kokoro' };
-/* which of the three places shows the panel right now */
 function vxSync() {
   const b = document.body.classList, ctx = b.contains('voice') ? 'page' : b.contains('tl') ? (TL.rtab === 'voice' ? 'tl' : '') : !b.contains('alt') && S.phase === 'clips' && VX.bsTab === 'voice' ? 'bs' : '';
   if (!ctx) return;
@@ -66,7 +61,6 @@ $('#vo-engcard').onclick = async ev => {
     else if (id === 'vo-keysave') { const k = $('#vo-key').value.trim(); if (!k) { toast('Paste the key first.', 'bad'); return; } await vxJ('/api/tts/config', { [e.id]: k }); toast(`<b>${esc(e.name)}</b> key saved on this PC.`, 'ok'); await vxEngines(); vxLoadVoices(); }
   } catch (x) { toast(esc(x.message), 'bad'); }
 };
-/* ---- the voice list */
 let vxQt = 0;
 $('#vo-q').oninput = e => { VX.q = e.target.value; clearTimeout(vxQt); vxQt = setTimeout(vxLoadVoices, VX.eng === 'fish' ? 450 : 120); };
 async function vxLoadVoices() {
@@ -114,7 +108,6 @@ async function vxPreview(v) {
     if (VX.playing !== key) return; vxPlayUrl(url, key, vxPaintVoices); vxPaintVoices();
   } catch (x) { VX.playing = ''; vxPaintVoices(); toast('Could not play that voice: ' + esc(x.message), 'bad'); }
 }
-/* ---- make your own voices: a blend (Kokoro), a described voice or a cloned one (Qwen3-TTS) */
 function vxPaintExtra() {
   const e = vxEng(), X = $('#vo-extra'); if (e.state !== 'ready') { X.innerHTML = ''; return; }
   if (e.id === 'kokoro') X.innerHTML = `<details id="vo-x-blend"><summary>Blend two voices into a new one</summary><div class="row"><select id="vo-ba"></select><select id="vo-bb"></select></div>
@@ -129,7 +122,7 @@ function vxPaintExtra() {
   else X.innerHTML = '';
   vxBlendFill(); const d = $('#vo-x-blend'); if (d) d.ontoggle = vxBlendFill;
 }
-function vxBlendFill() {            // the two lists of the blend tool: this engine's own voices (not while a search narrows the list)
+function vxBlendFill() {
   const a = $('#vo-ba'), b = $('#vo-bb'); if (!a || VX.eng !== 'kokoro' || VX.q.trim()) return;
   const vs = VX.voices.filter(v => !v.saved && /^[a-z]{2}_/.test(v.id)); if (!vs.length || a.dataset.n === String(vs.length)) return;
   a.innerHTML = b.innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)} (${esc((v.tags || []).join(', '))})</option>`).join(''); a.dataset.n = String(vs.length);
@@ -152,7 +145,6 @@ $('#vo-extra').onclick = async ev => {
       VX.pick[e.id] = { id: j.id, name: j.name }; vxSave(); await vxLoadVoices(); toast(`<b>${esc(j.name)}</b> added. It is at the top of the list.`, 'ok'); }
   } catch (x) { toast(esc(x.message), 'bad'); }
 };
-/* ---- script, sliders, Generate */
 function vxPaintSliders() { $('#vo-speed').value = VX.speed; $('#vo-pitch').value = VX.pitch; $('#vo-vol').value = VX.vol;
   $('#vo-speed-v').textContent = (+VX.speed).toFixed(2) + 'x'; $('#vo-pitch-v').textContent = (VX.pitch > 0 ? '+' : '') + VX.pitch + ' st'; $('#vo-vol-v').textContent = VX.vol + '%'; }
 for (const k of ['speed', 'pitch', 'vol']) $('#vo-' + k).oninput = e => { VX[k] = +e.target.value; vxPaintSliders(); vxSave(); if (k === 'vol' && VX.el) VX.el.volume = clamp(VX.vol / 100, 0, 1); };
@@ -183,7 +175,6 @@ async function vxGenerate() {
     return R;
   } catch (x) { VX.busy = false; vxPaintGo(); $('#vo-note').textContent = ''; toast('<b>No voice-over was made.</b> ' + esc(x.message), 'bad'); return false; }
 }
-/* a take from the list as a full, usable result (after a restart the list only remembers which take it was) */
 async function vxFull(t) { if (t.id && t.words) return t; const R = await vxJ('/api/tts/fx', { take: t.take, speed: t.speed || 1, pitch: t.pitch || 0 }); Object.assign(t, R); return t; }
 function vxPaintTakes() {
   const ctx = VX.ctx;
@@ -205,7 +196,6 @@ $('#vo-takes').onclick = async ev => {
     else if (a === 'tl') { vxToTimeline({ ...t }); if (VX.ctx === 'page') setAppMode('timeline'); }
   } catch (x) { toast(esc(x.message), 'bad'); }
 };
-/* ---- captions: the script cut into pieces with the time each one is spoken */
 function vxChunks(R, mode) {
   let out = [];
   if (mode === 'sentence') out = (R.sents || []).map(s => ({ text: s.text, t0: s.t0, t1: s.t1 }));
@@ -227,7 +217,6 @@ function vxCapStyle(look, mode, W, H) {
   return { t, wrap, y: Math.round(H * (H > W ? 0.72 : 0.82)), anim: { in: { type: look === 'pop' ? 'pop' : 'none', dur: 0.14 }, out: { type: 'none', dur: 0.3 }, loop: { type: 'none', dur: 0.5 } } };
 }
 const vxMeta = R => ({ take: R.take, text: R.text, speed: R.speed, pitch: R.pitch, engine: R.engine, voice: R.voice, voiceName: R.voiceName, words: R.words, sents: R.sents, file: R.file });
-/* ---- Timeline: the voice as an audio clip at the playhead, the captions as text clips on the video track above */
 function vxCapsTL(c, vo, cap) {
   TL.clips = TL.clips.filter(x => x.vxOf !== c.id);
   if (!cap || !cap.on) return 0;
@@ -255,7 +244,7 @@ function vxToTimeline(R, f) {
   const n = vxCapsTL(c, m.vo, c.vxCap); TL.sel = c.id; tlChanged(); vxPaintCtx();
   toast(`<b>${esc(R.name)}</b> on ${tr} at ${tlTC(f)}${n ? `, with ${n} caption${n > 1 ? 's' : ''} above it` : ''}.`, 'ok'); return c;
 }
-async function vxRetimeTL(c, speed, pitch) {            // the same take at another speed / pitch: the clip, its length and its captions follow
+async function vxRetimeTL(c, speed, pitch) {
   const m = TL.mediaById[c.mid]; if (!m || !m.vo) return;
   const R = await vxJ('/api/tts/fx', { take: m.vo.take, speed, pitch });
   tlPush(); Object.assign(m, { id: R.id, url: R.url, dur: R.duration, peaks: R.peaks, peakRate: R.peakRate, path: R.path, pkHi: null, vo: vxMeta(R) });
@@ -263,7 +252,6 @@ async function vxRetimeTL(c, speed, pitch) {            // the same take at anot
   tlChanged(); vxPaintCtx();
 }
 $('#tl-tts').onclick = () => { tlRTab('voice'); setTimeout(() => $('#vo-text').focus(), 30); };
-/* ---- Beat Sync: voice-overs sit on the song's clock (S.vo), their captions are ordinary text layers (S.govs) tagged with the voice-over */
 function vxCapsBS(o) {
   S.govs = S.govs.filter(g => g.vo !== o.id);
   if (!o.cap || !o.cap.on) return 0;
@@ -288,7 +276,6 @@ async function vxRetimeBS(o, speed, pitch) {
   const R = await vxJ('/api/tts/fx', { take: o.take, speed, pitch });
   pushUndo(); Object.assign(o, { aid: R.id, url: R.url, dur: R.duration, path: R.path || '', missing: false }, vxMeta(R)); vxCapsBS(o); autosaveSoon(); vxPaintCtx(); if (S.phase === 'overlays') renderOverlaysPanel();
 }
-/* a project was opened: its voice-overs are files in Voiceovers/ - bring them back into the audio table */
 async function vxReopenAll() {
   for (const o of S.vo || []) {
     try { const R = await vxJ('/api/tts/reopen', { path: o.path, file: o.file }); Object.assign(o, { aid: R.id, url: R.url, dur: R.duration, path: R.path, missing: false }); }
@@ -298,13 +285,13 @@ async function vxReopenAll() {
   vxPaintCtx();
 }
 const vxEls = new Map();
-function vxTick(off) {                                       // Beat Sync preview: every voice-over plays in step with the song
+function vxTick(off) {
   const list = S.vo || [], now = performance.now();
   for (const [id, el] of vxEls) { const o = list.find(x => x.id === id); if (off || !S.playing || !o) { if (!el.paused) el.pause(); if (!o) vxEls.delete(id); } }
   if (off) return;
   for (const o of list) {
     if (!o.url || o.missing) continue; let el = vxEls.get(o.id);
-    if (!el || el._u !== o.url) { if (el) el.pause(); el = new Audio(); el.preload = 'auto'; el.src = o.url; el._u = o.url; el._fix = 0; vxEls.set(o.id, el); }      // loaded ahead of time, so it starts on the frame
+    if (!el || el._u !== o.url) { if (el) el.pause(); el = new Audio(); el.preload = 'auto'; el.src = o.url; el._u = o.url; el._fix = 0; vxEls.set(o.id, el); }
     if (!S.playing) continue;
     const t = S.t - (S.a + o.f / FPS);
     if (t < 0 || t >= o.dur - 0.02) { if (!el.paused) el.pause(); continue; }
@@ -313,7 +300,6 @@ function vxTick(off) {                                       // Beat Sync previe
     else if (Math.abs(el.currentTime - t) > 0.06 && now - el._fix > 350) { VX.lead = clamp(VX.lead + (t - el.currentTime) * 0.8, 0, 0.3); el._fix = now; try { el.currentTime = t + VX.lead; } catch (e) {} }
   }
 }
-/* ---- the part of the panel that belongs to where it is: this edit's voice-overs (Beat Sync) or the selected voice clip (Timeline) */
 function vxRowHTML(key, o, where) {
   return `<div class="vo-take" data-k="${key}"><div class="t"><b>${esc((o.text || '').slice(0, 60))}</b><span>${esc(where)}</span></div>
     <label class="vo-sl"><span>Volume</span><input type="range" data-f="vol" min="0" max="200" step="1" value="${o.vol == null ? 100 : o.vol}"><b>${o.vol == null ? 100 : o.vol}%</b></label>

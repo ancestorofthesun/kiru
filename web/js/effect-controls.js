@@ -1,4 +1,3 @@
-/* ---------------------------------------------------------------- Effect Controls */
 const TL_FX_ROWS = {
   pos: { label: 'Position', min: -1920, max: 3840, step: 0.1 }, scale: { label: 'Scale', min: 0, max: 400, step: 0.1, nmax: 2000 },
   scaleH: { label: 'Scale Height', min: 0, max: 400, step: 0.1, nmax: 2000 }, scaleW: { label: 'Scale Width', min: 0, max: 400, step: 0.1, nmax: 2000 },
@@ -15,7 +14,7 @@ function tlRowHTML(prop, kf = true) {
     `<span class="kfnav"><button data-kp="${prop}" title="Previous keyframe">&#9664;</button><button class="kt" data-kt="${prop}" title="Add / remove a keyframe here">&#9670;</button><button data-kn="${prop}" title="Next keyframe">&#9654;</button></span></div>`;
 }
 const tlSlider = (k, label, min, max, step, unit) => `<div class="fxr" data-row="${k}"><span></span><span class="fl">${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}"><input type="number" data-n="${k}" step="${step}"><span></span></div>`;
-$('#tl-fxbody').innerHTML = `<div class="tl-fx-none" id="tl-fx-none">Select a clip on the timeline to see its<br><b>Motion, Opacity, Time Remapping, Audio, Crop</b> and <b>Effects</b>.<br>Select a text layer for <b>Text</b> and <b>Animation</b> (add one with <b>T</b>).<br><br>&#9201; = stopwatch: turn on keyframes.</div>
+$('#tl-fxbody').innerHTML = `<div class="tl-fx-none" id="tl-fx-none">Click a clip on the timeline and its settings show up here.</div>
 <div id="tl-fx-on" class="hidden" style="display:flex;flex-direction:column;gap:7px">
 <div class="tl-trbox hidden" id="tl-tr-box"><div class="row" style="gap:8px;flex-wrap:wrap"><b>Transition at the start</b><select id="tl-tr-type" title="How this clip comes in from the clip before it"></select><label class="chk" id="tl-tr-pl" title="Slams into the cut instead of gliding (camera moves); snaps the shape open and the new clip lands (shapes)"><input type="checkbox" id="tl-tr-p"> Punch</label><label class="chk" id="tl-tr-zl" title="The old clip pushes in while the shape opens"><input type="checkbox" id="tl-tr-z"> Zoom</label><span class="spacer"></span><button class="btn sm" id="tl-tr-del">Remove</button></div>
   <div class="srow" title="How long the transition lasts: shorter = faster"><span class="sl" style="min-width:74px">Length</span><input type="range" id="tl-tr-n" min="4" max="45" step="1" value="14"><span class="val" id="tl-tr-nv"></span></div>
@@ -36,7 +35,8 @@ $('#tl-fxbody').innerHTML = `<div class="tl-fx-none" id="tl-fx-none">Select a cl
   <details class="adv"><summary>Outline <span class="tagc hidden" id="tl-t-ol-tag">on</span></summary><div class="advbody">
     <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="tl-t-ol-on"><span></span></label><span><b>Outline</b></span></div>
     <div class="srow"><span class="sl">Thickness</span><input type="range" id="tl-t-ol-w" min="1" max="40" step="1"><span class="val" id="tl-t-ol-w-v"></span></div>
-    <div class="colrow">Colour <input type="color" id="tl-t-ol-c"></div></div></details>
+    <div class="colrow">Colour <input type="color" id="tl-t-ol-c"></div>
+    <label class="chk"><input type="checkbox" id="tl-t-ol-h"> Only the outline, empty letters</label></div></details>
   <details class="adv"><summary>Drop shadow <span class="tagc hidden" id="tl-t-sh-tag">on</span></summary><div class="advbody">
     <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="tl-t-sh-on"><span></span></label><span><b>Drop shadow</b></span></div>
     <div class="srow"><span class="sl">Offset &harr;</span><input type="range" id="tl-t-sh-x" min="-80" max="80" step="1"><span class="val" id="tl-t-sh-x-v"></span></div>
@@ -48,6 +48,8 @@ $('#tl-fxbody').innerHTML = `<div class="tl-fx-none" id="tl-fx-none">Select a cl
     <div class="bigrow vrow"><label class="switch"><input type="checkbox" id="tl-t-gl-on"><span></span></label><span><b>Glow</b> &mdash; a neon halo</span></div>
     <div class="srow"><span class="sl">Size</span><input type="range" id="tl-t-gl-s" min="2" max="120" step="1"><span class="val" id="tl-t-gl-s-v"></span></div>
     <div class="srow"><span class="sl">Strength</span><input type="range" id="tl-t-gl-k" min="1" max="6" step="1"><span class="val" id="tl-t-gl-k-v"></span></div>
+    <div class="srow"><span class="sl">Wide glow</span><input type="range" id="tl-t-gl-w" min="0" max="100" step="1" value="0"><span class="val" id="tl-t-gl-w-v">0%</span></div>
+    <div class="srow"><span class="sl">Soft letters</span><input type="range" id="tl-t-gl-f" min="0" max="30" step=".5" value="0"><span class="val" id="tl-t-gl-f-v">0px</span></div>
     <div class="colrow">Colour <input type="color" id="tl-t-gl-c"></div></div></details>
     <details class="adv"><summary>Fill &middot; gradient &amp; texture <span class="tagc hidden" id="tl-t-fi-tag">on</span></summary><div class="advbody">
       <div class="srow"><span class="sl">Fill</span><div class="seg mini" id="tl-t-fi-type" style="flex-wrap:wrap"><button data-v="solid">One colour</button><button data-v="grad">Gradient</button></div></div>
@@ -99,7 +101,7 @@ $('#tl-fxbody').innerHTML = `<div class="tl-fx-none" id="tl-fx-none">Select a cl
 </div></details>
 <details class="adv" id="tl-s-opacity" open><summary>Opacity <button class="link" data-rs="opacity" style="margin-left:auto">&#8634;</button></summary><div class="advbody">
   ${tlRowHTML('opacity')}
-  <div class="fxr2"><span></span><span class="fl" style="font-size:12.5px;color:var(--dim)">Blend Mode</span><select class="tl-fxsel" id="tl-blend">${TL_BLENDS.map(b => `<option value="${b[0]}">${b[1]}</option>`).join('')}</select></div>
+  <div class="fxr2" id="tl-blend-row"><span></span><span class="fl" style="font-size:12.5px;color:var(--dim)">Blend Mode</span><select class="tl-fxsel" id="tl-blend">${TL_BLENDS.map(b => `<option value="${b[0]}">${b[1]}</option>`).join('')}</select></div>
 </div></details>
 <details class="adv" id="tl-s-time"><summary>Time Remapping <span class="tagc hidden" id="tl-speed-tag"></span></summary><div class="advbody">
   <div class="fxr" data-row="speed"><span></span><span class="fl">Speed</span><input type="range" id="tl-speed" min="0" max="1000" step="1"><input type="number" id="tl-speed-n" min="10" max="500" step="1"><span class="fl">%</span></div>
@@ -178,7 +180,6 @@ const tlAx = c => Object.assign(AX0(), c.p.ax || {}), tlAxOn = c => { const a = 
 const AFX_TAPS = [1, 1.53, 2.11, 2.87, 3.71, 4.63], afxTaps = (room, dec) => AFX_TAPS.map((k, i) => [(15 + room * 0.85) * k, (0.12 + 0.5 * dec / 100) * Math.pow(0.80, i)]);
 const tlGetPath = (c, k, kk) => { const [a, b] = k.split('.'); return a === 'ax' ? tlAx(c)[b] : b == null ? c.p[a] : c.p[a][b]; };
 
-/* ---- Motion feel picker (one component, used wherever moves are tuned): tiles that play their feel as a dot, no graphs */
 var FEEL_UI = [['linear', 'Linear', 'Same speed the whole way'], ['smooth', 'Smooth', 'A gentle ease'], ['glide', 'Glide', 'Soft and floaty'],
   ['snappy', 'Snappy', 'Quick, then settles'], ['whip', 'Whip', 'Velocity: rockets off and brakes hard'], ['overshoot', 'Overshoot', 'Flies past the mark and springs back'],
   ['elastic', 'Elastic', 'Wobbles before it settles'], ['bounce', 'Bounce', 'Drops and bounces to rest'], ['flow', 'Flow', 'Velocity edit: fast, slow in the middle, fast again']];
@@ -217,7 +218,6 @@ function feelAnim() {
   };
   feelRaf = requestAnimationFrame(tick);
 }
-/* Timeline: the feel of a clip's keyframed moves (stored on the keyframe a move leaves: c.ke[prop][k] = 'feel:dir:amount') */
 var TL_FEEL_PROPS = ['pos', 'scale', 'scaleW', 'scaleH', 'rot', 'opacity'];
 function tlFeelMoves(c, here) {
   const out = [], k = tlLocal(c);
@@ -245,8 +245,6 @@ feelPickerInit($('#tl-feel'), (F, what) => {
 var tlFeelPushed = false; $('#tl-feel').querySelector('[data-feel-amt]').addEventListener('change', () => { tlFeelPushed = false; });
 $('#tl-feel-scope').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; TL_FEEL_SCOPE = b.dataset.v; $('#tl-feel-scope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
 
-/* Timeline Depth: the CapCut way, done in one click - the shot under the text is copied onto a track ABOVE the text with its
-   background removed, so the subject sits in front of the words and everything else stays behind them */
 function tlTextBehind(c) {
   const vi = r => +r.slice(1), tn = vi(c.track), c0 = c.start, c1 = c.start + c.dur;
   const base = TL.clips.filter(b => b !== c && !b.text && !b.adj && !b.audioOnly && b.track[0] === 'V' && vi(b.track) < tn && b.start < c1 && b.start + b.dur > c0
@@ -353,12 +351,12 @@ tlFxBody.addEventListener('input', e => {
   else if (TL_FX_ROWS[a]) { const r = TL_FX_ROWS[a]; v = clamp(v, r.nmin != null ? r.nmin : r.min, r.nmax || r.max); tlSet(c, a, v); }
   else if (a === 'crop') { c.p.crop[b] = clamp(v, 0, 99); const o = { l: 'r', r: 'l', t: 'b', b: 't' }[b]; if (c.p.crop[b] + c.p.crop[o] > 98) c.p.crop[b] = 98 - c.p.crop[o]; }
   else if (a === 'st') { const lim = { ow: 25, oo: 100, rad: 50, so: 100, sd: 400, sa: 360, sb: 200 }[b]; c.p.st = { ...(c.p.st || TL_ST0()), [b]: clamp(v, 0, lim) };
-    if (b !== 'so' && b !== 'ow' && b !== 'rad' && !(c.p.st.so > 0)) c.p.st.so = 55; }             // (touching a shadow slider switches the shadow on)
+    if (b !== 'so' && b !== 'ow' && b !== 'rad' && !(c.p.st.so > 0)) c.p.st.so = 55; }
   else if (a === 'blur') c.p.blur = clamp(v, 0, 300); else if (a === 'hue') c.p.hue = clamp(v, -180, 180);
   else if (a === 'sat') c.p.sat = clamp(v, -100, 100); else if (a === 'bri') c.p.bri = clamp(v, -100, 100);
   else if (a === 'fadeIn' || a === 'fadeOut') c.p[a] = clamp(v, 0, Math.max(0, c.dur / FPS - (c.p[a === 'fadeIn' ? 'fadeOut' : 'fadeIn'] || 0)));
   else if (a === 'pan') c.p.pan = clamp(Math.round(v), -100, 100);
-  else if (a === 'ax' && AX_LIM[b]) { c.p.ax = { ...tlAx(c), [b]: clamp(v, AX_LIM[b][0], AX_LIM[b][1]) }; if (b[0] === 'c') c.p.ax.cOn = true; if (b[0] === 'r') c.p.ax.rOn = true; }      // (touching a slider switches its effect on)
+  else if (a === 'ax' && AX_LIM[b]) { c.p.ax = { ...tlAx(c), [b]: clamp(v, AX_LIM[b][0], AX_LIM[b][1]) }; if (b[0] === 'c') c.p.ax.cOn = true; if (b[0] === 'r') c.p.ax.rOn = true; }
   TL.dirtyTL = true; tlPaintFx();
 });
 tlFxBody.addEventListener('click', e => {
@@ -395,7 +393,6 @@ $('#tl-uniform').addEventListener('change', e => { const c = tlSelClip(); if (!c
   else { c.p.scaleW = c.p.scaleH = tlVal(c, 'scale', k); if (c.kf.scale) { c.kf.scaleW = JSON.parse(JSON.stringify(c.kf.scale)); c.kf.scaleH = JSON.parse(JSON.stringify(c.kf.scale)); delete c.kf.scale; } }
   c.p.uniform = on; tlChanged(); });
 $('#tl-anchor').onclick = e => { const b = e.target.closest('button'), c = tlSelClip(); if (!b || !c) return; tlPush();
-  // Premiere keeps the picture still when you move the anchor: Position follows the new anchor point
   const k = tlLocal(c), g = tlGeom(c, k), [nx, ny] = TL_ANCH[b.dataset.a], a = g.rot * Math.PI / 180;
   const dx = (nx - g.ax) * g.Wb, dy = (ny - g.ay) * g.Hb, shift = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
   if (c.kf.pos) c.kf.pos.forEach(e2 => { e2[1] = [e2[1][0] + shift[0], e2[1][1] + shift[1]]; }); else c.p.pos = [c.p.pos[0] + shift[0], c.p.pos[1] + shift[1]];
@@ -409,7 +406,6 @@ function tlFitFill(fill) {
   Object.assign(c.p, { scale: Math.round(s * 10) / 10, scaleW: Math.round(s * 10) / 10, scaleH: Math.round(s * 10) / 10, pos: [W / 2, H / 2], anchor: 'mc' }); tlChanged();
 }
 $('#tl-fitf').onclick = () => tlFitFill(false); $('#tl-fillf').onclick = () => tlFitFill(true);
-/* Time Remapping: speed keeps the first frame, the clip gets shorter / longer (keyframes stretch with it) */
 function tlSetSpeed(sp) {
   const c = tlSelClip(); if (!c) return; const m = tlMediaOf(c);
   sp = clamp(Math.round(sp * 100) / 100, 0.1, 5); if (sp === c.speed) return;
@@ -426,18 +422,17 @@ $('#tl-speed').addEventListener('input', e => tlSetSpeed(0.1 * Math.pow(50, +e.t
 $('#tl-speed-n').addEventListener('input', e => { if (+e.target.value) tlSetSpeed(+e.target.value / 100); });
 $('#tl-speed-pre').onclick = e => { const b = e.target.closest('button'); if (b) { tlPush(); tlSetSpeed(+b.dataset.s); tlChanged(); } };
 
-/* ---------------------------------------------------------------- audio fades (timeline handles) */
 function tlFadeGain(c, lt) {
   const L = c.dur / FPS, fi = c.p.fadeIn || 0, fo = c.p.fadeOut || 0; let g = 1;
   if (fi > 0) g *= clamp(lt / fi, 0, 1); if (fo > 0) g *= clamp((L - lt) / fo, 0, 1); return g;
 }
-async function tlNormQuiet(c) {            // Normalize on import (Settings): the same measurement, without the button and the message
+async function tlNormQuiet(c) {
   const m = tlMediaOf(c); if (!m || !m.id) return;
   try { const r = await fetch('/api/tl/loudness', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ media: m.id, kind: m.kind === 'audio' ? 'audio' : 'clip', in: c.in, dur: c.dur / FPS * c.speed, chan: 'stereo', pan: 0, target: -14 }) }), j = await r.json();
     if (r.ok && TL.clips.includes(c) && !c.p.gain) { c.p.gain = j.gain; tlChanged(); } } catch (e) {}
 }
-async function tlNormalize(c) {            // Normalize to -14 LUFS: the server measures the clip, the answer is a gain in dB
+async function tlNormalize(c) {
   const m = tlMediaOf(c); if (!m || !(m.audio || m.kind === 'audio')) { toast('That clip has no sound.', 'bad'); return; }
   const b = $('#tl-norm'); b.disabled = true; b.dataset.t = b.innerHTML; b.innerHTML = '<span class="tut-spin"></span> Measuring&hellip;';
   try {
@@ -453,7 +448,6 @@ async function tlNormalize(c) {            // Normalize to -14 LUFS: the server 
 $('#tl-norm').onclick = () => { const c = tlSelClip(); if (c) tlNormalize(c); };
 $('#tl-gain-rs').onclick = () => { const c = tlSelClip(); if (c) { tlPush(); c.p.gain = 0; tlChanged(); } };
 $('#tl-chan').onchange = e => { const c = tlSelClip(); if (c) { tlPush(); c.p.chan = e.target.value; tlChanged(); } };
-/* Audio crossfade: two sound clips overlapping on the same audio track fade into each other over the overlap, automatically */
 function tlXfadeFix() {
   for (const tr of tlARows()) {
     const row = TL.clips.filter(c => c.track === tr).sort((a, b) => a.start - b.start);
@@ -466,8 +460,6 @@ function tlXfadeFix() {
     }
   }
 }
-/* Auto-duck, shown: where a video clip is speaking, the waveform of a ducked track shrinks (same rule as the preview: the
-   music drops to about a fifth, fast, and comes back over half a second) */
 function tlDuckSpans(c) {
   if (tlIsV(c.track) || !(TL.tracks[c.track] || {}).duck) return null;
   const sp = TL.clips.filter(v => tlIsV(v.track) && !v.audioOnly && !v.p.mute && !tlHidden(v.track) && !tlMutedA(v.track) && !tlCurveOn(v) && (tlMediaOf(v) || {}).audio && v.start < c.start + c.dur + 20 && v.start + v.dur > c.start - 20)
@@ -488,7 +480,7 @@ function tlDrawFades(x, c, X0, X1, y0, y1) {
   if (fo > 0) { x.beginPath(); x.moveTo(X1, top); x.lineTo(X1 - fo, top); x.lineTo(X1, bot); x.closePath(); x.fill(); }
   if (c.xfi) { const w = c.xfi / FPS * pps; x.fillStyle = 'rgba(94,234,212,.30)'; x.fillRect(X0, y0 + 1, w, y1 - y0 - 2); x.strokeStyle = 'rgba(94,234,212,.95)'; x.lineWidth = 1.4;
     x.beginPath(); x.moveTo(X0, top); x.lineTo(X0 + w, bot); x.moveTo(X0, bot); x.lineTo(X0 + w, top); x.stroke(); }
-  x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 1.3; x.beginPath();               // the fade curve
+  x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 1.3; x.beginPath();
   x.moveTo(X0, bot); x.quadraticCurveTo(X0 + fi * 0.45, top + (bot - top) * 0.12, X0 + fi, top); x.lineTo(X1 - fo, top); x.quadraticCurveTo(X1 - fo * 0.45, top + (bot - top) * 0.12, X1, bot); x.stroke();
   if (X1 - X0 < 26) return;
   const hs = [['fadeIn', Math.max(X0 + 5, X0 + fi)], ['fadeOut', Math.min(X1 - 5, X1 - fo)]];
@@ -506,7 +498,6 @@ function tlFadeHandleAt(c, X, Y) {
   return null;
 }
 
-/* ---------------------------------------------------------------- playback resolution (scrub copies) */
 TL.pres = (() => { try { const v = +localStorage.getItem('videoedit.tlpres'); return [1, 2, 4].includes(v) ? v : 2; } catch (e) { return 2; } })();
 $('#tl-pres').value = String(TL.pres);
 $('#tl-pres').onchange = e => { TL.pres = +e.target.value; try { localStorage.setItem('videoedit.tlpres', TL.pres); } catch (er) {} TL.dirtyTL = true; tlPaintBin(); };
@@ -546,7 +537,6 @@ function tlTextMedia(c) {
   return { kind: 'text', name: (c.text.text.split('\n')[0] || ' ').slice(0, 48), status: 'ready', w: e.cv.width, h: e.cv.height, audio: false, dur: 0 };
 }
 const tlAnimDefaults = () => ({ in: { type: 'none', dur: 0.4 }, out: { type: 'none', dur: 0.4 }, loop: { type: 'none', dur: 0.5 } });
-/* ---------------------------------------------------------------- text layers */
 const TXA = {
   in: [['none', 'None', '&#10672;'], ['typewriter', 'Typewriter', '&#9000;'], ['fade', 'Fade In', '&#9680;'], ['slideup', 'Slide Up', '&#8673;'],
        ['pop', 'Pop (spring)', '&#10042;'], ['blurin', 'Blur In', '&#9676;'], ['flipup', 'Flip Up', '&#10514;'], ['bounce', 'Bounce', '&#10515;'], ['glitch', 'Glitch', '&#9638;'], ['scatter', 'Letter Scatter', '&#10040;'], ['letterpop', 'Letter Pop', '&#9679;'], ['wordpop', 'Word Pop', '&#9638;'], ['rise', 'Letters Rise', '&#8679;'], ['slam', 'Letter Slam', '&#9660;']],
@@ -564,11 +554,10 @@ const TXA_NOTE = {
 const txaName = (sl, t) => (TXA[sl].find(x => x[0] === t) || ['', t])[1];
 const TXA_EO = 1 - Math.exp(-6), TXA_S0 = 1 / (1 + Math.exp(5)), TXA_S1 = 1 / (1 + Math.exp(-5));
 const TXA_SLIDE = 160, TXA_BLUR = 24, TXA_PERSP = 1400, TXA_SIGMAX = 30;
-/* --- the same formulas as app.py (txa_*), line for line, so the preview is the render */
-const txaEO = q => (1 - Math.exp(-6 * q)) / TXA_EO;                                        // ease-out 1 - exp(-6t)
-const txaEIO = q => (1 / (1 + Math.exp(-10 * (q - 0.5))) - TXA_S0) / (TXA_S1 - TXA_S0);       // sigmoid ease-in-out
-const txaSpring = q => txaEO(q) + 0.9 * Math.exp(-4 * q) * Math.sin(2 * Math.PI * q);        // + damped spring
-const txaHash = s => { const r = Math.sin(s * 12.9898 + 78.233) * 43758.5453; return r - Math.floor(r); };   // repeatable 0..1 for step s
+const txaEO = q => (1 - Math.exp(-6 * q)) / TXA_EO;
+const txaEIO = q => (1 / (1 + Math.exp(-10 * (q - 0.5))) - TXA_S0) / (TXA_S1 - TXA_S0);
+const txaSpring = q => txaEO(q) + 0.9 * Math.exp(-4 * q) * Math.sin(2 * Math.PI * q);
+const txaHash = s => { const r = Math.sin(s * 12.9898 + 78.233) * 43758.5453; return r - Math.floor(r); };
 function txaDurs(a, L) {
   let din = a.in.type !== 'none' ? a.in.dur : 0, dout = a.out.type !== 'none' ? a.out.dur : 0;
   if (din + dout > L && L > 0) { const k = L / (din + dout); din *= k; dout *= k; }
@@ -612,19 +601,18 @@ function txaLook(a, u, L) {
   else if (a.loop.type === 'neon') { const P = a.loop.dur; al *= 0.86 + 0.14 * Math.sin(2 * Math.PI * u / P); if (txaHash(Math.floor(u / (P / 8) + 1e-9) + 3) < 0.07) al *= 0.35; }
   return [al, bl];
 }
-const txaMB = v => v < 4 ? 0 : Math.min(24, 0.22 * (v - 4));                                 // motion blur: slow = sharp
+const txaMB = v => v < 4 ? 0 : Math.min(24, 0.22 * (v - 4));
 const txaPad = sig => sig > 0 ? Math.ceil(3 * sig) + 2 : 0;
-const TXA_SCATTER = 20;                        // pictures of the letters on their way in
+const TXA_SCATTER = 20;
 function txaChars(a, k, L, n) {
   const [din] = txaDurs(a, L);
-  { const dout = txaDurs(a, L)[1], N = Math.round(L * FPS);          // leaving: Letter Scatter out plays its pictures backwards from "settled"
+  { const dout = txaDurs(a, L)[1], N = Math.round(L * FPS);
     if (a.out.type === 'scatterout' && dout > 0 && n > 0) { const nout = Math.max(1, Math.floor(dout * FPS + 0.5)); if (k >= N - nout) return -1000 - Math.min(TXA_SCATTER - 1, Math.floor((k - (N - nout)) * TXA_SCATTER / nout)); } }
-  if (TXA_PICS_IN.includes(a.in.type) && din > 0 && n > 0) { const nin = Math.max(1, Math.floor(din * FPS + 0.5)); return k >= nin ? n : -1 - Math.min(TXA_SCATTER - 1, Math.floor(k * TXA_SCATTER / nin)); }   // (negative = scatter picture number)
+  if (TXA_PICS_IN.includes(a.in.type) && din > 0 && n > 0) { const nin = Math.max(1, Math.floor(din * FPS + 0.5)); return k >= nin ? n : -1 - Math.min(TXA_SCATTER - 1, Math.floor(k * TXA_SCATTER / nin)); }
   if (a.in.type !== 'typewriter' || din <= 0 || n <= 0) return n;
   const nin = Math.max(1, Math.floor(din * FPS + 0.5));
   return k >= nin ? n : Math.min(n, Math.floor((k + 1) * n / nin));
 }
-/* frame k of a text clip: [opacity, blur sigma X, blur sigma Y (text-picture px), motion] */
 function txaFrame(c, k) {
   const e = tlTxEnt(c), a = c.anim, L = c.dur / FPS, size = c.text ? c.text.size : 100, bw = e.tw, bh = e.th, u = k / FPS;
   const m = txaMotion(a, u, L, size), m2 = txaMotion(a, (k > 0 ? k - 1 : k + 1) / FPS, L, size);
@@ -637,10 +625,7 @@ function txaFrame(c, k) {
   const gx = Math.min(TXA_SIGMAX, iso / Sx), gy = Math.min(TXA_SIGMAX, sy / Sy);
   return [clamp(tlVal(c, 'opacity', k) / 100 * al, 0, 1), gx >= 0.3 ? gx : 0, gy >= 0.3 ? gy : 0, m];
 }
-/* the styled text picture (drawn by the Image Editor's own text code), cached per style */
 const TLTX = new Map(); let TLTXW = new WeakMap();
-/* A font from the PC loads the first time something is drawn with it. Until then the words come out in a stand-in face, so every picture of text
-   is thrown away and drawn again when a font arrives, and an export waits for the fonts it uses. */
 function fontsRedraw() {
   TLTX.clear(); TLTXW = new WeakMap(); if (typeof TLTXS !== 'undefined') TLTXS.clear(); if (typeof TL !== 'undefined') TL.dirtyTL = true; S.dirty = true;
   if (typeof IM !== 'undefined' && IM.layers && IM.layers.some(L => L.type === 'text')) { IM.layers.forEach(L => { if (L.type === 'text' && L.t) try { imRefresh(L); } catch (e) {} }); IM.dirty = true; }
@@ -651,7 +636,6 @@ async function fontsReady() {
   const L = [...TL.clips.filter(c => c.text).map(c => c.text), ...(S.govs || []).filter(o => o.t).map(o => o.t)], seen = new Set();
   await Promise.race([Promise.all(L.map(t => { const f = imFont(t); if (seen.has(f)) return 0; seen.add(f); return document.fonts.load(f, t.text || 'A').catch(() => 0); })), new Promise(z => setTimeout(z, 8000))]);
 }
-/* letters that jump in big (Slam), from below (Rise) or overshoot need room round the text, or its picture cuts them off flat */
 const txAnimPad = c => { const a = (c.anim && c.anim.in && c.anim.in.type) || ''; return Math.ceil(c.text.size * ({ slam: 1.3, rise: 0.75, letterpop: 0.3, wordpop: 0.4 }[a] || 0)); };
 function tlTxEnt(c) {
   if (c.pic) return c.pic;
@@ -668,9 +652,6 @@ function tlTxEnt(c) {
   }
   return e;
 }
-/* Letter Scatter, picture i of TXA_SCATTER: the finished text cut into its letters; each one starts somewhere else in the box,
-   turned, small and faint, and eases home (the later letters a little later). The last picture is almost the finished text. */
-/* letter / word animations (pictures like Letter Scatter): every letter of the styled text moves on its own, the plate stays */
 var TXA_PICS_IN = ['scatter', 'letterpop', 'wordpop', 'rise', 'slam'];
 const txBack = u => { const k = 2.2, v = u - 1; return 1 + (k + 1) * v * v * v + k * v * v; };
 function txLetterPic(t, mode, i, ap, P) {
@@ -681,7 +662,7 @@ function txLetterPic(t, mode, i, ap, P) {
     const u = clamp((q - j / n * 0.6) / 0.4, 0, 1);
     if (mode === 'rise') return { s: 1, a: clamp(u * 2.5, 0, 1), r: 0, dy: (1 - txBack(u)) * t.size * 0.7 };
     if (mode === 'slam') { const e = 1 - Math.pow(1 - u, 3); return { s: 1 + 1.6 * (1 - e), a: clamp(u * 2, 0, 1), r: 0, dy: 0 }; }
-    return { s: Math.max(0.001, txBack(u)), a: clamp(u * 3, 0, 1), r: 0, dy: 0 };          // letterpop
+    return { s: Math.max(0.001, txBack(u)), a: clamp(u * 3, 0, 1), r: 0, dy: 0 };
   };
   return imRenderText({ t, ap, P }, null, fn).cv;
 }
@@ -701,9 +682,9 @@ function txScatter(c, e, i) {
     void acc; void band; });
   return out;
 }
-function tlTxPre(c, n) {           // typewriter: the picture with only the first n characters
+function tlTxPre(c, n) {
   const e = tlTxEnt(c);
-  if (n <= -1000) { const i = TXA_SCATTER - 1 - (-1000 - n); e.sc = e.sc || []; return e.sc[i] || (e.sc[i] = txScatter(c, e, i)); }       // (the same pictures, last to first)
+  if (n <= -1000) { const i = TXA_SCATTER - 1 - (-1000 - n); e.sc = e.sc || []; return e.sc[i] || (e.sc[i] = txScatter(c, e, i)); }
   if (n < 0) { const i = -1 - n, ty = c.anim && c.anim.in.type;
     if (ty && ty !== 'scatter' && TXA_PICS_IN.includes(ty)) { e.li = e.li || {}; const A = e.li[ty] = e.li[ty] || []; return A[i] || (A[i] = txLetterPic(c.text, ty, i, e.ap)); }
     e.sc = e.sc || []; return e.sc[i] || (e.sc[i] = txScatter(c, e, i)); }
@@ -711,13 +692,12 @@ function tlTxPre(c, n) {           // typewriter: the picture with only the firs
   return e.pre[n] || (e.pre[n] = imRenderText({ t: c.text }, n).cv);
 }
 const TLTXS = new Map();
-function tlTxMaxSig(c) {           // strongest blur in the clip -> the clear margin round the picture (same as the render)
+function tlTxMaxSig(c) {
   const key = JSON.stringify([c.anim, c.dur, c.p.scale, c.kf.scale || null, tlTxEnt(c).key]);
   let v = TLTXS.get(key);
   if (v == null) { v = 0; for (let k = 0; k < c.dur; k++) { const f = txaFrame(c, k); v = Math.max(v, f[1], f[2]); } TLTXS.set(key, v); if (TLTXS.size > 60) TLTXS.delete(TLTXS.keys().next().value); }
   return v;
 }
-/* corners of the text (frame px) at local frame k: scale -> 3D tilt about X -> rotation -> position */
 function tlTxCorners(c, k, w, h) {
   const f = txaFrame(c, k), [dx, dy, sc, fa] = f[3];
   const S = tlVal(c, 'scale', k) / 100 * sc, R = tlVal(c, 'rot', k) * Math.PI / 180, F = fa * Math.PI / 180, pos = tlVal(c, 'pos', k);
@@ -727,7 +707,6 @@ function tlTxCorners(c, k, w, h) {
     return [PX + x2 * cR - y2 * sR, PY + x2 * sR + y2 * cR]; });
 }
 function tlTxQuad(c, k) { c = moClip(c); const e = tlTxEnt(c); return tlTxCorners(c, k, Math.max(e.tw, 20), Math.max(e.th, 20)); }
-/* a directional Gaussian blur for the preview (SVG filter, one per sigma pair, like the render's gblur sigma / sigmaV) */
 function tlBlurFilter(sx, sy) {
   const qx = Math.round(sx * 4) / 4, qy = Math.round(sy * 4) / 4, id = `tlb_${qx * 4}_${qy * 4}`;
   if (!document.getElementById(id)) {
@@ -746,11 +725,15 @@ function tlDrawText(x, c, k, s) {
   tlDrawText1(x, c, k, s, 1);
 }
 function tlDrawText1(x, c, k, s, wt) {
+  if (c._vis != null && c.text.shuf && !c._pic) {
+    const t = c.text, n = [...t.text.replace(/\n/g, '')].length || 1, o = [...Array(n).keys()].map(i => [txaHash(i * 7.3 + n), i]).sort((a, b) => a[0] - b[0]), at = []; o.forEach((q, r) => at[q[1]] = r); const v = c._vis / n * (n + 5);
+    const e = tlTxEnt(c), pic = imRenderText({ t, ap: e.ap }, null, j => ({ s: 1, a: clamp((v - at[j]) / 5, 0, 1), r: 0, dy: 0 })).cv; tlDrawText1(x, { ...c, _pic: pic }, k, s, wt); return; }
+  if (c._vis != null && !c._one && !c._pic) { const v = c._vis, n = Math.floor(v + 1e-4), q = v - n; if (q > .02) tlDrawText1(x, { ...c, _one: n + 1 }, k, s, wt * q); if (n > 0) tlDrawText1(x, { ...c, _one: n }, k, s, wt); return; }
   const e = tlTxEnt(c), L = c.dur / FPS, f = txaFrame(c, k), [, , , fa] = f[3];
   if (f[0] <= 0.001) return;
-  let src = tlTxPre(c, txaChars(c.anim, k, L, e.n));
+  let src = c._pic || tlTxPre(c, c._one || txaChars(c.anim, k, L, e.n));
   const E = (f[1] || f[2]) ? txaPad(tlTxMaxSig(c)) : 0;
-  if (E) {                                     // blur in the text picture's own pixels, with the same clear margin as the render
+  if (E) {
     const bw = src.width + 2 * E, bh = src.height + 2 * E;
     if (!tlTxBuf) tlTxBuf = document.createElement('canvas');
     if (tlTxBuf.width !== bw || tlTxBuf.height !== bh) { tlTxBuf.width = bw; tlTxBuf.height = bh; }
@@ -761,9 +744,9 @@ function tlDrawText1(x, c, k, s, wt) {
   const w = src.width, h = src.height, [dx, dy, sc] = f[3];
   const S = tlVal(c, 'scale', k) / 100 * sc, R = tlVal(c, 'rot', k) * Math.PI / 180, pos = tlVal(c, 'pos', k);
   x.setTransform(s, 0, 0, s, 0, 0); x.translate(pos[0] + dx, pos[1] + dy); x.rotate(R);
-  x.globalAlpha = f[0] * wt; x.globalCompositeOperation = wt < 1 ? 'lighter' : tlBlendOp(c.p.blend); x.filter = 'none'; x.imageSmoothingQuality = 'high';
+  x.globalAlpha = f[0] * wt; x.globalCompositeOperation = wt < 1 && !c._one ? 'lighter' : tlBlendOp(c.p.blend); x.filter = 'none'; x.imageSmoothingQuality = 'high';
   if (Math.abs(fa) < 0.01) { if (S > 0.0005) { x.scale(S, S); x.drawImage(src, -w / 2, -h / 2); } }
-  else {                                       // Flip Up: true perspective, drawn as thin horizontal strips
+  else {
     const F = fa * Math.PI / 180, cF = Math.cos(F), sF = Math.sin(F), n = Math.min(80, Math.max(8, Math.ceil(h / 6)));
     const Y = v => { const y = v * S; return y * cF * TXA_PERSP / (TXA_PERSP + y * sF); };
     for (let i = 0; i < n; i++) {
@@ -786,13 +769,10 @@ function tlAddText() {
   tlMsg(`Text added on ${tr} - type it, then pick an animation below.`);
 }
 $('#tl-addtext').onclick = tlAddText; $('#tl-addadj').onclick = () => tlAddAdj();
-/* the pictures an In animation plays through (Typewriter: one per character; Letter Scatter: TXA_SCATTER) - sent with the render */
 const txaPlanFrames = (c, e) => c.anim.in.type === 'typewriter' ? Array.from({ length: e.n }, (_, i) => tlTxPre(c, i).toDataURL('image/png'))
   : TXA_PICS_IN.includes(c.anim.in.type) ? Array.from({ length: TXA_SCATTER }, (_, i) => tlTxPre(c, -1 - i).toDataURL('image/png')) : [];
 const txaPlanOut = c => c.anim.out.type === 'scatterout' ? Array.from({ length: TXA_SCATTER }, (_, i) => tlTxPre(c, -1000 - i).toDataURL('image/png')) : [];
-/* Export only: the text is drawn again at twice its size (every measure of its style doubled), so the renderer has finer edges to
-   work with than the preview's own picture: smooth letters at any place, size and tilt. */
-function tlTextHi(t, k) { const q = JSON.parse(JSON.stringify(t)); q.size *= k; if (q.ls) q.ls *= k; if (q.ol) q.ol.w *= k; if (q.sh) { q.sh.x *= k; q.sh.y *= k; q.sh.blur *= k; } if (q.gl) q.gl.size *= k;
+function tlTextHi(t, k) { const q = JSON.parse(JSON.stringify(t)); q.size *= k; if (q.ls) q.ls *= k; if (q.ol) q.ol.w *= k; if (q.sh) { q.sh.x *= k; q.sh.y *= k; q.sh.blur *= k; } if (q.gl) { q.gl.size *= k; if (q.gl.soft) q.gl.soft *= k; }
   if (q.ol2) q.ol2.w *= k; if (q.ol3) q.ol3.w *= k; if (q.ex) q.ex.d *= k;
   if (q.plate) { if (q.plate.pad != null) q.plate.pad *= k; if (q.plate.olw) q.plate.olw *= k; if (q.plate.sh) q.plate.sh *= k; } return q; }
 function tlTextPlan(c) {

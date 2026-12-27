@@ -10,9 +10,6 @@ import uuid
 
 from flask import jsonify, request
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
@@ -66,7 +63,7 @@ def safe_ext(name):
     return ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ""
 
 
-ORIGIN = {}          # upload id -> where that file lives on this PC, when Kiru knows it (lets a saved project find it again)
+ORIGIN = {}
 LOCAL_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".mts", ".m2ts", ".gif",
              ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".heic",
              ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".aiff", ".aif"}
@@ -133,6 +130,6 @@ def _fnum(v, d, lo, hi):
         v = float(v)
     except (TypeError, ValueError):
         return d
-    if v != v:  # NaN
+    if v != v:
         return d
     return min(hi, max(lo, v))

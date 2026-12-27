@@ -1,15 +1,10 @@
-/* ============================================================ Puppet: cut-out characters that bounce to the beat
-   A character is a stack of separate parts (head, ears, eyes, mouth, body, arms, legs). Every part hangs on another one
-   and turns, moves and squashes round its own joint. The Bounce drives them all from the beat: every part a little
-   after the one it hangs on (follow-through), with springy overshoot. Keyframes (Animate) add hand-made poses on top.
-   The loop is made into a clip (see-through or on a colour) for Beat Sync or the Timeline. */
 const PUP = { parts: [], img: {}, thumbs: {}, keys: {}, seq: 0, sel: null, selKey: -1, mode: 'build', tool: 'move', t: 0, playing: false, song: false,
   B: { on: true, preset: 'groove', bnc: 55, sm: 60, lag: 50, amp: 100, sq: 100, every: 1, blink: true, mouth: true },
   bpm: 120, len: 4, shape: 'square', bg: { k: 'none', c: '#2b3a8f', shp: 'circle', sc: '#5cc9bd', pop: true },
   poses: [], pi: 0, src: 'keys', P: { loop: 'loop', over: 35, ik: true, ghost: true, feet: true }, still: null,
   undo: [], redo: [], loaded: false, looping: false, busy: false, taps: [], hitCache: {}, drag: null };
 const PUP_ROLES = [['body', 'Body'], ['head', 'Head'], ['eye', 'Eye'], ['mouth', 'Mouth'], ['ear', 'Ear / hair'], ['armL', 'Arm (left)'], ['armR', 'Arm (right)'], ['legL', 'Leg (left)'], ['legR', 'Leg (right)'], ['other', 'Other (follows)']];
-const PUP_PRESETS = {             // per role: rot = turn on the hit, alt = turns the other way every other hit, mir = the right one mirrors the left,
+const PUP_PRESETS = {
   groove: { name: 'Groove', mul: 1, roles: { body: { cyc: 6, per: 2, same: 1, cx: 16, dcy: 14, sqc: 0.7 }, head: { cyc: -9, per: 2, same: 1, dcy: 5 }, ear: { cyc: 9, per: 2, same: 1 }, armL: { cyc: 17, per: 2, same: 1 }, armR: { cyc: 17, per: 2, same: 1 }, mouth: { open: 0.4 } } },
   walk:  { name: 'Walk', mul: 1, roles: { body: { cyc: 2.5, per: 2, same: 1, dcy: 13 }, head: { cyc: -3.5, per: 2, same: 1, dcy: 3 }, ear: { cyc: 9, per: 2, same: 1 }, armL: { cyc: 26, per: 2 }, armR: { cyc: 26, per: 2 }, legL: { cyc: -21, per: 2 }, legR: { cyc: -21, per: 2 }, mouth: { open: 0.3 } } },
   bop:   { name: 'Head bob', mul: 1, roles: { body: { dy: 18, sq: 1.3 }, head: { alt: 8, dy: 12 }, ear: { alt: 22 }, armL: { rot: 16, mir: 1 }, armR: { rot: 16, mir: 1 }, legL: {}, legR: {}, mouth: { open: 0.6 } } },
@@ -30,15 +25,14 @@ function pupPush() { PUP.undo.push(pupSnap()); if (PUP.undo.length > 120) PUP.un
 function pupUndo() { if (!PUP.undo.length) return; PUP.redo.push(pupSnap()); pupApplySnap(PUP.undo.pop()); gPaint(); }
 function pupRedo() { if (!PUP.redo.length) return; PUP.undo.push(pupSnap()); pupApplySnap(PUP.redo.pop()); gPaint(); }
 
-/* ---------- motion */
 const PUP_SPR = {};
-function pupSpring(tau, bnc) {           // the hit, as in Minus8's loops: a snap out ON the beat (fast, easing out), then a slow, smooth drift back
-  const b = bnc / 100, up = 0.1 + 0.06 * (1 - b), t = Math.max(0, tau);                         // through the rest of the beat (never a jitter); bouncier = a snappier hit
-  if (t < up) { const u = t / up; return 1 - Math.pow(1 - u, 3); }                                 //   and a small dip past rest on the way back
+function pupSpring(tau, bnc) {
+  const b = bnc / 100, up = 0.1 + 0.06 * (1 - b), t = Math.max(0, tau);
+  if (t < up) { const u = t / up; return 1 - Math.pow(1 - u, 3); }
   const u = Math.min(1, (t - up) / (0.96 - up)), e = u * u * (3 - 2 * u);
   return (1 - e) - 0.32 * b * Math.sin(Math.PI * e) * e;
 }
-function pupSwing(tau, bnc, from, to) {  // pose to pose: travels to the new side fast and overshoots it a little, then holds
+function pupSwing(tau, bnc, from, to) {
   const b = bnc / 100, u = Math.min(1, Math.max(0, tau) / 0.38), c = 1.2 + 2.2 * b;
   const e = u >= 1 ? 1 : 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
   return from + (to - from) * e;
@@ -50,12 +44,12 @@ function pupBounce(p, tb, H) {
   const lag = B.lag / 100, ear = p.role === 'ear';
   const tp = tb - (lag * 0.16 * P * pupDepth(p) + (ear ? lag * 0.14 * P : 0));
   const k = Math.floor(tp / P), tau = tp / P - k, side = ((k % 2) + 2) % 2 ? -1 : 1, sm = Math.max(0, Math.min(1, (B.sm || 0) / 100));
-  const s = pupSpring(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc) * (1 - sm) + (0.5 + 0.5 * Math.cos(2 * Math.PI * tau)) * sm;      // Smoothness blends the snap into one long wave per beat
+  const s = pupSpring(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc) * (1 - sm) + (0.5 + 0.5 * Math.cos(2 * Math.PI * tau)) * sm;
   const A = (B.amp / 100) * (p.w8 == null ? 1 : p.w8), sc = H / 1080, lr = /R$/.test(p.role) ? -1 : 1;
   o.s = s;
-  o.rot = A * ((c.rot || 0) * (c.mir ? lr : 1) * s + (c.alt || 0) * (pupSwing(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc, -side, side) * (1 - sm) + side * -Math.cos(Math.PI * tau) * sm));       // rocking: from one side to the other, then held
+  o.rot = A * ((c.rot || 0) * (c.mir ? lr : 1) * s + (c.alt || 0) * (pupSwing(tau, ear ? Math.min(100, B.bnc + 25) : B.bnc, -side, side) * (1 - sm) + side * -Math.cos(Math.PI * tau) * sm));
   if (c.kick) { const mine = lr === 1 ? side === 1 : side === -1; o.rot += A * c.kick * lr * (mine ? s : 0.12 * s); }
-  if (c.cyc) o.rot += A * c.cyc * Math.sin(2 * Math.PI * tp / (P * (c.per || 1)) + (lr === -1 && !c.same ? Math.PI : 0));      // continuous swinging (flailing limbs, a rider leaning): it never stops, the beat sets its speed
+  if (c.cyc) o.rot += A * c.cyc * Math.sin(2 * Math.PI * tp / (P * (c.per || 1)) + (lr === -1 && !c.same ? Math.PI : 0));
   const wave = 2 * Math.PI * tp / (P * (c.per || 1)), hop = 0.5 - 0.5 * Math.cos(2 * Math.PI * tp / P);
   o.free = c.kick || c.cyc || c.rot || c.alt ? 1 : 0;
   if (c.shake) o.rot += A * c.shake * (1 - sm) * Math.sin(tb * Math.PI * 12) * Math.max(0, 1 - tau * 1.6);
@@ -67,7 +61,7 @@ function pupBounce(p, tb, H) {
   return o;
 }
 const PUP_EASE = { smooth: t => t * t * (3 - 2 * t), pop: t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, hold: t => 0, linear: t => t };
-function pupKeyed(p, tb) {             // the keyframed pose at tb (the loop wraps round: the last key flows into the first)
+function pupKeyed(p, tb) {
   const ks = PUP.keys[p.id]; if (!ks || !ks.length || PUP.restNow) return null;
   const L = PUP.len, t = ((tb % L) + L) % L;
   if (ks.length === 1) return { ...PUP_REST, ...ks[0] };
@@ -78,13 +72,10 @@ function pupKeyed(p, tb) {             // the keyframed pose at tb (the loop wra
   const m = (x, y) => x + (y - x) * e;
   return { rot: m(a.rot, b.rot), dx: m(a.dx, b.dx), dy: m(a.dy, b.dy), sx: m(a.sx, b.sx), sy: m(a.sy, b.sy), free: m(a.rot ? 1 : 0, b.rot ? 1 : 0) };
 }
-/* ---------- poses: the whole character is posed by hand, Kiru moves it from pose to pose.
-   A pose keeps, for every part that differs from rest, how it is turned / moved / sized (v), and if wanted its own stacking order, hidden parts and second drawings.
-   mv = beats it takes to get INTO the pose, hd = beats it stays there, e = how it gets there. */
-const PUP_REST = { rot: 0, dx: 0, dy: 0, sx: 1, sy: 1, free: 0 }, pupV = (o, k) => o[k] == null ? PUP_REST[k] : o[k];      // free = a leg off the ground
+const PUP_REST = { rot: 0, dx: 0, dy: 0, sx: 1, sy: 1, free: 0 }, pupV = (o, k) => o[k] == null ? PUP_REST[k] : o[k];
 const PUP_FEEL = [['flow', 'Flow', 'Glides through the pose without stopping: one long, smooth movement'], ['soft', 'Soft', 'Starts and lands gently'], ['snap', 'Snappy', 'Shoots off, goes a little too far and settles'], ['spring', 'Bouncy', 'Wobbles like a spring when it arrives'], ['jump', 'Jump', 'No movement in between: the pose is simply there']];
 const pupPosesOn = () => PUP.src === 'poses' && PUP.poses.length > 0;
-function pupSteps() {                  // the poses laid out in time: [{ i, a: arrives, b: leaves }], and how long it all takes
+function pupSteps() {
   const Q = PUP.poses, n = Q.length, seq = Q.map((_, i) => i); if (PUP.P.loop === 'ping' && n > 2) for (let i = n - 2; i > 0; i--) seq.push(i);
   let t = 0; const st = seq.map((i, j) => { if (j) t += Q[i].mv; const a = t; t += Q[i].hd; return { i, a, b: t }; });
   if (n < 2) return { st, L: 4 };
@@ -93,7 +84,7 @@ function pupSteps() {                  // the poses laid out in time: [{ i, a: a
 }
 const pupLag = () => PUP.P.over / 100 * 0.3;
 const pupLen = () => pupPosesOn() ? pupSteps().L : PUP.len;
-function pupSpan(tb, lag) {            // where the animation is at beat tb: resting in one pose, or on the way between two
+function pupSpan(tb, lag) {
   const { st, L } = pupSteps(), once = PUP.P.loop === 'once', n = st.length; let t = once ? Math.max(0, Math.min(tb >= L ? (PUP.playing ? tb % L : L) : tb, L) - lag) : (((tb - lag) % L) + L) % L;
   let j = 0; while (j < n - 1 && st[j + 1].a <= t) j++;
   if (t <= st[j].b || (once && j === n - 1) || n < 2) return { st, L, j, u: 0 };
@@ -104,7 +95,7 @@ function pupPosed(p, tb) {
   if (PUP.still != null) return V(PUP.still);
   const g = pupSpan(tb, pupLag() * pupDepth(p)), A = V(g.st[g.j].i); if (!g.u) return A;
   const to = Q[g.st[g.nx].i], B = V(g.st[g.nx].i), u = g.u, once = PUP.P.loop === 'once', n = g.st.length; let f;
-  if (to.e === 'flow') {               // a curve through the poses: it only slows down where the pose holds
+  if (to.e === 'flow') {
     const pr = g.j > 0 ? g.j - 1 : once ? -1 : n - 1, nn = g.nx + 1 < n ? g.nx + 1 : once ? -1 : 0, C = pr < 0 ? A : V(g.st[pr].i), D = nn < 0 ? B : V(g.st[nn].i);
     const gap = (x, y) => Math.max(1e-6, x < y ? g.st[y].a - g.st[x].b : g.L - g.st[x].b + g.st[y].a), d0 = pr < 0 ? 0 : gap(pr, g.j), d2 = nn < 0 ? 0 : gap(g.nx, nn);
     const s0 = pr < 0 || g.st[g.j].b - g.st[g.j].a > 1e-6 ? 0 : g.d / (d0 + g.d), s1 = nn < 0 || g.st[g.nx].b - g.st[g.nx].a > 1e-6 ? 0 : g.d / (g.d + d2);
@@ -116,21 +107,21 @@ function pupPosed(p, tb) {
   }
   return { rot: f('rot'), dx: f('dx'), dy: f('dy'), sx: Math.max(0.02, f('sx')), sy: Math.max(0.02, f('sy')), free: Math.max(0, Math.min(1, f('free'))) };
 }
-function pupPoseNow(tb) {              // the pose whose stacking order, hidden parts and second drawings count at beat tb (they change half-way)
+function pupPoseNow(tb) {
   if (!pupPosesOn() || PUP.restNow) return null; if (PUP.still != null) return PUP.poses[PUP.still] || null;
   const g = pupSpan(tb, 0); return PUP.poses[g.st[g.u >= 0.5 && PUP.poses[g.st[g.nx].i].e !== 'jump' ? g.nx : g.j].i];
 }
-function pupOrder(q) {                 // back to front; parts made after the pose was (a new cut) sit right in front of what they hang on
+function pupOrder(q) {
   if (!q || !q.ord) return PUP.parts; const L = q.ord.map(pupPart).filter(Boolean);
   for (const p of PUP.parts) if (!L.includes(p)) { const i = L.findIndex(o => o.id === p.parent); L.splice(i < 0 ? L.length : i + 1, 0, p); } return L;
 }
-function pupBlink(tb) {                // once a loop (twice in long loops): closed for about a sixth of a second
+function pupBlink(tb) {
   if (!PUP.B.blink || PUP.restNow || PUP.still != null) return 0; const L = pupLen(), t = ((tb % L) + L) % L, d = 0.17 * PUP.bpm / 60;
   let best = 0; for (const c of L >= 8 ? [L * 0.2, L * 0.66] : [L * 0.62]) { const x = Math.abs(t - c) / (d / 2); if (x < 1) best = Math.max(best, 1 - x * x); }
   return best;
 }
 const PUP_AX = new Map(), pupLimb = p => /^(arm|leg)/.test(p.role);
-function pupAxis(p) {                  // which way the part runs from its joint (u), how long it is (L) and how thick (h, half its width)
+function pupAxis(p) {
   const key = p.img + '|' + Math.round(p.px) + '|' + Math.round(p.py) + '|' + p.role, cv = PUP.img[p.img], old = PUP_AX.get(key); if (old && old.cv === cv) return old;
   let r = { u: [0, 1], L: 1, h: 1, cv }; if (cv) {
     const a = pupAlpha(p.img), st = Math.max(1, Math.round(Math.max(a.w, a.h) / 90)), P = []; let mx = 0, my = 0;
@@ -139,7 +130,7 @@ function pupAxis(p) {                  // which way the part runs from its joint
       const pr = P.map(q => q[0] * u[0] + q[1] * u[1]).sort((x, y) => x - y), L = Math.max(4, pr[Math.floor(pr.length * 0.995)]); r = { u, L, h: P.length * st * st / Math.max(4, pr[pr.length - 1] - pr[0]) / 2, cv }; } }
   if (PUP_AX.size > 300) PUP_AX.clear(); PUP_AX.set(key, r); return r;
 }
-function pupPose(tb, H) {              // every part's frame (without its own squash) and drawing matrix at beat tb. The pieces keep their shape: they turn at their joints
+function pupPose(tb, H) {
   const out = {}, done = new Set(), D = Math.PI / 180, rest = PUP.restNow, feet = PUP.P.feet !== false && !rest, body = PUP.parts.find(p => p.role === 'body'), norm = a => Math.atan2(Math.sin(a), Math.cos(a));
   const go = p => {
     if (out[p.id]) return out[p.id]; if (done.has(p.id)) return null; done.add(p.id);
@@ -151,11 +142,11 @@ function pupPose(tb, H) {              // every part's frame (without its own sq
     if (pp) { const rx = (p.x - par.x) * pp.sx, ry = (p.y - par.y) * pp.sy; fr = pp.frame.translate(rx + dx, ry + dy).rotate(rot); }
     else {
       let x = p.x + dx, y = p.y + dy;
-      if (leg && feet && body && body !== p && go(body)) { const b = out[body.id], a = b.frame.transformPoint(new DOMPoint((p.x - body.x) * b.sx, (p.y - body.y) * b.sy)); x += a.x - p.x; y += a.y - p.y; }      // a loose leg still hangs under the hips
+      if (leg && feet && body && body !== p && go(body)) { const b = out[body.id], a = b.frame.transformPoint(new DOMPoint((p.x - body.x) * b.sx, (p.y - body.y) * b.sy)); x += a.x - p.x; y += a.y - p.y; }
       fr = new DOMMatrix().translate(x, y).rotate(rot);
     }
     const q = { frame: fr, sx, sy, rot, open: mo.open, s: mo.s };
-    if (leg && !low && feet) {         // standing: the foot stays where it is, the hip and the knee turn
+    if (leg && !low && feet) {
       const w = q.stand = 1 - Math.max(mo.free, g('free')), kn = PUP.parts.find(c => c.parent === p.id && c.role === p.role), ax = pupAxis(kn || p), J = kn || p;
       if (w > 0) {
         const o = fr.transformPoint(new DOMPoint(0, 0)), tx = J.x + ax.u[0] * ax.L * 0.96, ty = J.y + ax.u[1] * ax.L * 0.96, want = Math.atan2(ty - o.y, tx - o.x), d = Math.hypot(tx - o.x, ty - o.y); let turn;
@@ -186,7 +177,7 @@ function pupDraw(x, W, H, tb, ui, bare) {
     if (body) { cx = body.x; cy = Math.min(H * 0.62, Math.max(H * 0.38, (y0 + y1) / 2 + r * 0.05)); }
     x.save(); x.translate(cx, cy); if (bg.shp === 'star') x.rotate(k * 0.12); pupShapePath(x, bg.shp, 0, 0, r); x.fillStyle = bg.sc; x.fill(); x.restore();
   }
-  if (PUP.under) { x.globalAlpha = 0.3; x.drawImage(PUP.under, 0, 0); x.globalAlpha = 1; }        // the pose before, as a ghost
+  if (PUP.under) { x.globalAlpha = 0.3; x.drawImage(PUP.under, 0, 0); x.globalAlpha = 1; }
   const pose = pupPose(tb, H), blink = pupBlink(tb), pq = pupPoseNow(tb), order = pupOrder(pq); PUP.order = order; x.imageSmoothingQuality = 'high';
   for (const p of order) {
     if (p.hide || (pq && pq.off && pq.off[p.id])) continue; const q = pose[p.id]; if (!q) continue;
@@ -200,12 +191,12 @@ function pupDraw(x, W, H, tb, ui, bare) {
   if (ui) pupOverlay(x, pose, W, H);
   return pose;
 }
-function pupSelGroup() {                  // the selected parts (Ctrl / Shift click adds more); a part whose ancestor is also picked moves with it anyway
+function pupSelGroup() {
   const ids = [PUP.sel, ...(PUP.multi || [])].filter((id, i, a) => id && a.indexOf(id) === i && pupPart(id));
   return ids.map(pupPart).filter(p => !ids.some(o => o !== p.id && pupDescend(o).some(c => c.id === p.id)));
 }
 function pupInGroup(id) { return id && (id === PUP.sel || (PUP.multi || []).includes(id)); }
-function pupPick(id, add) {            // click = only this one; Ctrl / Shift click = add or take away
+function pupPick(id, add) {
   if (!add) { PUP.multi = []; PUP.sel = id; }
   else if (id) {
     if (id === PUP.sel) { const m = PUP.multi || []; PUP.sel = m.length ? m[0] : null; PUP.multi = m.slice(1); }
@@ -217,7 +208,7 @@ function pupPick(id, add) {            // click = only this one; Ctrl / Shift cl
 function pupOverlay(x, pose, W, H) {
   const k = W / 1080, sel = PUP.sel && pupPart(PUP.sel);
   if (PUP.lasso && PUP.lasso.length > 1) { x.beginPath(); PUP.lasso.forEach((q, i) => i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y)); x.closePath(); x.fillStyle = 'rgba(110,240,208,.16)'; x.fill(); x.setLineDash([12 * k, 8 * k]); x.lineWidth = 3 * k; x.strokeStyle = '#6ef0d0'; x.stroke(); x.setLineDash([]); }
-  for (const p of PUP.parts) {                // every joint as a small dot (Build), the selected part boxed
+  for (const p of PUP.parts) {
     const q = pose[p.id]; if (!q || p.hide) continue; const o = q.frame.transformPoint(new DOMPoint(0, 0));
     const gs = p !== sel && pupInGroup(p.id);
     if (PUP.mode === 'build' || p === sel || gs) { x.beginPath(); x.arc(o.x, o.y, (p === sel || gs ? 9 : 5.5) * k, 0, Math.PI * 2); x.fillStyle = p === sel || gs ? '#6ef0d0' : 'rgba(255,255,255,.75)'; x.fill(); x.lineWidth = 2.5 * k; x.strokeStyle = 'rgba(10,10,20,.85)'; x.stroke(); }
@@ -231,7 +222,6 @@ function pupOverlay(x, pose, W, H) {
   }
 }
 
-/* ---------- the stage */
 const pupCv = $('#pup-cv'), pupX = pupCv.getContext('2d');
 function pupSize() {
   const [W, H] = pupWH(), v = $('#pup-view'), r = v.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -243,8 +233,8 @@ function pupFrame() {
   const [W, H] = pupWH(), k = pupCv.width / W;
   pupX.setTransform(1, 0, 0, 1, 0, 0); pupX.clearRect(0, 0, pupCv.width, pupCv.height);
   const off = PUP.off && PUP.off.width === W && PUP.off.height === H ? PUP.off : (PUP.off = imCanvas(W, H)), ox = off.getContext('2d');
-  PUP.restNow = PUP.mode === 'build' && !PUP.playing;           // Build, stopped: the parts at rest, so they are easy to place
-  const pz = PUP.mode === 'poses' && !PUP.playing && PUP.poses.length > 0;                      // Poses, stopped: exactly the chosen pose, nothing on top
+  PUP.restNow = PUP.mode === 'build' && !PUP.playing;
+  const pz = PUP.mode === 'poses' && !PUP.playing && PUP.poses.length > 0;
   if (pz) {
     PUP.pi = Math.max(0, Math.min(PUP.pi, PUP.poses.length - 1)); const bf = PUP.pi - 1;
     if (PUP.P.ghost && bf >= 0) { const g = PUP.gh && PUP.gh.width === W && PUP.gh.height === H ? PUP.gh : (PUP.gh = imCanvas(W, H)); PUP.still = bf; pupDraw(g.getContext('2d'), W, H, 0, false, true); PUP.under = g; }
@@ -295,7 +285,6 @@ $('#pup-strip').addEventListener('pointerdown', e => {
 });
 $('#pup-strip').addEventListener('contextmenu', e => e.preventDefault());
 
-/* ---------- pointer on the stage */
 function pupPt(e) { const r = pupCv.getBoundingClientRect(), [W, H] = pupWH(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 function pupAlpha(id) { if (!PUP.hitCache[id]) { const cv = PUP.img[id]; PUP.hitCache[id] = { w: cv.width, h: cv.height, d: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data }; } return PUP.hitCache[id]; }
 function pupHit(pt) {
@@ -310,7 +299,7 @@ function pupHit(pt) {
 }
 function pupDescend(id) { const out = []; const walk = pid => { for (const c of PUP.parts) if (c.parent === pid && !out.includes(c)) { out.push(c); walk(c.id); } }; walk(id); return out; }
 function pupPoseV(p) { const q = PUP.poses[PUP.pi]; return q.v[p.id] || (q.v[p.id] = { ...PUP_REST }); }
-function pupKeyAtT(p) {                // the key at the playhead (made if there is none: it starts from the pose the part has there)
+function pupKeyAtT(p) {
   if (PUP.mode === 'poses') return pupPoseV(p);
   const b = Math.round(((PUP.t % PUP.len) + PUP.len) % PUP.len * 8) / 8 % PUP.len, ks = PUP.keys[p.id] || (PUP.keys[p.id] = []);
   let k = ks.find(k => Math.abs(k.b - b) < 1e-6);
@@ -318,13 +307,13 @@ function pupKeyAtT(p) {                // the key at the playhead (made if there
   PUP.selKey = ks.indexOf(k); return k;
 }
 pupCv.addEventListener('pointerdown', e => {
-  if (!PUP.parts.length) return; if (PUP.mode === 'poses' && PUP.playing) { pupPlay(false); pupFrame(); }        // (it stops in the chosen pose first)
+  if (!PUP.parts.length) return; if (PUP.mode === 'poses' && PUP.playing) { pupPlay(false); pupFrame(); }
   const pt = pupPt(e), hit = pupHit(pt);
-  if (PUP.tool === 'pin' && PUP.sel) {             // Joint: the selected part now turns round this point (the picture stays where it is)
+  if (PUP.tool === 'pin' && PUP.sel) {
     const p = pupPart(PUP.sel); if (!p) return; pupPlay(false); pupPush();
     p.px += pt.x - p.x; p.py += pt.y - p.y; p.x = pt.x; p.y = pt.y; pupDirty(); pupMsg('Joint set. It turns and squashes round this point now.'); return;
   }
-  if (PUP.tool === 'cut') {                      // Cut: a loop drawn over the selected picture (or the one under the pointer)
+  if (PUP.tool === 'cut') {
     if (!PUP.sel && hit) pupPick(hit.id, false);
     if (!PUP.sel) { pupMsg('Click the picture to cut first, then draw a loop round the arm, leg or head.'); return; }
     pupPlay(false); pupCv.setPointerCapture(e.pointerId); PUP.lasso = [pt]; return;
@@ -333,14 +322,14 @@ pupCv.addEventListener('pointerdown', e => {
   if (!hit) { if (!add) pupPick(null, false); return; }
   if (add) { pupPick(hit.id, true); if (!pupInGroup(hit.id)) return; }
   else if (!pupInGroup(hit.id)) pupPick(hit.id, false);
-  else if (PUP.sel !== hit.id) { PUP.multi = [PUP.sel, ...(PUP.multi || []).filter(x => x !== hit.id)]; PUP.sel = hit.id; PUP.selKey = -1; pupList(); pupSelPanel(); }   // grab one of the group: it leads
+  else if (PUP.sel !== hit.id) { PUP.multi = [PUP.sel, ...(PUP.multi || []).filter(x => x !== hit.id)]; PUP.sel = hit.id; PUP.selKey = -1; pupList(); pupSelPanel(); }
   if (PUP.tool === 'pin') return;
   pupPlay(false); pupCv.setPointerCapture(e.pointerId);
   const p = hit, q = PUP.pose[p.id], o = q.frame.transformPoint(new DOMPoint(0, 0));
   const mk = g => { const gq = PUP.pose[g.id], go = gq ? gq.frame.transformPoint(new DOMPoint(0, 0)) : o;
     return { p: g, o: go, parInv: (g.parent && PUP.pose[g.parent] ? PUP.pose[g.parent].frame : new DOMMatrix()).inverse(), rest: { x: g.x, y: g.y }, kids: pupDescend(g.id).map(c => ({ c, x: c.x, y: c.y })) }; };
   const grp = pupSelGroup(); if (!grp.includes(p)) grp.unshift(p);
-  let chain = null, grab = null;                    // Poses: a limb is pulled by the point it is grabbed at, and what it hangs on bends along
+  let chain = null, grab = null;
   if (PUP.mode === 'poses' && PUP.tool === 'move' && !e.shiftKey && grp.length === 1 && (p.parent || /^(arm|leg)/.test(p.role)) && !/^(eye|mouth)$/.test(p.role)) {
     const cv = PUP.img[p.img], far = Math.hypot(pt.x - o.x, pt.y - o.y) > 0.16 * Math.max(cv.width, cv.height);
     if (far) { grab = q.draw.inverse().transformPoint(new DOMPoint(pt.x, pt.y)); chain = [p]; let a = pupPart(p.parent); while (PUP.P.ik && a && a.parent && chain.length < 3 && a.role === p.role) { chain.push(a); a = pupPart(a.parent); } }
@@ -354,7 +343,7 @@ pupCv.addEventListener('pointermove', e => {
   const dx = pt.x - d.start.x, dy = pt.y - d.start.y, da = (Math.atan2(pt.y - d.o.y, pt.x - d.o.x) - d.a0) * 180 / Math.PI;
   const lead = PUP.sel;
   if (d.chain) { pupPull(d.chain, d.grab, pt); return; }
-  for (const g of d.all) {             // every selected part gets the same move / turn (each round its own joint)
+  for (const g of d.all) {
     const p = g.p;
     if (PUP.mode === 'build') { p.x = g.rest.x + dx; p.y = g.rest.y + dy; for (const k of g.kids) { k.c.x = k.x + dx; k.c.y = k.y + dy; } continue; }
     if (!g.key) { g.key = pupKeyAtT(p); g.k0 = { ...g.key }; }
@@ -364,7 +353,7 @@ pupCv.addEventListener('pointermove', e => {
   }
   if (PUP.mode === 'anim' && lead && PUP.keys[lead]) { const lk = d.all.find(g => g.p.id === lead); if (lk && lk.key) PUP.selKey = PUP.keys[lead].indexOf(lk.key); }
 });
-function pupPull(chain, grab, to) {      // turns the parts of the chain (hand first) until the grabbed point is under the pointer
+function pupPull(chain, grab, to) {
   const [, H] = pupWH(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hand = chain[0], P2 = () => pupPose(0, H), tipOf = q => q[hand.id].draw.transformPoint(grab); PUP.still = PUP.pi;
   for (const p of chain) if (/^leg/.test(p.role)) pupPoseV(p).free = 1;
   let up = pupPart(hand.parent); while (up && up.role === hand.role && /^leg/.test(up.role)) { pupPoseV(up).free = 1; up = pupPart(up.parent); }
@@ -379,14 +368,13 @@ function pupPull(chain, grab, to) {      // turns the parts of the chain (hand f
   PUP.still = null;
 }
 pupCv.addEventListener('pointerup', () => { if (PUP.lasso) { const l = PUP.lasso; PUP.lasso = null; if (l.length > 8) pupCut(l); return; } if (PUP.drag && PUP.drag.moved) { pupDirty(); pupSelPanel(); pupThumbs(); } PUP.drag = null; });
-pupCv.addEventListener('wheel', e => {          // Animate: the wheel over the selected part squashes / grows it at the playhead
+pupCv.addEventListener('wheel', e => {
   if (PUP.mode === 'build' || !PUP.sel) return; e.preventDefault(); if (PUP.mode === 'poses' && PUP.playing) return; const p = pupPart(PUP.sel); if (!p) return;
   if (!PUP.wheelT || performance.now() - PUP.wheelT > 600) pupPush(); PUP.wheelT = performance.now();
   const k = pupKeyAtT(p), f = e.deltaY < 0 ? 1.04 : 1 / 1.04; if (e.shiftKey) k.sy *= f; else if (e.altKey) k.sx *= f; else { k.sx *= f; k.sy *= f; } pupDirty(); pupSelPanel();
 }, { passive: false });
 
-/* ---------- parts in: PNGs, the Image Editor's layers, the sample character */
-function pupTrim(cv) {                 // the picture cut down to its pixels (see-through around it removed)
+function pupTrim(cv) {
   const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 6) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return null; const c = imCanvas(x1 - x0 + 1, y1 - y0 + 1); c.getContext('2d').drawImage(cv, -x0, -y0); return { c, x0, y0 };
@@ -408,12 +396,12 @@ function pupDefaultPivot(role, w, h) {
   return [w / 2, h / 2];
 }
 function pupAddImg(cv) { const id = 'i' + (++PUP.seq); PUP.img[id] = cv; const t = imCanvas(76, 76), k = Math.min(76 / cv.width, 76 / cv.height); t.getContext('2d').drawImage(cv, (76 - cv.width * k) / 2, (76 - cv.height * k) / 2, cv.width * k, cv.height * k); PUP.thumbs[id] = t.toDataURL('image/png'); return id; }
-function pupNewPart(name, cv, cx, cy, role) {          // cx, cy: where the picture's centre goes on the stage
+function pupNewPart(name, cv, cx, cy, role) {
   const [W] = pupWH(); role = role || pupGuessRole(name, cx, W);
   const [px, py] = pupDefaultPivot(role, cv.width, cv.height);
   return { id: 'p' + (++PUP.seq), name, role, parent: null, img: pupAddImg(cv), alt: null, px, py, x: cx - cv.width / 2 + px, y: cy - cv.height / 2 + py, w8: 1, hide: false };
 }
-function pupPlaceLayers(list) {        // [{name, cv}] all the same size (one canvas exported as layers): places kept, scaled to the stage
+function pupPlaceLayers(list) {
   const [W, H] = pupWH(), cw = list[0].cv.width, ch = list[0].cv.height, k = Math.min(W * 0.82 / cw, H * 0.86 / ch), ox = (W - cw * k) / 2, oy = (H - ch * k) / 2;
   const out = [];
   for (const it of list) {
@@ -423,10 +411,10 @@ function pupPlaceLayers(list) {        // [{name, cv}] all the same size (one ca
   }
   return out;
 }
-function pupPlaceLoose(list) {         // separate drawings of different sizes: scaled to sit well and fanned out round the centre
+function pupPlaceLoose(list) {
   const [W, H] = pupWH(), out = [];
   list.forEach((it, i) => {
-    const fit = list.length === 1 ? 0.86 : 0.42, tr = pupTrim(it.cv) || { c: it.cv }, k = Math.min(1, H * fit / tr.c.height, W * fit / tr.c.width);      // one picture = a whole character: big
+    const fit = list.length === 1 ? 0.86 : 0.42, tr = pupTrim(it.cv) || { c: it.cv }, k = Math.min(1, H * fit / tr.c.height, W * fit / tr.c.width);
     const c = imCanvas(tr.c.width * k, tr.c.height * k); c.getContext('2d').drawImage(tr.c, 0, 0, c.width, c.height);
     const a = i / Math.max(1, list.length) * Math.PI * 2, rr = list.length > 1 ? Math.min(W, H) * 0.2 : 0;
     out.push(pupNewPart(it.name, c, W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr, list.length === 1 && pupGuessRole(it.name, W / 2, W) === 'other' ? 'body' : undefined));
@@ -452,7 +440,7 @@ $('#pup-fromim').onclick = () => {
   for (const L of IM.layers) { if (!L.visible || L.opacity <= 0) continue; const c = imCanvas(IM.doc.w, IM.doc.h), x = c.getContext('2d'); const src = imStyled(L, L.cv); x.globalAlpha = L.opacity / 100; x.setTransform(imMatrix(L)); x.drawImage(src, -src.width / 2, -src.height / 2); list.push({ name: L.name || 'Layer', cv: c }); }
   pupAddParts(pupPlaceLayers(list), `${list.length} layers became parts. Check the roles and joints, then press Play.`);
 };
-function pupAutoLink(onlyNew) {         // head, arms -> body; eyes, mouth, ears -> head; legs stay on the ground
+function pupAutoLink(onlyNew) {
   const body = PUP.parts.find(p => p.role === 'body') || null, head = PUP.parts.find(p => p.role === 'head') || null;
   for (const p of PUP.parts) {
     if (onlyNew && p.parent) continue; let par = null;
@@ -463,7 +451,6 @@ function pupAutoLink(onlyNew) {         // head, arms -> body; eyes, mouth, ears
 }
 $('#pup-autolink').onclick = () => { if (!PUP.parts.length) return; pupPush(); pupAutoLink(false); pupUI(); pupDirty(); pupMsg('Attached by role: head and arms to the body, eyes, mouth and ears to the head. Legs stay on the ground.'); };
 
-/* the sample character: drawn here, part by part, on a 1080 stage */
 function pupSample() {
   const S0 = 1080, C = { hood: '#8b6cf2', hood2: '#6f53d8', ear: '#ffadd0', face: '#ffe2c8', hair: '#2c2244', eye: '#1c1630', blush: 'rgba(255,128,150,.55)', mouth: '#9a2f4c', tongue: '#ff8fa6', pants: '#363b63', shoe: '#f4f3fb', sole: '#c6c4dc', hand: '#ffe2c8' };
   const mk = draw => { const c = imCanvas(S0, S0), x = c.getContext('2d'); x.lineJoin = 'round'; x.lineCap = 'round'; draw(x); return c; };
@@ -484,7 +471,7 @@ function pupSample() {
   const mouth = mk(x => { x.strokeStyle = C.mouth; x.lineWidth = 8; x.beginPath(); x.moveTo(518, 494); x.quadraticCurveTo(540, 512, 562, 494); x.stroke(); });
   const mouthOpen = mk(x => { x.fillStyle = C.mouth; x.beginPath(); x.moveTo(506, 488); x.quadraticCurveTo(540, 492, 574, 488); x.quadraticCurveTo(570, 538, 540, 540); x.quadraticCurveTo(510, 538, 506, 488); x.fill(); x.fillStyle = C.tongue; x.beginPath(); x.ellipse(540, 526, 18, 10, 0, 0, Math.PI * 2); x.fill(); });
   const [W, H] = pupWH(), k = Math.min(W, H) / S0 * 0.98, ox = (W - S0 * k) / 2, oy = (H - S0 * k) / 2 + (H > W ? H * 0.04 : 0);
-  const part = (name, role, c, pivot, c2) => {                 // pivot in 1080-stage coordinates; c2 = a second drawing (same frame)
+  const part = (name, role, c, pivot, c2) => {
     let tr = pupTrim(c); if (c2) { const t2 = pupTrim(c2); const x0 = Math.min(tr.x0, t2.x0), y0 = Math.min(tr.y0, t2.y0), x1 = Math.max(tr.x0 + tr.c.width, t2.x0 + t2.c.width), y1 = Math.max(tr.y0 + tr.c.height, t2.y0 + t2.c.height); tr = { x0, y0, w: x1 - x0, h: y1 - y0 }; } else tr = { x0: tr.x0, y0: tr.y0, w: tr.c.width, h: tr.c.height };
     const crop = src => { const cc = imCanvas(tr.w * k, tr.h * k); cc.getContext('2d').drawImage(src, -tr.x0 * k, -tr.y0 * k, S0 * k, S0 * k); return cc; };
     const p = { id: 'p' + (++PUP.seq), name, role, parent: null, img: pupAddImg(crop(c)), alt: c2 ? pupAddImg(crop(c2)) : null, w8: 1, hide: false, x: ox + pivot[0] * k, y: oy + pivot[1] * k };
@@ -501,32 +488,30 @@ $('#pup-sample').onclick = () => {
   pupUI(); pupDirty(); pupPlay(true); pupMsg('Try the presets on the right, or open Poses to animate it your own way.');
 };
 
-/* ---------- cutting a whole picture into parts */
 async function pupCut(loop) {
   const P = pupPart(PUP.sel); if (!P || PUP.busy) return; const src = PUP.img[P.img]; if (!src) return;
-  const ox = P.x - P.px, oy = P.y - P.py;                    // Build shows the parts at rest: image pixel = stage point - (pivot place - pivot)
+  const ox = P.x - P.px, oy = P.y - P.py;
   const poly = loop.map(q => ({ x: q.x - ox, y: q.y - oy }));
   const w = src.width, h = src.height, m = imCanvas(w, h), mx = m.getContext('2d');
   mx.beginPath(); poly.forEach((q, i) => i ? mx.lineTo(q.x, q.y) : mx.moveTo(q.x, q.y)); mx.closePath(); mx.fillStyle = '#fff'; mx.fill();
-  mx.globalCompositeOperation = 'destination-in'; mx.drawImage(src, 0, 0);          // the loop AND the picture's own pixels
+  mx.globalCompositeOperation = 'destination-in'; mx.drawImage(src, 0, 0);
   const pc0 = imCanvas(w, h), px2 = pc0.getContext('2d'); px2.drawImage(src, 0, 0); px2.globalCompositeOperation = 'destination-in'; px2.drawImage(m, 0, 0);
   const tr = pupTrim(pc0); if (!tr || tr.c.width < 4 || tr.c.height < 4) { pupMsg('The loop has nothing of the picture inside it.'); return; }
   PUP.busy = true; $('#pup-st').textContent = T('Painting in the gap…');
   let rest = null, piece = tr, best = null, extP = null;
-  try {                                                    // the server lifts the shapes inside the loop, fills what was behind them and finds the joint
+  try {
     const lm = imCanvas(w, h), lx = lm.getContext('2d'); lx.beginPath(); poly.forEach((q, i) => i ? lx.lineTo(q.x, q.y) : lx.moveTo(q.x, q.y)); lx.closePath(); lx.fillStyle = '#fff'; lx.fill();
     const fd = new FormData(); fd.append('file', await new Promise(r => src.toBlob(r, 'image/png')), 'part.png'); fd.append('mask', await new Promise(r => lm.toBlob(r, 'image/png')), 'mask.png');
     const r = await fetch('/api/pup/cut', { method: 'POST', body: fd }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
     const ld = async u => { const bm = await createImageBitmap(await (await fetch(u)).blob()), c = imCanvas(w, h); c.getContext('2d').drawImage(bm, 0, 0, w, h); return c; };
     rest = await ld(j.rest); const pt = pupTrim(await ld(j.piece)); if (pt) piece = pt;
-    if (j.ext) extP = pupTrim(await ld(j.ext));          // the same limb with a hidden bit past the cut (used when it goes under its parent)
+    if (j.ext) extP = pupTrim(await ld(j.ext));
     if (j.joint) best = { x: j.joint[0], y: j.joint[1] };
-  } catch (err) {                                          // without the server: the loop as drawn, the gap simply stays open
+  } catch (err) {
     rest = imCanvas(w, h); const rx = rest.getContext('2d'); rx.drawImage(src, 0, 0); rx.globalCompositeOperation = 'destination-out'; rx.drawImage(m, 0, 0);
   }
   PUP.busy = false; $('#pup-st').textContent = '';
   pupPush();
-  // no clear cut line (the whole limb was inside the loop): the joint is the loop point that lies deepest in what is left
   const ra = rest.getContext('2d').getImageData(0, 0, w, h).data, cx0 = piece.x0 + piece.c.width / 2, cy0 = piece.y0 + piece.c.height / 2;
   let bd = -1, scx = 0, scy = 0, sn = 0;
   for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) if (ra[(y * w + x) * 4 + 3] > 128) { scx += x; scy += y; sn++; }
@@ -534,20 +519,18 @@ async function pupCut(loop) {
   if (!best) for (const q of poly) { const ix = Math.round(q.x), iy = Math.round(q.y); if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue; if (ra[(iy * w + ix) * 4 + 3] < 128) continue;
     const dd = -Math.hypot(q.x - mcx, q.y - mcy); if (best == null || dd > bd) { bd = dd; best = q; } }
   if (!best) { let bx = 0, by = 0; for (const q of poly) { bx += q.x; by += q.y; } best = { x: bx / poly.length, y: by / poly.length }; const dx = mcx - best.x, dy = mcy - best.y, L = Math.hypot(dx, dy) || 1; best = { x: best.x + dx / L * Math.min(piece.c.width, piece.c.height) * 0.35, y: best.y + dy / L * Math.min(piece.c.width, piece.c.height) * 0.35 }; }
-  // its role, from where it sits on the picture
-  // its role, from which way it hangs off its joint and how high the joint sits on the picture as it was
   const sa = src.getContext('2d').getImageData(0, 0, w, h).data; let y0r = h, y1r = 0;
   for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 6) if (sa[(y * w + x) * 4 + 3] > 128) { if (y < y0r) y0r = y; if (y > y1r) y1r = y; }
   const jr = (best.y - y0r) / Math.max(1, y1r - y0r), rx = (cx0 - mcx) / w, side = rx < 0 ? 'L' : 'R';
   const ddx = cx0 - best.x, ddy = cy0 - best.y, dl = Math.hypot(ddx, ddy) || 1;
   const role = ddy < -0.5 * dl && jr < 0.5 ? 'head' : ddy > 0.5 * dl && jr > 0.35 && piece.y0 + piece.c.height >= y1r - 0.1 * (y1r - y0r) ? 'leg' + side : 'arm' + side;
   const name = T(Object.fromEntries(PUP_ROLES)[role] || 'Part');
-  const under = /^leg/.test(role) && extP, pic = under ? extP : piece;          // legs go under the body (a skirt, a coat), with their hidden top
+  const under = /^leg/.test(role) && extP, pic = under ? extP : piece;
   const len = Math.hypot(piece.c.width, piece.c.height), stH = Math.min(...pupWH());
-  const w8 = /^(arm|leg)/.test(role) ? Math.round(Math.max(0.4, Math.min(1, 0.26 * stH / Math.max(1, len))) * 100) / 100 : 1;   // long limbs swing less, so they don't fly about
+  const w8 = /^(arm|leg)/.test(role) ? Math.round(Math.max(0.4, Math.min(1, 0.26 * stH / Math.max(1, len))) * 100) / 100 : 1;
   const np = { id: 'p' + (++PUP.seq), name, role, parent: P.id, img: pupAddImg(pic.c), alt: null, w8, hide: false,
     px: best.x - pic.x0, py: best.y - pic.y0, x: ox + best.x, y: oy + best.y };
-  if (/^leg/.test(role) && !P.parent) {                   // both legs off: the body turns and curves from its hips, not from the old floor
+  if (/^leg/.test(role) && !P.parent) {
     let b1 = 0, b0 = h; for (let y = 0; y < h; y += 2) { let c = 0; for (let x = 0; x < w; x += 2) if (ra[(y * w + x) * 4 + 3] > 128) c++; if (c > 3) { b1 = y; if (y < b0) b0 = y; } }
     if (P.py > b1 - 2 && b1 > b0) { const yy = b1 - 0.1 * (b1 - b0); let sx = 0, c = 0; for (let y = Math.round(yy) - 6; y < yy + 6; y += 2) for (let x = 0; x < w; x += 2) if (ra[(y * w + x) * 4 + 3] > 128) { sx += x; c++; } if (c) { P.px = sx / c; P.py = yy; P.x = ox + P.px; P.y = oy + P.py; } }
   }
@@ -570,7 +553,6 @@ async function pupRemoveBg(p) {
   PUP.busy = false; if ($('#pup-st').textContent.startsWith(T('Finding'))) $('#pup-st').textContent = '';
 }
 
-/* ---------- the panels */
 function pupMsg(s) { $('#pup-st').textContent = s || ''; if (s) toast(s, 'ok'); }
 function pupList() {
   $('#pup-n').textContent = PUP.parts.length + ' part' + (PUP.parts.length === 1 ? '' : 's');
@@ -585,7 +567,7 @@ $('#pup-list').addEventListener('click', e => {
 });
 $('#pup-list').addEventListener('dragstart', e => { const r = e.target.closest('.pup-row'); if (!r) return; e.dataTransfer.setData('text/pup', r.dataset.id); e.dataTransfer.effectAllowed = 'link'; });
 $('#pup-list').addEventListener('dragover', e => { if (![...e.dataTransfer.types].includes('text/pup')) return; e.preventDefault(); document.querySelectorAll('#pup-list .over').forEach(x => x.classList.remove('over')); const r = e.target.closest('.pup-row'); if (r) r.classList.add('over'); });
-$('#pup-list').addEventListener('drop', e => {          // a part dropped on another hangs on it; dropped on empty space it stands alone
+$('#pup-list').addEventListener('drop', e => {
   const id = e.dataTransfer.getData('text/pup'); if (!id) return; e.preventDefault(); document.querySelectorAll('#pup-list .over').forEach(x => x.classList.remove('over'));
   const p = pupPart(id), r = e.target.closest('.pup-row'), to = r && pupPart(r.dataset.id); if (!p || to === p) return;
   if (to && pupDescend(p.id).includes(to)) { pupMsg('A part cannot hang on one of its own parts.'); return; }
@@ -674,7 +656,7 @@ function pupPosesUI() {
   $('#pp-over').value = PUP.P.over; $('#pp-over-v').textContent = PUP.P.over; $('#pp-ik').checked = PUP.P.ik; $('#pp-ghost').checked = PUP.P.ghost;
   const L = pupLen(); $('#pp-tot').textContent = Q.length < 2 ? '' : pupSec(L) + ' · ' + Math.round(L * 100) / 100 + ' ' + T('beats');
 }
-function pupThumbs() {                 // the little pictures on the pose cards
+function pupThumbs() {
   clearTimeout(PUP.thT); PUP.thT = setTimeout(() => {
     if (PUP.mode !== 'poses' || PUP.playing) return; const [W, H] = pupWH(), f = imCanvas(W, H), fx = f.getContext('2d');
     PUP.th = PUP.poses.map((_, i) => { PUP.still = i; pupDraw(fx, W, H, 0, false, true); PUP.still = null; const t = imCanvas(104, 104), k = Math.min(104 / W, 104 / H), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(f, (104 - W * k) / 2, (104 - H * k) / 2, W * k, H * k); return t; });
@@ -713,7 +695,7 @@ $('#pup-tap').onclick = () => {
 };
 $('#pup-song').onchange = e => { PUP.song = e.target.checked; if (PUP.song && S.an) { PUP.bpm = S.an.bpm; } if (!PUP.song && typeof audio !== 'undefined') audio.pause(); pupBounceUI(); pupDirty(); if (PUP.playing) pupPlay(true); };
 $('#pup-len').onclick = e => { const b = e.target.closest('button'); if (!b) return; pupPush(); PUP.len = +b.dataset.v; for (const id in PUP.keys) PUP.keys[id] = PUP.keys[id].filter(k => k.b < PUP.len); pupBounceUI(); pupDirty(); };
-$('#pup-shape').onclick = e => {              // a new shape: everything keeps its place relative to the middle
+$('#pup-shape').onclick = e => {
   const b = e.target.closest('button'); if (!b || b.dataset.s === PUP.shape) return; pupPush(); const [W0, H0] = pupWH(); PUP.shape = b.dataset.s; const [W1, H1] = pupWH();
   for (const p of PUP.parts) { p.x += (W1 - W0) / 2; p.y += (H1 - H0) / 2; } pupBounceUI(); pupDirty();
 };
@@ -726,13 +708,12 @@ $('#pup-shc').oninput = e => { PUP.bg.sc = e.target.value; pupDirty(); };
 $('#pup-shpop').onchange = e => { pupPush(); PUP.bg.pop = e.target.checked; pupDirty(); };
 $('#pup-play').onclick = () => pupPlay();
 
-/* ---------- the loop into a clip */
 async function pupBake(to) {
   if (PUP.busy) return; if (!PUP.parts.length) { pupMsg('Add a character first.'); return; }
   PUP.busy = true; pupPlay(false); const btns = ['#pup-save', '#pup-totl', '#pup-tobs'].map(s => $(s)); btns.forEach(b => b.disabled = true);
   try {
     const [W, H] = pupWH(), L = pupLen(), dur = L * 60 / PUP.bpm, N = Math.max(2, Math.round(dur * 60)), alpha = PUP.bg.k === 'none';
-    const cv = imCanvas(W, H), x = cv.getContext('2d', { willReadFrequently: true });      // every frame is read back: kept off the graphics card this is three times as fast
+    const cv = imCanvas(W, H), x = cv.getContext('2d', { willReadFrequently: true });
     const { id } = await (await fetch('/api/bake/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: N, alpha, fps: 60 }) })).json();
     const sends = [];
     for (let i = 0; i < N; i++) {
@@ -745,15 +726,14 @@ async function pupBake(to) {
     await Promise.all(sends); $('#pup-st').textContent = T('Making the clip…');
     const j = await (await fetch(`/api/bake/${id}/done`, { method: 'POST' })).json(); if (!j.url) throw new Error(j.error || 'failed');
     const blob = await (await fetch(j.url)).blob(), name = `Puppet ${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.${alpha ? 'mov' : 'mp4'}`, file = new File([blob], name, { type: alpha ? 'video/quicktime' : 'video/mp4' });
-    if (to === 'tl') { tlImport([file]); pupMsg(`The loop (${Math.round(L * 100) / 100} beats, ${PUP.bpm} BPM) is in the Timeline's Project panel. It loops: put it at a beat and stretch it as long as you like.`); }
-    else if (to === 'bs') { addToBin(file); pupMsg(`The loop (${Math.round(L * 100) / 100} beats, ${PUP.bpm} BPM) is in Beat Sync's bin: use it as a cut or as an overlay layer${alpha ? ' (it is see-through)' : ''}.`); }
+    if (to === 'tl') { tlImport([file]); pupMsg('The loop is in the Timeline. It repeats, so stretch it as long as you like.'); }
+    else if (to === 'bs') { addToBin(file); pupMsg('The loop is in Beat Sync, with your clips.'); }
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); pupMsg('Saved: ' + name); }
   } catch (err) { pupMsg('The clip could not be made: ' + (err.message || err)); }
   PUP.busy = false; btns.forEach(b => b.disabled = false);
 }
 $('#pup-save').onclick = () => pupBake('file'); $('#pup-totl').onclick = () => pupBake('tl'); $('#pup-tobs').onclick = () => pupBake('bs');
 
-/* ---------- kept between sessions (this PC's browser storage: the parts as PNG) */
 function pupDirty() { clearTimeout(PUP.saveT); PUP.saveT = setTimeout(pupStore, 900); }
 function pupDB() { return new Promise((res, rej) => { const r = indexedDB.open('kiru-puppet', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function pupStore() {

@@ -8,6 +8,7 @@ import uuid
 
 from flask import jsonify, request
 
+from .video_colors import clip_in, FINISH, fix_inputs
 from . import config
 from .config import app, FLASH_FRAMES, FPS, HEAVY_ZOOM, log, PULSE_FRAMES, PULSE_ZOOM, SONGS, UPLOAD_DIR, WORK_DIR
 from .helpers import _fnum, err, NO_WINDOW
@@ -16,17 +17,13 @@ from .render import (
     bflash_sigma, bflash_white, bs_free_picture, C3D_PAD, cam_lens, CAM_TYPES, cam_window, card_art,
     card_layout, card_plate, co_edge, DECODER_THREADS, FADE_ALPHA, fill_filter, FLICKER_ALPHA, loop_from,
     mo_expr, mo_filters, MOTION, MULTI, OV_MB_A, ov_mb_k, OV_SHADOW_DX, OV_SHADOW_DY, OV_SHADOW_PAD,
-    OV_SHADOW_SIGMA, ov_turned, pane_geometry, parse_topt, punch_ease_expr, PUNCH_ZOOM, SEEK_MARGIN, SHAPE_BASE,
+    OV_SHADOW_SIGMA, ov_turned, pane_fill, pane_geometry, parse_topt, punch_ease_expr, PUNCH_ZOOM, SEEK_MARGIN, SHAPE_BASE,
     SLIDES, TR3, tr_parse, XFADE)
 from .transitions import (
     _GCTX, clip_offset, curve_table, cut_fx_chain, flash_frames, glitch_half, gov_layers, MOTION_LEVELS,
     punch_len, retime, section_windows, SHAKE_FRAMES, SLAM_FRAMES, SLAM_LIGHT, SLAM_RGB, SLIDE_LEVELS,
     SLOWMO_ZOOM, spark_layers, THUMP_BLUR_W, THUMP_LEVELS, time_map, TLEN_DEFAULT, tr3_graph, ZSYNC_ZOOM)
 
-# ---------------------------------------------------------------------------
-# Audio Visualizer overlay: the song's spectrum, worked out once per frame; the page draws it live from these numbers and
-# the render draws the same shapes into a transparent video that is laid over the edit.
-# ---------------------------------------------------------------------------
 VIS_BANDS, VIS_WAVE = 48, 96
 _VIS_DATA, _VIS_FILES = {}, {}
 
@@ -56,10 +53,10 @@ def vis_data(path, start, frames):
         mag = np.abs(np.fft.rfft(seg * hann))
         B[n] = [float(np.sqrt(np.mean(mag[a:b] ** 2))) for a, b in zip(lo, hi)]
         Wv[n] = seg[pick]
-    B *= np.linspace(0.6, 2.4, VIS_BANDS, dtype=np.float32)            # (the top of the spectrum is always quieter: lifted so it moves too)
+    B *= np.linspace(0.6, 2.4, VIS_BANDS, dtype=np.float32)
     ref = float(np.percentile(B, 97)) or 1.0
     B = np.clip(B / ref, 0, 1) ** 0.75
-    for n in range(1, frames):                                        # bars fall back slowly instead of flickering
+    for n in range(1, frames):
         B[n] = np.maximum(B[n], B[n - 1] * 0.80)
     pk = float(np.percentile(np.abs(Wv), 99.5)) or 1.0
     Wv = np.clip(Wv / pk * 0.5 + 0.5, 0, 1)
@@ -165,8 +162,8 @@ def beat_thumps(secs, trans, pulse, total, frame0=0):
     """The thumps on the finished edit (cuts + transitions + overlays): zoom terms, Flicker / Fade Out shades,
     heavy-beat flash frames. Each beat belongs to one cut and only acts while that cut is on screen."""
     terms, shade, flashes = [], {}, []
-    pulse["_rot"], pulse["_rgb"], pulse["_slam"] = [], {}, []             # Slam: tilt terms, colour split {px: frames}, blur [(frame, amount)]
-    pulse["_shx"], pulse["_shy"], pulse["_spark"] = [], [], []          # Screen Shake (shift terms) and Sparkle Burst (frames) of this graph
+    pulse["_rot"], pulse["_rgb"], pulse["_slam"] = [], {}, []
+    pulse["_shx"], pulse["_shy"], pulse["_spark"] = [], [], []
     if not (pulse["on"] and pulse["intensity"] > 0):
         return terms, shade, flashes
     I = pulse["intensity"]
@@ -182,7 +179,7 @@ def beat_thumps(secs, trans, pulse, total, frame0=0):
                 if inside(k):
                     pulse["_spark"].append(cf0 + k)
                 continue
-            if kind == "shake":                         # a short, dying shake: the picture is pushed in a little so its edges stay out of sight
+            if kind == "shake":
                 G = cf0 + k
                 on = f"between(in-({G}),0,{SHAKE_FRAMES - 1})*between(in,{max(0, cf0)},{cf0 + L - 1})"
                 terms.append(f"{0.05 * I * st:.4f}*{on}")
@@ -233,6 +230,68 @@ def same_size(clip, mask, pic, mask_out, pic_out):
     return [f"[{mask}]scale={w}:{h}:flags=bicubic,setsar=1[{mask_out}]", f"[{pic}]scale={w}:{h}:flags=bicubic,setsar=1[{pic_out}]"]
 
 
+def watermark_look(chains, cur, wm, inputs, n_in, frame0, total, whole):
+    """A watermark made out of the video behind it: cut the spot out, bend / blend it with the ready pictures
+    (the same steps as wmPaint in the preview), put it back."""
+    A = wm["art"]
+    w, h, T0, TOT = A["w"], A["h"], frame0 / FPS, whole / FPS
+    W, H = config.OUTPUT_W, config.OUTPUT_H
+    x, y = str(A["x"]), str(A["y"])
+    k = 1
+    if A["mv"] == "hop":
+        q = f"floor(mod((n+{frame0})/{FPS},16)/4)"
+        x = f"if(between({q},1,2),{W - w - 40},40)"
+        y = f"if(lte({q},1),{H - h - 30},30)"
+    elif A["mv"] == "drift":
+        tri = lambda d, o: f"(1-abs(mod((n+{frame0})/{FPS}/{d}+{o},2)-1))"
+        x = f"floor(40+{W - w - 80}*{tri(13, 0.2)}+0.5)"
+        y = f"floor(30+{H - h - 60}*{tri(9.1, 0.75)}+0.5)"
+    pad = 0
+    if not A["mv"] in ("hop", "drift"):
+        pad = max(0, -A["x"], -A["y"], A["x"] + w - W, A["y"] + h - H)
+        pad += pad % 2
+        x, y = str(A["x"] + pad), str(A["y"] + pad)
+    src = f"{cur}settb=1/{FPS},setpts=N,format=gbrp" + (f",pad={W + 2 * pad}:{H + 2 * pad}:{pad}:{pad}" if pad else "")
+    chains.append(src + ",split[wmb][wmc]")
+    chains.append(f"[wmc]crop={w}:{h}:x='{x}':y='{y}'[wm0]")
+    at = "[wm0]"
+    for i, l in enumerate(A["layers"]):
+        idx = n_in[0]
+        n_in[0] += 1
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-start_number", "0", "-t", f"{(total + l['n']) / FPS + 1:.4f}", "-i", l["seq"]])
+        pic = f"[{idx}:v]trim=start_frame={frame0 % l['n']},settb=1/{FPS},setpts=N"
+        o = f"[wmo{i}]"
+        if l["m"] == "glass":
+            one = lambda c: "colorchannelmixer=" + ":".join(f"{a}{b}={1 if b == c else 0}" for a in "rgb" for b in "rgb")
+            chains.append(f"{pic},format=gbrp,split=3[wx{i}][wy{i}][wk{i}]")
+            chains.append(f"[wx{i}]{one('r')}[wx{i}a];[wy{i}]{one('g')}[wy{i}a];[wk{i}]{one('b')}[wk{i}a]")
+            chains.append(f"{at}split[wp{i}][wq{i}]")
+            bl = f",gblur=sigma={l['blur']:.2f}" if l["blur"] > 0.35 else ""
+            chains.append(f"[wq{i}][wx{i}a][wy{i}a]displace=edge=smear{bl}[wr{i}]")
+            chains.append(f"[wp{i}][wr{i}][wk{i}a]maskedmerge{o}")
+        elif l["m"] == "normal":
+            chains.append(f"{pic},format=gbrap[wx{i}];{at}[wx{i}]overlay=0:0:format=gbrp:eof_action=repeat:shortest=0,format=gbrp{o}")
+        else:
+            chains.append(f"{pic},format=gbrp[wx{i}];{at}[wx{i}]blend=all_mode={l['m']}:shortest=1{o}")
+        at = o
+    g = f"((N+{frame0})/{FPS})"
+    a = f"{wm['opacity']:.3f}*clip({g},0,1)*clip({TOT:.4f}-{g},0,1)"
+    if A["mv"] == "hop":
+        a += f"*clip(min(mod({g},4)/0.4,(4-mod({g},4))/0.4),0,1)"
+    elif A["mv"] == "breathe":
+        a += f"*(0.74+0.26*cos(PI*{g}/2))"
+    elif A["mv"] == "flick":
+        u = f"mod({g},4)"
+        for s0, s1, v in ((0, .06, .25), (.1, .13, .4), (1.7, 1.74, .3), (1.8, 1.86, .55), (3.1, 3.13, .35)):
+            a += f"*(1-{1 - v:.2f}*gte({u},{s0})*lt({u},{s1}))"
+    chains.append(f"{at}split[wma][wmd]")
+    chains.append(f"[wmd]crop=16:16:0:0,format=gray,geq=lum='255*{a}',scale={w}:{h}:flags=neighbor[wmm]")
+    chains.append("[wma][wmm]alphamerge,format=gbrap[wmi]")
+    end = f",crop={W}:{H}:{pad}:{pad}" if pad else ""
+    chains.append(f"[wmb][wmi]overlay=x='{x}':y='{y}':format=gbrp:eof_action=repeat:shortest=0{end},format=yuv420p[wmout]")
+    return "[wmout]"
+
+
 def build_video_graph(secs, trans, pulse, frame0=0):
     """Inputs (relative to UPLOAD_DIR) + filter chains ending in [vout].
 
@@ -256,12 +315,11 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         cs = cs_global
         cv, blend = (own.get("curve"), own.get("blend", False)) if own else (_cv, _blend)
         if clip["duration"] > 0.1:
-            cs = cs % clip["duration"]               # clips loop when they run out
+            cs = cs % clip["duration"]
         s0 = max(0.0, cs - SEEK_MARGIN)
         ctab = curve_table(dict(cv, L=cv.get("L", L)), L) if cv else None
         need = ctab[1][-1] if ctab else L * sp / FPS
         if clip["duration"] > 0.1 and (ctab or (pulse.get("flow") and pulse.get("smooth", True) and blend)):
-            # Optical flow: the slow frames are built along the motion (flow_retime), then played 1:1
             if ctab:
                 offs = [ctab[1][k] for k in range(L)]
             else:
@@ -270,8 +328,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             v0 = clip.get("v0", 0)
             loops = cs + offs[-1] >= clip["duration"] - 0.02
             if ctab or not loops:
-                # (a speed graph always goes this way, with real / mixed / new frames: as a filter it became a formula with
-                #  hundreds of terms, worked out for every frame, that FFmpeg took minutes over or gave up on)
                 src = clip["path"] if os.path.isabs(clip["path"]) else os.path.join(UPLOAD_DIR, os.path.basename(clip["path"]))
                 how = "step" if not (blend and pulse.get("smooth", True)) else "flow" if pulse.get("flow") else "blend"
                 fp = retime(src, v0, clip["duration"], [cs + o for o in offs], clip.get("fps", 30.0), how)
@@ -284,10 +340,8 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                        "-t", f"{cs - s0 + need + 1.0:.6f}", "-i", os.path.basename(clip["path"])])
         idx = n_in[0]
         n_in[0] += 1
-        off = cs - s0 + 0.001        # +1 ms: a frame landing exactly on a sample time counts as "at or before"
+        off = cs - s0 + 0.001
         if ctab:
-            # Speed Graph: exact per-frame mapping. Source time O[k] is on screen at output frame k;
-            # between frames it is linear, so output frame k shows the latest source frame <= O[k].
             r, O = ctab
             u = f"(PTS*TB-{off:.6f})"
             terms = [f"lt({u},{O[1]:.6f})*({u}/{r[0]:.6f})"]
@@ -306,10 +360,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             shift = f"setpts=PTS-{off:.6f}/TB"
         else:
             shift = f"setpts=(PTS-{off:.6f}/TB)/{sp:.6f}"
-        # slow motion (speed < 1 or a Slow-mo window): blend neighbouring frames instead of repeating them
         slow = pulse.get("smooth", True) and blend
-        # (framerate's output frame n is the blend at input time (n+1)/fps, so delay its input by one frame:
-        #  blended frames then sit exactly where the frame-picking rule puts them)
         pick = f"setpts=PTS+{1 / FPS:.9f}/TB,framerate=fps={FPS}" if slow else f"fps={FPS}:round=up"
         return f"[{idx}:v]{shift},{pick},trim=start=0,setpts=PTS-STARTPTS"
 
@@ -317,17 +368,13 @@ def build_video_graph(secs, trans, pulse, frame0=0):
 
     for i, s in enumerate(secs):
         tin, tout, slow_in, slow_out = section_windows(secs, trans, i)
-        # clip covers its section plus half of each neighbouring transition
         L = (s["f1"] - s["f0"]) + tin // 2 + tout // 2
-        sp = s.get("speed", 1.0)                     # manual speed / Sync to cut
+        sp = s.get("speed", 1.0)
         tm = (sp, L, tin, tout, slow_in, slow_out)
         cv = _cv = s.get("curve")
-        # decided on the WHOLE edit (before chunking), so a chunk that starts mid-cut blends the same way
         _blend = s.get("blend", sp < 0.99 or bool(cv and min(cv["v"]) < 0.99)) and not s.get("bgr") and not s.get("co")
         multi = s.get("layout") in MULTI
         if multi:
-            # Triptych / Duo: panes side by side; Split (9:16): top + bottom. Each pane has its own fill, mirror,
-            # zoom/pan, start and sound; ONE clip from here on
             widths, gap = pane_geometry(s)
             vert = s.get("layout") == "split"
             npn = len(s["panes"])
@@ -335,23 +382,20 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 pw, ph = (config.OUTPUT_W, widths[k]) if vert else (widths[k], config.OUTPUT_H)
                 if p:
                     ptm = (p["speed"],) + tm[1:] if p.get("own") else tm
-                    ch = (source(p["clip"], p.get("clipStart", s["clipStart"]), *ptm, own=p if p.get("own") else None) + "," + fill_filter(p["fill"], pw, ph, p.get("off"))
-                          + (",hflip" if p.get("mirror") else "") + "," + hold(L))
-                    ptf = transform_fx(p.get("tf"), L, pw, ph)             # zoom / pan inside this pane only
+                    ch = (source(p["clip"], p.get("clipStart", s["clipStart"]), *ptm, own=p if p.get("own") else None) + "," + pane_fill(p, pw, ph) + "," + hold(L))
+                    ptf = transform_fx(p.get("tf"), L, pw, ph)
                     if ptf:
                         ch += "," + ptf + f",trim=end_frame={L},setpts=PTS-STARTPTS"
                 else:
                     ch = (f"color=c=black:s={pw}x{ph}:r={FPS}:d={L / FPS + 0.5:.4f},"
                           f"trim=end_frame={L},setpts=PTS-STARTPTS")
-                if gap and k < npn - 1 and not vert:    # gap to the right of every pane but the last
+                if gap and k < npn - 1 and not vert:
                     ch += f",pad={pw + gap}:{ph}:0:0:black"
                 chains.append(ch + f",format=yuv420p,settb=1/{FPS},setpts=N[p{i}_{k}]")
-            chains.append("".join(f"[p{i}_{k}]" for k in range(npn)) + f"{'vstack' if vert else 'hstack'}=inputs={npn},setsar=1,"     # (re-stamp: fps right after a stack drops the last frame)
+            chains.append("".join(f"[p{i}_{k}]" for k in range(npn)) + f"{'vstack' if vert else 'hstack'}=inputs={npn},setsar=1,"
                           f"setpts=N/{FPS}/TB,fps={FPS}[c{i}]")
             c = [f"[c{i}]setpts=PTS-STARTPTS"]
         elif s.get("co") and s.get("bgr") and not s.get("card"):
-            # Cut-out / Silhouette Animator: the subject on its own layer (cut-out or flat silhouette, with a glow), moved by the
-            # cut's Animation over a background made from the same shot; on the reveal beat the real shot comes back with a flash
             co, bgr = s["co"], s["bgr"]
             tbs = f"settb=1/{FPS},setpts=N"
             KO = f"(floor(t*{FPS}+0.5)+{s.get('kof', 0)})"
@@ -366,7 +410,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 sil = f",lutrgb=r={r_}:g={g_}:b={b_}"
             chains.append(f"[cos2{i}][com2{i}]alphamerge,format=rgba,{ff},format=rgba,{hold(L)}{sil},{tbs}[cof{i}]")
             cur = f"[cof{i}]"
-            if co.get("edge"):                         # outline / splatter under the subject (= coEdge in the page)
+            if co.get("edge"):
                 cur = co_edge(cur, co, L, inputs, n_in, chains, f"coe{i}")
             if co["gs"] > 0.3:
                 chains.append(f"{cur}split[cof{i}a][cof{i}b]")
@@ -375,7 +419,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 chains.append(f"[coc{i}][cog{i}]alphamerge,{tbs}[coG{i}]")
                 chains.append(f"[coG{i}][cof{i}a]overlay=format=auto,{tbs}[col{i}]")
                 cur = f"[col{i}]"
-            if co["behind"] == "shot":                 # Depth: the shot itself stays behind; layers marked "behind the subject" go in between
+            if co["behind"] == "shot":
                 chains.append(f"[cbg{i}]format=rgba,{tbs}[cbk{i}]")
             elif co["behind"] in ("blur", "dim"):
                 sw, sh_ = max(2, config.OUTPUT_W // 8 * 2 // 2), max(2, config.OUTPUT_H // 8 * 2 // 2)
@@ -387,7 +431,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 chains.append(f"[cbg{i}]nullsink")
                 chains.append(f"color=c={colr}:s={config.OUTPUT_W}x{config.OUTPUT_H}:r={FPS}:d={L / FPS + 1:.4f},trim=end_frame={L},format=rgba,{tbs}[cbk{i}]")
             bh_ = [o_ for o_ in (pulse.get("govs") or []) if o_.get("behind")]
-            if bh_:                                    # Depth: the song-wide layers set "behind the subject", between the background and the subject
+            if bh_:
                 lb_ = gov_layers(f"[cbk{i}]", chains, inputs, n_in, bh_, frame0 + s["f0"] - tin // 2, L,
                                  pulse.get("tag") or os.path.join(WORK_DIR, "x"), pre=f"b{i}_")
                 chains.append(f"{lb_}format=rgba,{tbs}[cbz{i}]")
@@ -397,17 +441,15 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append(f"{cur}null{mf},{tbs}[coa{i}]")
             chains.append(f"[cbk{i}{'x' if bh_ else ''}][coa{i}]overlay=x='{config.OUTPUT_W // 2}+({mx})-overlay_w/2':y='{config.OUTPUT_H // 2}+({my})-overlay_h/2':"
                           f"enable='{men}':eof_action=pass:format=auto,{tbs}[cov{i}]")
-            if co["rv"] >= 0:                          # the reveal: the real shot, with a flash on its first two frames
+            if co["rv"] >= 0:
                 chains.append(f"[cov{i}][cop{i}]overlay=format=auto:enable='gte({KO},{co['rv']})',"
                               f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=fill:enable='eq({KO},{co['rv']})',"
                               f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.45:t=fill:enable='eq({KO},{co['rv'] + 1})',format=yuv420p[cdo{i}]")
             else:
                 chains.append(f"[cop{i}]nullsink")
                 chains.append(f"[cov{i}]format=yuv420p[cdo{i}]")
-            c = [f"[cdo{i}]trim=end_frame={L},setpts=PTS-STARTPTS"]          # (no motion-blur mix here: the cut-out stays crisp, as in the preview)
+            c = [f"[cdo{i}]trim=end_frame={L},setpts=PTS-STARTPTS"]
         elif s.get("bgr"):
-            # background removal: the clip and its matte with the same timing -> alpha -> fill / zoom ->
-            # over the chosen background (before the effects, overlays and thumps)
             bgr = s["bgr"]
             chains.append(source(s["clip"], s["clipStart"], *tm) + f"[bgs{i}]")
             chains.append(source(bgr["matte"], s["clipStart"], *tm) + "," + bgr_matte_filters(bgr) + f"[bgm{i}]")
@@ -419,13 +461,12 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append(f"{bg}settb=1/{FPS},setpts=N[bgb2{i}]")
             chains.append(f"[bgb2{i}][bgf{i}]overlay=format=auto,format=yuv420p,trim=end_frame={L},setpts=PTS-STARTPTS[bgo{i}]")
             c = [f"[bgo{i}]setpts=PTS-STARTPTS"]
-            ttf = transform_fx(s.get("tf"), L)            # zoom / pan: the whole cut (subject + background), like any cut
+            ttf = transform_fx(s.get("tf"), L)
             if ttf:
                 c += [ttf, f"trim=end_frame={L}", "setpts=PTS-STARTPTS"]
         elif s.get("mo") and not s.get("card") and not (s.get("co") and s.get("bgr")):
-            # a moving cut: the whole picture moves (with a card, the card moves instead) (and the zoom / pan is part of that picture), not a frame-sized cut-out of it
             Kb = ov_mb_k(s["mo"], config.OUTPUT_W, config.OUTPUT_H, L) if s["mo"].get("blur") else 1
-            if Kb > 1:                                 # Motion blur: the moving picture at Kb moments inside each frame, averaged - a smear as long as the move is fast
+            if Kb > 1:
                 chains.append(source(s["clip"], s["clipStart"], *tm) + f",split={Kb}" + "".join(f"[fbs{i}_{q}]" for q in range(Kb)))
                 for q in range(Kb):
                     chains.extend(bs_free_picture(s, L, f"[fbs{i}_{q}]null", f"{i}_{q}", dk=OV_MB_A * (q / (Kb - 1) - 0.5)))
@@ -442,8 +483,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         if tfx:
             c.append(tfx)
         if s.get("card"):
-            # Cards & Frames: the cut's picture (each pane of a Duo / Triptych / Split) on a card with a border and a shadow,
-            # over a background made from the same picture; the cut's Animation moves the cards (+ the tilt)
             cd = s["card"]
             if multi:
                 widths, gap = pane_geometry(s)
@@ -454,7 +493,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     pos += wk + (0 if vert else gap)
             else:
                 vert, rects = False, [(0, 0, config.OUTPUT_W, config.OUTPUT_H)]
-            ncd = 0 if cd["free"] else len(rects)      # Free cards: only the background is made here, every card is a layer of its own
+            ncd = 0 if cd["free"] else len(rects)
             lay = None if cd["free"] else card_layout(cd, ncd, vert, [r_[2] / r_[3] for r_ in rects])
             fpng, mpng, spng = card_art(cd, lay) if lay else (None, None, None)
             tbs = f"settb=1/{FPS},setpts=N"
@@ -471,13 +510,12 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             if cd["free"]:
                 chains.append(f"[cbk{i}]format=yuv420p[cdo{i}]")
                 c = [f"[cdo{i}]trim=end_frame={L},setpts=PTS-STARTPTS"]
-            elif cd.get("q3"):                         # 3D Layers: each card (and its shadow) drawn in perspective from the page's corners
+            elif cd.get("q3"):
                 q3 = cd["q3"]
                 kof = s.get("kof", 0)
                 KP = f"(on-1+{kof})" if kof else "(on-1)"
                 KO = f"(floor(t*{FPS}+0.5)+{kof})" if kof else f"floor(t*{FPS}+0.5)"
                 PD = C3D_PAD
-                # (the page sends top-left, top-right, bottom-right, bottom-left; FFmpeg's corners 2 / 3 are bottom-left / bottom-right)
                 persp = lambda Q: ":".join(f"{nm}='{mo_expr(Q[ci], KP)}'" for ci, nm in zip((0, 1, 2, 3, 6, 7, 4, 5), ("x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3")))
                 fr_src = fx2_input_png(fpng, L, inputs, n_in)
                 chains.append(f"{fr_src},format=rgba,{tbs},split={ncd}" + "".join(f"[cfr{i}_{k}]" for k in range(ncd)))
@@ -554,29 +592,26 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             if s.get("mo") and s["mo"].get("blur"):
                 c.append("tmix=frames=3:weights='1 2 1'")
         elif s.get("mo") and not free and not co_on:
-            # Animation of the cut's own picture: it slides / scales / turns / fades over black (its overlays stay put)
             mf, mx, my, men = mo_filters(s["mo"], config.OUTPUT_W, config.OUTPUT_H, s.get("kof", 0), L)
             chains.append(",".join(c) + f",format=rgba,settb=1/{FPS},setpts=N{mf}[mv{i}]")
             chains.append(f"color=c=black:s={config.OUTPUT_W}x{config.OUTPUT_H}:r={FPS}:d={L / FPS + 1:.4f},trim=end_frame={L},settb=1/{FPS},setpts=N[mb{i}]")
             chains.append(f"[mb{i}][mv{i}]overlay=x='{config.OUTPUT_W // 2}+({mx})-overlay_w/2':y='{config.OUTPUT_H // 2}+({my})-overlay_h/2':"
                           f"enable='{men}':eof_action=pass:format=auto,format=yuv420p[mo{i}]")
             c = [f"[mo{i}]trim=end_frame={L},setpts=PTS-STARTPTS"]
-            if s["mo"].get("blur"):                     # Motion Blur on a recorded / animated move: neighbouring frames are mixed, so only what moves smears
+            if s["mo"].get("blur"):
                 c.append("tmix=frames=3:weights='1 2 1'")
         if s.get("ovs"):
-            # Overlays: pictures / GIFs / videos composited onto the cut HERE, before the pulse zoom and the
-            # transitions, so the whole composite thumps, slides and spins as one picture
             chains.append(",".join(c) + f",format=yuv420p,settb=1/{FPS},setpts=N[op{i}]")
             cur = f"[op{i}]"
             for j, o in enumerate(s["ovs"]):
                 oc = o["clip"]
                 mw, mh = max(2, oc.get("width") or 2), max(2, oc.get("height") or 2)
                 cdv = o.get("card")
-                if cdv:                                # a free card: its own frame, shape and shadow round its own clip
+                if cdv:
                     clay = card_layout(dict(cdv, size=o["scale"] * 100, gap=0), 1, False, [mw / mh])
                     ow, oh = clay["cw"], clay["ch"]
                     cf = max(clay["iw"] / mw, clay["ih"] / mh) * cdv["pz"] / 100
-                    pw_, ph_ = max(clay["iw"], round(mw * cf / 2) * 2), max(clay["ih"], round(mh * cf / 2) * 2)      # the clip's size behind the card's window
+                    pw_, ph_ = max(clay["iw"], round(mw * cf / 2) * 2), max(clay["ih"], round(mh * cf / 2) * 2)
                 else:
                     ow = max(2, round(config.OUTPUT_W * o["scale"] / 2) * 2)
                     oh = max(2, round(ow * mh / mw / 2) * 2)
@@ -592,7 +627,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     pick = f"trim=end_frame={L + 1}"
                 else:
                     dur = oc.get("duration") or 1
-                    t0 = ((o.get("t0", 0) - o.get("at", 0)) / FPS * spd + o.get("ss", 0)) % dur if dur > 0.1 else 0        # (its clip starts when it arrives, from its own start point)
+                    t0 = ((o.get("t0", 0) - o.get("at", 0)) / FPS * spd + o.get("ss", 0)) % dur if dur > 0.1 else 0
                     ina, pick = loop_from(oc["path"], t0 + oc.get("v0", 0), L, spd)
                     inputs.extend(ina)
                 idx = n_in[0]
@@ -600,7 +635,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 alpha = f",colorchannelmixer=aa={o['opacity']:.4f}" if o["opacity"] < 0.999 else ""
                 fadein = f",fade=t=in:st=0:d={o['fade'] / FPS:.4f}:alpha=1" if o.get("fade") else ""
                 osrc = f"[{idx}:v]{pick},setpts=PTS-STARTPTS"
-                if o.get("bgr"):                       # the overlay's own background removed: its matte, with the same timing, becomes its alpha
+                if o.get("bgr"):
                     ob = o["bgr"]
                     om = ob["matte"]
                     if oc.get("kind") == "photo":
@@ -617,18 +652,17 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     chains += same_size(oc, f"obm{i}_{j}", f"obs{i}_{j}", f"obm2{i}_{j}", f"obs2{i}_{j}")
                     chains.append(f"[obs2{i}_{j}][obm2{i}_{j}]alphamerge,format=rgba[oba{i}_{j}]")
                     osrc = f"[oba{i}_{j}]setpts=PTS-STARTPTS"
-                # a see-through layer is resized on premultiplied colour: what is hidden under its clear pixels never shows on its edge
                 thru = bool(o.get("bgr") or oc.get("alpha_video") or oc.get("kind") == "photo")
                 def fit(w_, h_, thru=thru):
                     if not thru:
                         return f"scale={w_}:{h_}:flags=bicubic,setsar=1,format=rgba"
                     fl_ = "area" if (oc.get("width") or 0) > w_ else "bicubic"
                     return f"format=rgba,premultiply=inplace=1,scale={w_}:{h_}:flags={fl_},setsar=1,unpremultiply=inplace=1"
-                if o.get("fx"):                         # the layer's own effects (Glitch, VHS...), on its own picture
+                if o.get("fx"):
                     osrc = tl_fx_source(o["fx"], f"{osrc},{fit(pw_, ph_)}", pw_, ph_, L + 1, inputs, n_in, chains,
                                         f"O{i}_{j}", pulse.get("tag") or os.path.join(WORK_DIR, "x"))
                 tl_ = o.get("tilt") or 0
-                if cdv or abs(tl_) >= 0.01:            # the card (or the turned picture) is built as one see-through picture, then placed / moved like any layer
+                if cdv or abs(tl_) >= 0.01:
                     tbo, mid_ = f"settb=1/{FPS},setpts=N", (ox + ow / 2, oy + oh / 2)
                     if cdv:
                         plate, mpng = card_plate(cdv, clay)
@@ -650,13 +684,13 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     ox, oy = round(mid_[0] - ow / 2), round(mid_[1] - oh / 2)
                 omo = o.get("mo")
                 Kb = ov_mb_k(omo, ow, oh, L) if omo and omo.get("blur") else 1
-                if Kb > 1:                             # animated with Motion blur: the cut with the layer placed at K sub-frame moments, averaged
+                if Kb > 1:
                     ocx, ocy = ox + ow / 2, oy + oh / 2
                     chains.append(f"{osrc},{fit(ow, oh)}{alpha}{fadein},settb=1/{FPS},setpts=N,split={Kb}"
                                   + "".join(f"[obS{i}_{j}_{q}]" for q in range(Kb)))
                     chains.append(f"{cur}split={Kb}" + "".join(f"[obC{i}_{j}_{q}]" for q in range(Kb)))
                     for q in range(Kb):
-                        mof_, mx_, my_, men_ = mo_filters(omo, ow, oh, k0, L, dk=OV_MB_A * (q / (Kb - 1) - 0.5), glide=False)      # (many copies averaged: no canvas for each)
+                        mof_, mx_, my_, men_ = mo_filters(omo, ow, oh, k0, L, dk=OV_MB_A * (q / (Kb - 1) - 0.5), glide=False)
                         men_ = f"{men_}*{win}" if win else men_
                         chains.append(f"[obS{i}_{j}_{q}]null{mof_}[obX{i}_{j}_{q}]")
                         chains.append(f"[obC{i}_{j}_{q}][obX{i}_{j}_{q}]overlay=x='{ocx:.1f}+({mx_})-overlay_w/2':y='{ocy:.1f}+({my_})-overlay_h/2':enable='{men_}':"
@@ -670,13 +704,13 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 wen = f":enable='{win}'" if win else ""
                 chains.append(f"{osrc},{fit(ow, oh)}{alpha}{fadein},"
                               f"settb=1/{FPS},setpts=N{mof}[oi{i}_{j}]")
-                if omo:                                # animated: the layer's centre moves, so it is placed by its centre
+                if omo:
                     ocx, ocy = ox + ow / 2, oy + oh / 2
                     chains.append(f"{cur}[oi{i}_{j}]overlay=x='{ocx:.1f}+({mxe})-overlay_w/2':y='{ocy:.1f}+({mye})-overlay_h/2':enable='{men}':"
                                   f"eof_action=repeat:format=auto,format=yuv420p[oo{i}_{j}]")
                     cur = f"[oo{i}_{j}]"
                     continue
-                if o.get("shadow") and not cdv:        # soft drop shadow: the layer's own shape, black, blurred, a little down-right
+                if o.get("shadow") and not cdv:
                     pad, sig = OV_SHADOW_PAD, OV_SHADOW_SIGMA * config.OUTPUT_W / 1920
                     dx_, dy_ = round(OV_SHADOW_DX * config.OUTPUT_W / 1920), round(OV_SHADOW_DY * config.OUTPUT_W / 1920)
                     chains.append(f"[oi{i}_{j}]split[oj{i}_{j}][ok{i}_{j}]")
@@ -689,30 +723,24 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 cur = f"[oo{i}_{j}]"
             c = [f"{cur}trim=end_frame={L},setpts=PTS-STARTPTS"]
         if s.get("grade"):
-            # Colour (Lift / Gamma / Gain, RGB Curves, HSL Secondary): on the finished cut picture, before its Looks and effects (= the preview)
             c += grade_filters(s["grade"]) + ["format=yuv420p"]
         if s.get("lfx"):
-            # Looks from the Timeline's effect library (VHS, RGB split, bloom...): the same filters, on the finished cut picture
             lch = tl_fx_source(s["lfx"], ",".join(c) + ",format=rgba", config.OUTPUT_W, config.OUTPUT_H, L, inputs, n_in, chains, f"L{i}",
                                pulse.get("tag") or os.path.join(WORK_DIR, "x"), k0=s.get("fxoff", 0))
             chains.append(lch + f",format=yuv420p,settb=1/{FPS},setpts=N[lfx{i}]")
             c = [f"[lfx{i}]trim=end_frame={L},setpts=PTS-STARTPTS"]
-        # the cut's own Effects (before the thumps, which now act on the finished edit)
         s["_tin"] = tin
         c = cut_fx_chain(c, s, i, L, inputs, n_in, chains, pulse.get("tag") or os.path.join(WORK_DIR, "x"), pulse)
         terms = []
-        # Zoom Punch: the outgoing clip accelerates into a zoom right up to the hard cut,
-        # the incoming one lands slightly zoomed and settles
         Tp = pulse.get("tlen", TLEN_DEFAULT)
-        if i < n - 1 and trans[i]["type"] == "punch":           # punch in: 100% -> 110% into the hard cut
+        if i < n - 1 and trans[i]["type"] == "punch":
             tp = max(2, min(punch_len(Tp), L - 1))
             x = f"((in-{L - tp}+1)/{tp})"
             terms.append(f"{PUNCH_ZOOM}*if(gte(in,{L - tp}),{x}*{x}*(3-2*{x}),0)")
-        if i > 0 and trans[i - 1]["type"] == "punch":           # ...and the next clip punches back out from 110%
+        if i > 0 and trans[i - 1]["type"] == "punch":
             hh = max(2, min(punch_len(Tp), L - 1))
             x = f"(in/{hh})"
             terms.append(f"{PUNCH_ZOOM}*if(lt(in,{hh}),1-{x}*{x}*(3-2*{x}),0)")
-        # Zoom Punch Sync: deep zoom into the beat, hard cut, the next clip snaps back out of the zoom
         if i < n - 1 and trans[i]["type"] == "zsync":
             tp = max(2, min(Tp, L - 1))
             x = f"((in-{L - tp}+1)/{tp})"
@@ -720,7 +748,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         if i > 0 and trans[i - 1]["type"] == "zsync":
             hh = max(2, min(Tp, L - 1))
             terms.append(f"{ZSYNC_ZOOM}*if(lt(in,{hh}),pow(1-in/{hh},3),0)")
-        # Slow-mo transition: zoom in at the end of the outgoing clip, out at the start of the incoming one
         if slow_out and trans[i]["type"] != "slowout":
             A = L - tout
             x = f"((in-{A})/{tout})"
@@ -733,9 +760,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             c.append(f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
                      f":d=1:s={config.OUTPUT_W}x{config.OUTPUT_H}:fps={FPS}")
             c.append("setpts=PTS-STARTPTS")
-        # end on fps=30 so every stream carries a constant-rate tag (FFmpeg 7+ needs it)
         c += ["format=yuv420p", f"settb=1/{FPS}", "setpts=N", f"fps={FPS}"]
-        # Camera moves (Zoom in / out, Slides, Spin, Vignette): the first / last frames of the clip move and blur, hard cut between
         cam_in = trans[i - 1]["type"] if i > 0 and trans[i - 1]["type"] in CAM_TYPES else None
         cam_out = trans[i]["type"] if i < n - 1 and trans[i]["type"] in CAM_TYPES else None
         hh_c, tp_c = cam_lens(L, Tp, cam_in, cam_out, tin, tout) if (cam_in or cam_out) else (0, 0)
@@ -759,7 +784,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append("".join(outs) + f"concat=n={len(outs)}:v=1:a=0,format=yuv420p,settb=1/{FPS},setpts=N,fps={FPS}[cm{i}o]")
             c = [f"[cm{i}o]null", "format=yuv420p", f"settb=1/{FPS}", "setpts=N", f"fps={FPS}"]
 
-        # [head][body][tail]: only frames inside a transition window go to the transition
         typ_in = trans[i - 1]["type"] if i > 0 and tin else None
         typ_out = trans[i]["type"] if i < n - 1 and tout else None
         segs = []
@@ -780,11 +804,10 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             cam_ = isinstance(fx, tuple)
             chains.append(f"[s{i}_{k}]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS"
                           + (f",{fx}" if fx and not cam_ else "") + f",format=yuv420p,settb=1/{FPS},setpts=N,fps={FPS}[{lab}{'r' if cam_ else ''}]")
-            if cam_:        # Shape + Zoom / Punch: the old shot pushes in, the new one lands (blurred like the camera moves)
+            if cam_:
                 cam_window(chains, f"[{lab}r]", lab, b - a, fx[1], fx[2], pulse.get("blur", True), f"w{lab}", mid=True)
 
 
-    # transitions: each is one T-frame segment built from (tail of A, head of B)
     blur_on = pulse.get("blur", True)
     for i in range(n - 1):
         t, T = trans[i], trans[i]["tf"]
@@ -794,7 +817,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         typ = t["type"]
         base_, pun_, _zm = tr_parse(typ)
         if typ in SLIDES:
-            # eased slide: both shots sit side by side, a window moves across with ease-in-out
             E = ease_expr(f"((n+0.5)/{T})")
             if typ == "left":
                 g = f"{A}{B}hstack=inputs=2,crop={config.OUTPUT_W}:{config.OUTPUT_H}:x='{config.OUTPUT_W}*{E}':y=0:exact=1"
@@ -810,16 +832,11 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 for lvl, frames in sorted(blur_levels(slide_blur(T, config.OUTPUT_W if horiz else config.OUTPUT_H), SLIDE_LEVELS).items()):
                     sig = f"sigma={lvl}:sigmaV=0" if horiz else f"sigma=0.01:sigmaV={lvl}"
                     fx.append(f"gblur={sig}:steps=2:enable='{frame_ranges(frames)}'")
-            # (stacking can drop the last frame - pad + trim keeps the window exactly T frames)
             chains.append(",".join([g, f"setpts=N/{FPS}/TB"] + fx + ["format=yuv420p", "tpad=stop_mode=clone:stop=2", f"trim=end_frame={T}",
                                                f"settb=1/{FPS}", "setpts=N", f"fps={FPS}"]) + f"[x{i}]")
         elif typ in ("dip", "flashw", "bflash"):
-            # Dip to black / Flash white: A fades out over the first half of the window, B fades in over the second
-            # (the fade filter, not xfade=fadeblack: its black / white are right for every pixel range)
             N, col = T // 2, ("black" if typ == "dip" else "white")
             if typ == "bflash":
-                # Blur flash: hard cut in the middle; around it the picture blurs, pushes in, twists, mirrors and whites out.
-                # Every amount is a function of the frame (peak in the middle), the same numbers the page's preview uses.
                 o = t.get("opt") or parse_topt(None)
                 Q = f"pow(1-abs((n+0.5)/{T}*2-1),2)"
                 chains.append(f"{A}trim=end_frame={N},settb=1/{FPS},setpts=N[da{i}]")
@@ -850,7 +867,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                     if al > 0.005:
                         wh.setdefault(al, []).append(k_)
                 for sg, fr in sorted(lv.items()):
-                    # Mirror smear: the blur runs sideways only, so the picture streaks across instead of going soft all round
                     ch += (f",gblur=sigma={sg * 2.4:.1f}:sigmaV=0.4:steps=2:enable='{frame_ranges(fr)}'" if o.get("smear")
                            else f",gblur=sigma={sg}:steps=2:enable='{frame_ranges(fr)}'")
                 for al, fr in sorted(wh.items()):
@@ -870,8 +886,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             out3 = tr3_graph(base_, f"[q{i}a]", f"[q{i}b]", T, config.OUTPUT_W, config.OUTPUT_H, chains, f"q{i}", True, t.get("ez") or 0, pe=pun_, col=t.get("col"))
             chains.append(f"{out3}format=yuv420p,tpad=stop_mode=clone:stop=2,trim=end_frame={T},settb=1/{FPS},setpts=N,fps={FPS}[x{i}]")
         elif base_ == "circle":
-            # Circle Open: a crisp, eased, anti-aliased circle grows from the centre and reveals B.
-            # The mask is drawn small (cheap) and scaled up, which also softens its edge by a few px.
             mw, mh = config.OUTPUT_W // 4, config.OUTPUT_H // 4
             r = f"(({punch_ease_expr(f'((N+0.5)/{T})') if pun_ else ease_expr(f'((N+0.5)/{T})')})*hypot(W/2,H/2)*1.03)"
             m = f"255*lte(hypot(X-W/2,Y-H/2),{r})"
@@ -883,7 +897,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append(f"[ca{i}][cb{i}][cm{i}]maskedmerge,format=yuv420p,tpad=stop_mode=clone:stop=2,trim=end_frame={T},"
                           f"settb=1/{FPS},setpts=N,fps={FPS}[x{i}]")
         else:
-            # Slow-mo / Spin / Zoom: the (already transformed) windows are blended
             fx = []
             if blur_on and typ in MOTION:
                 for lvl, frames in sorted(blur_levels(motion_blur(T), MOTION_LEVELS).items()):
@@ -903,12 +916,10 @@ def build_video_graph(secs, trans, pulse, frame0=0):
     chains.append("".join(order) + f"concat=n={len(order)}:v=1:a=0,settb=1/{FPS},setpts=N,fps={FPS}[joined]")
     cur = "[joined]"
 
-    # effects on the finished timeline (frame numbers = this graph's output frames)
     total = secs[-1]["f1"]
     T = pulse.get("tlen", TLEN_DEFAULT)
-    # song-wide Overlays: on top of the cuts + transitions...
-    govs_ = [o_ for o_ in (pulse.get("govs") or []) if not o_.get("behind")]      # (layers behind the subject are laid inside their cuts)
-    if pulse.get("vis"):                                # the Audio Visualizer: a video of its own (drawn from the song), laid on like any video layer
+    govs_ = [o_ for o_ in (pulse.get("govs") or []) if not o_.get("behind")]
+    if pulse.get("vis"):
         try:
             vg = vis_gov(pulse["vis"])
             if vg:
@@ -917,10 +928,9 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             log.info(f"[visualizer] left out of this render: {e}")
     if govs_:
         cur = gov_layers(cur, chains, inputs, n_in, govs_, frame0, total, pulse.get("tag") or os.path.join(WORK_DIR, "x"))
-    # ...then the thumps act on everything, overlays included (zoom, Flicker / Fade Out, heavy flash)
     zt, shade, flashes = beat_thumps(secs, trans, pulse, total, frame0)
     cflash = {}
-    if pulse.get("cutflash"):                           # Camera velocity: a flash on every cut (= the page's VCAM_FLASH)
+    if pulse.get("cutflash"):
         for s in secs:
             if frame0 + s["f0"] <= 0:
                 continue
@@ -931,7 +941,7 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         cur = spark_layers(cur, chains, inputs, n_in, pulse["_spark"], total)
     th = []
     if zt:
-        if pulse.get("_rot"):                   # (turned first; the zoom of the same hit keeps the corners out of sight)
+        if pulse.get("_rot"):
             th.append(f"format=gbrp,rotate=a='({'+'.join(pulse['_rot'])})*PI/180':ow=iw:oh=ih:c=black:bilinear=1")
         shx = "+(" + "+".join(pulse["_shx"]) + ")" if pulse.get("_shx") else ""
         shy = "+(" + "+".join(pulse["_shy"]) + ")" if pulse.get("_shy") else ""
@@ -939,11 +949,11 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                "setpts=PTS-STARTPTS"]
     if pulse.get("_rgb"):
         th.append("format=gbrp," + ",".join(f"rgbashift=rh={-px}:bh={px}:enable='{frame_ranges(sorted(set(fr)))}'" for px, fr in sorted(pulse["_rgb"].items())))
-    if shade:                                   # (drawbox blends colour correctly only in 4:4:4)
+    if shade:
         th.append("format=yuv444p," + ",".join(
             f"drawbox=x=0:y=0:w=iw:h=ih:color={col}@{a:.2f}:t=fill:enable='{frame_ranges(fr)}'"
             for (col, a), fr in sorted(shade.items()) if a > 0))
-    if cflash:                                  # (in RGB, so the white is full white like the preview's)
+    if cflash:
         cc = "0xFFFFFF" if pulse["cutflash"] == "white" else "0x000000"
         th.append("format=gbrp," + ",".join(f"drawbox=x=0:y=0:w=iw:h=ih:color={cc}@{a:.2f}:t=fill:enable='{frame_ranges(fr)}'" for a, fr in sorted(cflash.items())))
     if flashes:
@@ -953,16 +963,15 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         chains.append(cur + ",".join(th + ["format=yuv420p", f"settb=1/{FPS}", "setpts=N", f"fps={FPS}"]) + "[thz]")
         cur = "[thz]"
 
-    # motion blur on the thumps: a zoom (radial) blur on the beat frame and the 2 after it
     lv = {}
-    if blur_on:                                          # ...and on the last frames of a Zoom Punch
+    if blur_on:
         for i in range(n - 1):
-            if trans[i]["type"] != "zsync":                 # (Zoom Punch is one clean motion: no blur)
+            if trans[i]["type"] != "zsync":
                 continue
             for f, a in punch_blur(secs, trans, i, T).items():
                 if 0 <= f < total:
                     lv[f] = max(lv.get(f, 0), a)
-    for f, a in pulse.get("_slam") or []:                 # ...and on a Slam
+    for f, a in pulse.get("_slam") or []:
         if a >= THUMP_LEVELS[0] * 0.75:
             lv[f] = max(lv.get(f, 0), min(a, THUMP_LEVELS[-1]))
     if (pulse["on"] and pulse["intensity"] > 0 and pulse.get("mblur")) or lv:
@@ -994,7 +1003,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             cur = "[thumped]"
 
     post = []
-    # Glitch: colour split + horizontal band jitter on the frames around a hard cut
     gl_even, gl_odd = [], []
     for i in range(n - 1):
         if trans[i]["type"] == "glitch":
@@ -1012,7 +1020,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             post.append(f"chromashift=cbh=24:crh=-24:enable='{frame_ranges(gl_even)}'")
         if gl_odd:
             post.append(f"chromashift=cbh=-16:crh=16:cbv=6:enable='{frame_ranges(gl_odd)}'")
-    # Flash modifier: stacks on any transition, centred on the cut
     flash = {}
     for i in range(n - 1):
         if trans[i].get("flash"):
@@ -1021,10 +1028,9 @@ def build_video_graph(secs, trans, pulse, frame0=0):
                 if 0 <= f < total:
                     flash.setdefault(a, []).append(f)
     if flash:
-        post.append("format=yuv444p")          # drawbox blends colour correctly only in 4:4:4
+        post.append("format=yuv444p")
     for a, frames in sorted(flash.items()):
         post.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@{a:.2f}:t=fill:enable='{frame_ranges(frames)}'")
-    # Polish: blurred intro that clears as the song comes in (global frame numbers)
     intro = polish.get("intro") or {}
     seq = polish.get("seq") or {}
     if intro.get("on") or seq.get("on"):
@@ -1039,14 +1045,14 @@ def build_video_graph(secs, trans, pulse, frame0=0):
     chains.append(cur + ",".join(post + ["format=yuv420p"]) + "[pol]")
     cur = "[pol]"
 
-    # Polish: glowing 3D title + living watermark
     tt = polish.get("title") or {}
     if tt.get("on") and tt.get("file"):
         cur = title_graph(chains, cur, tt, frame0, total)
     wm = polish.get("wm") or {}
     last = []
-    if wm.get("on") and wm.get("png"):
-        # styled watermark image, looped; its opacity breathes on the whole video's clock (geq on the small image only)
+    if wm.get("on") and wm.get("art"):
+        cur = watermark_look(chains, cur, wm, inputs, n_in, frame0, total, polish.get("total", total))
+    elif wm.get("on") and wm.get("png"):
         idx = n_in[0]
         n_in[0] += 1
         inputs.extend(["-loop", "1", "-framerate", str(FPS), "-t", f"{total / FPS + 1:.4f}", "-i", wm["png"]])
@@ -1061,7 +1067,6 @@ def build_video_graph(secs, trans, pulse, frame0=0):
         last.append(watermark_filter(wm, frame0, polish.get("total", total)))
     ov = polish.get("ov") or {}
     if ov.get("on") and ov.get("ow"):
-        # Image layer (logo / sticker / Image Editor picture), with its transparency, on top of everything
         TOT = polish.get("total", total) / FPS
         a = ov["start"]
         b = TOT if ov["dur"] <= 0 else min(TOT, a + ov["dur"])
@@ -1079,17 +1084,16 @@ def build_video_graph(secs, trans, pulse, frame0=0):
             chains.append(f"[ovb][ovi]overlay=x={ov['px']}:y={ov['py']}:eof_action=repeat:{en},format=yuv420p[ovo]")
             cur = "[ovo]"
     if pulse.get("look") or pulse.get("look_segs"):
-        if last:                                       # (the look counts frames: start it on a clean, frame-numbered stream)
+        if last:
             chains.append(cur + ",".join(last + [f"settb=1/{FPS}", "setpts=N"]) + "[lkin]")
             cur, last = "[lkin]", []
         cur, last = look_graph(cur, last, chains, pulse.get("look"), pulse.get("look_segs"), frame0, total)
     chains.append(cur + ",".join(last + [f"scale={config.OUTPUT_W}:{config.OUTPUT_H}", "setsar=1", f"settb=1/{FPS}", "setpts=N",
-                                         f"fps={FPS}", "format=yuv420p"]) + "[vout]")
-    return inputs, chains
+                                         f"fps={FPS}", "format=yuv420p", FINISH]) + "[vout]")
+    return inputs, fix_inputs(inputs, chains, clip_in)
 
 
-# ----- easing + blur profiles (the browser preview uses the same numbers) ----------
-EASE_POW = 3                                  # transition feel: 3 = smooth (cubic), 5 = snappy, 7 = punchy (set per render)
+EASE_POW = 3
 EASE_FEEL = {"smooth": 3, "snappy": 5, "punchy": 7}
 
 

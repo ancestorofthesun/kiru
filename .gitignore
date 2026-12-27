@@ -7,6 +7,8 @@ Exports/
 # downloaded background-removal models, voices and GPU test notes
 background_removal/
 voices/
+# the download engine and its settings (fetched on a click)
+download_engine/
 # fonts fetched on a click, or dropped in by you
 fonts/
 # builds
@@ -44,3 +46,9 @@ refs/
 
 # your own Discord Application ID (personal builds only)
 discord.txt
+
+# your own songs and pictures for the templates: never part of Kiru
+private/
+private_templates/
+my_templates/
+add-yourself/

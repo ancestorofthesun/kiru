@@ -1,67 +1,46 @@
 <section id="tlapp" class="hidden">
   <div class="tl-bin tl-panel">
-    <div class="tl-ph"><b>Project</b><span class="tl-sub" id="tl-bin-n">0 items</span><span class="spacer"></span><button class="btn sm" id="tl-bgb" title="Background builder: shapes, bands, halftone, rays, streaks... animated your way, made into a looping clip">&#9638; Background</button><button class="btn sm" id="tl-import">&#65291; Import</button></div>
-    <div class="tl-binlist" id="tl-binlist"></div>
-  </div>
-  <div class="tl-mon tl-panel darkzone">
-    <div class="tl-ph"><b>Program</b><span class="tl-sub" id="tl-seqinfo">Sequence &middot; 1920&times;1080 &middot; 30 fps</span><span class="spacer"></span>
-      <label class="tl-pres" title="Playback resolution: ½ and ¼ use a small preview copy where every frame is a keyframe, so skipping around is instant. The render always uses your original files.">Playback
-        <select id="tl-pres"><option value="1">Full</option><option value="2">&frac12;</option><option value="4">&frac14;</option></select></label>
-      <button class="btn sm tl-tog" id="tl-scrubq" title="Fast scrub. ON: while you drag the playhead the preview is drawn at a quarter of its resolution, so it keeps up; the moment you stop it is drawn in full again. OFF: always full.">&frac14; scrub</button>
-      <button class="btn sm tl-tog" id="tl-fullbtn" title="Full screen preview (F): hides every panel except the Program monitor. Esc or F brings them back.">&#x26F6; Full</button>
-      <button class="btn sm tl-tog" id="tl-zen" title="Zen mode: hides everything except the preview and the Play button. Esc brings everything back.">Zen</button></div>
-    <div class="tl-stagewrap" id="tl-stagewrap"><canvas id="tl-cv"></canvas><div class="tl-mon-empty" id="tl-mon-empty"><span>Drag media from <b>Project</b> onto the timeline below</span></div></div>
-    <div class="tl-transport">
-      <span class="tl-tc" id="tl-tc">00:00:00:00</span>
-      <span class="spacer"></span>
-      <button class="btn sm icon" id="tl-home" title="Go to start (Home)">&#9198;</button>
-      <button class="btn sm icon" id="tl-prev" title="Back one frame (&larr;)">&#9664;&#8203;|</button>
-      <button class="btn sm icon tl-playbtn" id="tl-play" title="Play / pause (Space)">&#9654;</button>
-      <button class="btn sm icon" id="tl-next" title="Forward one frame (&rarr;)">|&#8203;&#9654;</button>
-      <button class="btn sm icon" id="tl-snapshot" title="Save the frame at the playhead as a PNG" aria-label="Save frame as PNG">&#128247;</button>
-      <button class="btn sm icon" id="tl-end" title="Go to end (End)">&#9197;</button>
-      <span class="spacer"></span>
-      <span class="tl-dur" id="tl-dur">00:00:00:00</span>
-    </div>
-    <div class="tl-macrorec hidden" id="tl-macrorec"><span class="vo-dot on"></span><b>Recording macro</b><span id="tl-macrorec-n">0 steps</span><button class="btn sm primary" id="tl-macrostop">Stop</button><button class="btn sm" id="tl-macrocancel">Cancel</button></div>
-  </div>
-  <aside class="tl-fx tl-panel">
-    <div class="tl-ph"><div class="tl-tabs" id="tl-rtabs"><button data-t="ec" class="on">Effect Controls</button><button data-t="lib">Effects</button><button data-t="voice" title="Text to speech: a voice clip at the playhead with captions above it">Voice</button></div></div>
-    <div class="tl-fxclip tl-sub" id="tl-fx-clip">no clip selected</div>
-    <div class="tl-fxscroll" id="tl-fxbody"></div>
+    <div class="vtabs" id="tl-ltabs"><button data-l="clips" class="on" title="The files of this project"><svg class="ph" aria-hidden="true"><use href="#ph-film-slate"/></svg><span>Clips</span></button><button data-l="lib" title="Effects, transitions, titles and sounds: drag one onto the timeline, or double-click it"><svg class="ph" aria-hidden="true"><use href="#ph-magic-wand"/></svg><span>Effects</span></button><button data-l="voice" title="Text to speech: a voice clip at the playhead with captions above it"><svg class="ph" aria-hidden="true"><use href="#ph-user-sound"/></svg><span>Voice</span></button><button class="btn sm" id="tl-find" title="Search anime clips and character pictures online, watch them, and add them to this project"><svg class="ph" aria-hidden="true"><use href="#ph-globe-hemisphere-west"/></svg><span>Find</span></button></div>
+    <div class="tl-lp" id="tl-lp-clips"><div class="media-top"><span class="tl-sub" id="tl-bin-n">0 items</span></div><div class="tl-binlist" id="tl-binlist"></div><div class="tl-adds"><button class="tile add" id="tl-import"><svg class="ph" aria-hidden="true"><use href="#ph-plus"/></svg><span>Import</span></button><button class="tile add" id="tl-bgb" title="Background builder: shapes, bands, halftone, rays, streaks... animated your way, made into a looping clip"><svg class="ph" aria-hidden="true"><use href="#ph-sparkle"/></svg><span>Background</span></button></div></div>
     <div class="tl-fxscroll hidden" id="tl-libbody">
       <div class="sub">Drag an effect onto a clip on the timeline, or double-click it to add it to the selected clip. Its sliders then show up in <b>Effect Controls</b>.</div>
       <div class="fxlib" id="tl-fxlib"></div>
     </div>
     <div class="tl-fxscroll hidden" id="tl-voicebody"><div class="vo-host" id="vo-host-tl"></div></div>
+  </div>
+  <div class="tl-mon tl-panel darkzone">
+    <div class="tl-stagewrap" id="tl-stagewrap"><canvas id="tl-cv"></canvas><div class="tl-mon-empty" id="tl-mon-empty"><span>Drag your clips onto the timeline below</span></div></div>
+    <div class="transport tl-transport">
+      <div class="tp-l"><span class="tc"><b class="tl-tc" id="tl-tc">00:00:00:00</b> / <span class="tl-dur" id="tl-dur">00:00:00:00</span></span></div>
+      <div class="tp-c"><button class="ib" id="tl-home" title="Go to start (Home)"><svg class="ph" aria-hidden="true"><use href="#ph-skip-back"/></svg></button><button class="ib" id="tl-prev" title="Back one frame (&larr;)"><svg class="ph" aria-hidden="true"><use href="#ph-caret-left"/></svg></button><button class="tl-playbtn" id="tl-play" title="Play / pause (Space)">&#9654;</button><button class="ib" id="tl-next" title="Forward one frame (&rarr;)"><svg class="ph" aria-hidden="true"><use href="#ph-caret-right"/></svg></button><button class="ib" id="tl-end" title="Go to end (End)"><svg class="ph" aria-hidden="true"><use href="#ph-skip-forward"/></svg></button></div>
+      <div class="tp-r"><button class="ib" id="tl-snapshot" title="Save the frame at the playhead as a PNG" aria-label="Save frame as PNG"><svg class="ph" aria-hidden="true"><use href="#ph-camera"/></svg></button><span class="slot-aspect"></span><span class="slot-vol"></span><button class="ib tl-tog" id="tl-fullbtn" title="Full screen preview (F): hides every panel except the Program monitor. Esc or F brings them back."><svg class="ph" aria-hidden="true"><use href="#ph-corners-out"/></svg></button>
+        <span class="mnu-wrap"><button class="ib" data-menu="tl-view-menu" title="Preview options"><svg class="ph" aria-hidden="true"><use href="#ph-sliders-horizontal"/></svg></button><div class="mnu hidden" id="tl-view-menu"><div class="mnu-h" id="tl-seqinfo">Sequence &middot; 1920&times;1080 &middot; 30 fps</div><label class="mi" title="Playback resolution: ½ and ¼ use a small preview copy where every frame is a keyframe, so skipping around is instant. The render always uses your original files."><svg class="ph" aria-hidden="true"><use href="#ph-eye"/></svg><span>Playback</span><select id="tl-pres"><option value="1">Full</option><option value="2">&frac12;</option><option value="4">&frac14;</option></select></label><button class="mi" id="tl-scrubq" title="Fast scrub. ON: while you drag the playhead the preview is drawn at a quarter of its resolution, so it keeps up; the moment you stop it is drawn in full again. OFF: always full."><svg class="ph" aria-hidden="true"><use href="#ph-lightning"/></svg><span>Fast scrub</span></button><button class="mi" id="tl-proxy" title="Proxy ON: playback uses the small every-frame-a-keyframe copies (½ or ¼) for instant scrubbing. OFF: full resolution. The render always uses the originals."><svg class="ph" aria-hidden="true"><use href="#ph-stack"/></svg><span>Proxy: ON</span></button><button class="mi" id="tl-zen" title="Zen mode: hides everything except the preview and the Play button. Esc brings everything back."><svg class="ph" aria-hidden="true"><use href="#ph-frame-corners"/></svg><span>Zen</span></button></div></span></div>
+    </div>
+    <div class="tl-macrorec hidden" id="tl-macrorec"><span class="vo-dot on"></span><b>Recording macro</b><span id="tl-macrorec-n">0 steps</span><button class="btn sm primary" id="tl-macrostop">Stop</button><button class="btn sm" id="tl-macrocancel">Cancel</button></div>
+  </div>
+  <aside class="tl-fx tl-panel">
+    <div class="hidden"><div class="tl-tabs" id="tl-rtabs"><button data-t="ec" class="on">Effect Controls</button><button data-t="lib">Effects</button><button data-t="voice" title="Text to speech: a voice clip at the playhead with captions above it">Voice</button></div></div>
+    <div class="vtabs hidden" id="tl-ectabs"><button data-e="text"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></button><button data-e="place"><svg class="ph" aria-hidden="true"><use href="#ph-arrows-out-cardinal"/></svg><span>Position</span></button><button data-e="anim"><svg class="ph" aria-hidden="true"><use href="#ph-wind"/></svg><span>Motion</span></button><button data-e="colour"><svg class="ph" aria-hidden="true"><use href="#ph-palette"/></svg><span>Colour</span></button><button data-e="fx"><svg class="ph" aria-hidden="true"><use href="#ph-magic-wand"/></svg><span>Effects</span></button><button data-e="speed"><svg class="ph" aria-hidden="true"><use href="#ph-gauge"/></svg><span>Speed</span></button><button data-e="audio"><svg class="ph" aria-hidden="true"><use href="#ph-waveform"/></svg><span>Audio</span></button></div>
+    <div class="tl-fxclip tl-sub" id="tl-fx-clip">no clip selected</div>
+    <div class="tl-fxscroll" id="tl-fxbody"></div>
   </aside>
   <div class="tl-split" id="tl-split" title="Drag to resize"></div>
   <div class="tl-tlwrap tl-panel darkzone">
-    <div class="tl-toolbar">
-      <div class="seg mini" id="tl-tools"><button data-t="select" class="on" title="Selection tool (V): move clips, drag edges to trim">&#10148; Selection <kbd>V</kbd></button><button data-t="razor" title="Razor tool (C): click a clip to cut it">&#9986; Razor <kbd>C</kbd></button></div>
-      <button class="btn sm" id="tl-addadj" title="Add an Adjustment Layer at the playhead: its effects, colour and blur change everything on the tracks below it">&#9680; Adjustment Layer</button>
-      <button class="btn sm" id="tl-addtext" title="Add a text layer at the playhead (T)"><b style="font-family:Georgia,serif">T</b> Text <kbd>T</kbd></button>
-      <button class="btn sm" id="tl-tts" title="Generate TTS: type a script, pick a voice. The voice clip lands at the playhead with its captions on the track above.">&#128483; Generate TTS</button>
-      <button class="btn sm tl-tog on" id="tl-snap" title="Snap (S). ON: clips and trims snap to the playhead, to the edges and the middle of other clips, to your markers and beat markers; a picture you drag in the Program monitor snaps to the centre of the frame. OFF: everything moves freely.">&#129522; Snap</button>
-      <span class="tl-sep"></span>
-      <button class="btn sm" id="tl-mark" title="Add a marker at the playhead (M)">&#9670; Marker</button>
-      <button class="btn sm" id="tl-beats" title="Beat markers from the music on A1 (or the selected audio clip)">&#9835; Beat markers</button>
-      <button class="btn sm" id="tl-tap" title="Plays A1 from the playhead: press Space on every beat to drop a marker (Esc stops)">&#9673; Tap to Sync</button>
-      <button class="btn sm" id="tl-tapcut" title="Tap to Cut: the timeline plays from the playhead; every Space press cuts the video clips there (and their own sound) into two. Esc stops. One Ctrl+Z undoes all of it.">&#9986; Tap to Cut</button>
-      <button class="btn sm" id="tl-thumps" title="Beat thumps: every video clip punches in a little on each marker (tap them with Tap to Sync, or Beat markers). Shift+click = heavy thumps.">&#10022; Thumps on markers</button>
-      <button class="btn sm" id="tl-slam" title="Slam: the whole picture punches, tilts, jolts and splits its colours on every marker, with a flash on every fourth. It is one Adjustment Layer and one flash layer on top, so you can fade, trim or delete it. Shift+click = harder.">&#10038; Slam on markers</button>
-      <button class="btn sm" id="tl-clearmk" title="Remove all markers">Clear markers</button>
-      <button class="btn sm tl-tog" id="tl-proxy" title="Proxy ON: playback uses the small every-frame-a-keyframe copies (½ or ¼) for instant scrubbing. OFF: full resolution. The render always uses the originals.">Proxy: ON</button>
-      <span class="tl-sep"></span>
-      <button class="btn sm" id="tl-vo" title="Record Voiceover: records your microphone while the timeline plays, then drops the recording on an audio track where the playhead was"><span class="vo-dot"></span><span id="tl-vo-lab">Record Voiceover</span></button>
-      <button class="btn sm" id="tl-tobs" title="Send to Beat Sync: Kiru reads where YOUR cuts are, lines them up with the song on the audio track, and builds the Beat Sync grid from them (same clips, same starts and speeds). Then the wizard's transitions, thumps and effects work on your cuts.">&#10148; Send to Beat Sync</button>
-      <button class="btn sm" id="tl-clear" title="Clear Timeline: remove every clip and marker (Ctrl+Z brings them back; your files stay in the Project panel)">Clear Timeline</button>
-      <span class="tl-sep"></span>
-      <button class="btn sm icon" id="tl-undo" title="Undo (Ctrl+Z)">&#8630;</button>
-      <button class="btn sm icon" id="tl-redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button>
+    <div class="tl-tools tl-toolbar">
+      <div class="toolpair" id="tl-tools"><button data-t="select" class=on title="Selection tool (V): move clips, drag edges to trim"><svg class="ph" aria-hidden="true"><use href="#ph-cursor"/></svg><span>Selection</span></button><button data-t="razor" title="Razor tool (C): click a clip to cut it"><svg class="ph" aria-hidden="true"><use href="#ph-knife"/></svg><span>Razor</span></button></div>
+      <i class="sep"></i>
+      <button class="btn tool" id="tl-splitbtn" title="Split at the playhead (Ctrl+K)"><svg class="ph" aria-hidden="true"><use href="#ph-scissors"/></svg><span>Split</span></button>
+      <button class="btn tool tl-tog on" id="tl-snap" title="Snap (S). ON: clips and trims snap to the playhead, to the edges and the middle of other clips, to your markers and beat markers; a picture you drag in the Program monitor snaps to the centre of the frame. OFF: everything moves freely."><svg class="ph" aria-hidden="true"><use href="#ph-magnet"/></svg><span>Snap</span></button>
+      <button class="btn tool" id="tl-addtext" title="Add a text layer at the playhead (T)"><svg class="ph" aria-hidden="true"><use href="#ph-text-t"/></svg><span>Text</span></button>
+      <button class="btn tool" id="tl-addadj" title="Add an Adjustment Layer at the playhead: its effects, colour and blur change everything on the tracks below it"><svg class="ph" aria-hidden="true"><use href="#ph-circle-half"/></svg><span>Adjustment Layer</span></button>
+      <button class="btn tool" id="tl-mark" title="Add a marker at the playhead (M)"><svg class="ph" aria-hidden="true"><use href="#ph-flag-pennant"/></svg><span>Marker</span></button>
+      <span class="mnu-wrap"><button class="btn tool" data-menu="tl-beat-menu" title="Markers and moves on the beat of your music"><svg class="ph" aria-hidden="true"><use href="#ph-metronome"/></svg><span>Beat</span><svg class="ph" aria-hidden="true"><use href="#ph-caret-down"/></svg></button><div class="mnu hidden" id="tl-beat-menu"><button class="mi" id="tl-beats" title="Beat markers from the music on A1 (or the selected audio clip)"><svg class="ph" aria-hidden="true"><use href="#ph-music-notes"/></svg><span>Beat markers</span></button><button class="mi" id="tl-tap" title="Plays A1 from the playhead: press Space on every beat to drop a marker (Esc stops)"><svg class="ph" aria-hidden="true"><use href="#ph-hand-tap"/></svg><span>Tap to Sync</span></button><button class="mi" id="tl-tapcut" title="Tap to Cut: the timeline plays from the playhead; every Space press cuts the video clips there (and their own sound) into two. Esc stops. One Ctrl+Z undoes all of it."><svg class="ph" aria-hidden="true"><use href="#ph-scissors"/></svg><span>Tap to Cut</span></button><button class="mi" id="tl-thumps" title="Beat thumps: every video clip punches in a little on each marker (tap them with Tap to Sync, or Beat markers). Shift+click = heavy thumps."><svg class="ph" aria-hidden="true"><use href="#ph-heartbeat"/></svg><span>Thumps on markers</span></button><button class="mi" id="tl-slam" title="Slam: the whole picture punches, tilts, jolts and splits its colours on every marker, with a flash on every fourth. It is one Adjustment Layer and one flash layer on top, so you can fade, trim or delete it. Shift+click = harder."><svg class="ph" aria-hidden="true"><use href="#ph-lightning"/></svg><span>Slam on markers</span></button><button class="mi" id="tl-clearmk" title="Remove all markers"><svg class="ph" aria-hidden="true"><use href="#ph-broom"/></svg><span>Clear markers</span></button></div></span>
+      <button class="btn tool" id="tl-vo" title="Record Voiceover: records your microphone while the timeline plays, then drops the recording on an audio track where the playhead was"><span class="vo-dot"></span><span id="tl-vo-lab">Record Voiceover</span></button>
       <span class="spacer"></span>
-      <span class="tl-zl">&#128269;</span><input type="range" id="tl-zoom" min="0" max="1000" step="1" value="300" title="Timeline zoom (Ctrl + wheel)">
-      <button class="btn sm" id="tl-fitseq" title="Fit the whole sequence (\)">Fit</button>
+      <span class="mnu-wrap"><button class="ib" data-menu="tl-more-menu" title="More"><svg class="ph" aria-hidden="true"><use href="#ph-dots-three"/></svg></button><div class="mnu hidden" id="tl-more-menu"><button class="mi" id="tl-tts" title="Generate TTS: type a script, pick a voice. The voice clip lands at the playhead with its captions on the track above."><svg class="ph" aria-hidden="true"><use href="#ph-user-sound"/></svg><span>Generate TTS</span></button><button class="mi" id="tl-clear" title="Clear Timeline: remove every clip and marker (Ctrl+Z brings them back; your files stay in the Project panel)"><svg class="ph" aria-hidden="true"><use href="#ph-broom"/></svg><span>Clear Timeline</span></button></div></span>
+      <i class="sep"></i>
+      <button class="ib" id="tl-fitseq" title="Fit the whole sequence (\)"><svg class="ph" aria-hidden="true"><use href="#ph-magnifying-glass-minus"/></svg></button><input type="range" id="tl-zoom" min="0" max="1000" step="1" value="300" title="Timeline zoom (Ctrl + wheel)"><button class="ib" id="tl-zinb" title="Zoom in (Ctrl + scroll)"><svg class="ph" aria-hidden="true"><use href="#ph-magnifying-glass-plus"/></svg></button>
+      <span class="hidden"><button class="btn sm icon" id="tl-undo" title="Undo (Ctrl+Z)">&#8630;</button><button class="btn sm icon" id="tl-redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button></span>
     </div>
     <div class="tl-area" id="tl-area"><canvas id="tl-tcv"></canvas></div>
     <div class="tl-hscroll" id="tl-hscroll"><div class="tl-hthumb" id="tl-hthumb"></div></div>

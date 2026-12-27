@@ -1,12 +1,10 @@
-/* ============================================================ Cards & Frames: the cut (each pane of a Duo / Triptych / Split) on a card
-   over a background made from the same picture. Same sums as app.py (parse_card / card_layout / card_art / the card block of the render). */
 const CARD0 = () => ({ on: true, shape: 'rect', aspect: 'pic', size: 60, x: OW / 2, y: OH / 2, tilt: 0, rad: 4, bw: 3, bcol: '#ffffff', so: 55, sb: 30, sd: 18, sa: 90, sc: '#000000', bg: 'blur', bgcol: '#101018', gap: 3,
   arr: 'row', ry: 0, rx: 0, cam: 'still', arrive: 'together' });
 const CARD_ASPECTS = { square: 1, portrait: 4 / 5, tall: 9 / 16, wide: 16 / 9 }, cardRec3d = { s: null };
-const cardFree = rec => !!(rec && rec.card && rec.card.on && rec.card.free);           // Free cards: the cut is only the background, each card is a layer of its own (rec.ovs with .card)
+const cardFree = rec => !!(rec && rec.card && rec.card.on && rec.card.free);
 const cardOf = rec => rec && rec.card && rec.card.on && !(rec.card.free && rec.card.bg === 'clip') ? Object.assign(CARD0(), rec.card) : null;
-const pyRound = v => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1); };       // (Python's round: halves to even)
-function cardRects(rec) {                              // the panes of the cut's picture (output px): the cards' contents
+const pyRound = v => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1); };
+function cardRects(rec) {
   if (!isTri(rec)) return { vert: false, rects: [[0, 0, OW, OH]] };
   const gm = triGeom(rec), out = []; let pos = 0;
   if (gm.vert) { gm.h.forEach(h => { out.push([0, pos, OW, h]); pos += h; }); return { vert: true, rects: out }; }
@@ -23,7 +21,7 @@ function cardLayout(cd, n, vert, a0) {
   return { cw, ch, bw, bwb, iw: Math.max(2, cw - 2 * bw), ih: Math.max(2, ch - bw - bwb), pad, P, UW: gw + 2 * P, UH: gh + 2 * P, gw, gh, cards, gx: cd.x, gy: cd.y };
 }
 const CARDIMG = new Map();
-function cardImg(part, cd, n, vert, a0) {           // the frame / inner mask / shadow pictures, made by the server (= the export's files)
+function cardImg(part, cd, n, vert, a0) {
   const spec = JSON.stringify({ shape: cd.shape, aspect: cd.aspect, size: cd.size, rad: cd.rad, bw: cd.bw, bcol: cd.bcol, so: cd.so, sb: cd.sb, sd: cd.sd, sc: cd.sc, gap: cd.gap });
   const url = `/api/card/${part}?spec=${encodeURIComponent(spec)}&n=${n}&v=${vert ? 1 : 0}&a=${a0.toFixed(6)}&ow=${OW}&oh=${OH}`;
   let im = CARDIMG.get(url); if (!im) { im = new Image(); im.src = url; CARDIMG.set(url, im); if (CARDIMG.size > 60) CARDIMG.delete(CARDIMG.keys().next().value); }
@@ -33,19 +31,15 @@ const cardCv = k => { const c = cardCv[k] || (cardCv[k] = document.createElement
 function cardSize(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, w, h); return g; }
 function cardBox(rec) { const cd = cardOf(rec); if (!cd) return null; const { vert, rects } = cardRects(rec), Lc = cardLayout(cd, rects.length, vert, rects[0][2] / rects[0][3]);
   return { x0: cd.x - Lc.gw / 2, y0: cd.y - Lc.gh / 2, x1: cd.x + Lc.gw / 2, y1: cd.y + Lc.gh / 2, L: Lc, cd, rects, vert }; }
-/* draws the carded cut centred on (0,0) of sctx: pic = the cut's finished picture (W x H canvas); M = its Animation (or null) */
-/* ---- 3D Layers: the cards as flat layers in 3D space, seen through a camera (perspective like the 3D transitions: TR3_PERSP).
-   Everything is computed here, frame by frame; the export gets the very same corners (plan: card.q3) and draws them with FFmpeg's perspective. */
 const C3D_PAD = 4;
 const c3dOn = cd => !!cd && (cd.arr !== 'row' || Math.abs(cd.ry) > 0.01 || Math.abs(cd.rx) > 0.01 || cd.cam !== 'still' || cd.arrive !== 'together');
-function homog(q) {                                   // unit square -> quad q = [[x0,y0] tl, [x1,y1] tr, [x2,y2] br, [x3,y3] bl]
+function homog(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
   let g = 0, h = 0; const den = dx1 * dy2 - dx2 * dy1;
   if (Math.abs(den) > 1e-9) { g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den; }
   const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
   const F = (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; }; F.g = g; F.h = h; return F;
 }
-/* a picture drawn into a quad in true perspective with WebGL (no seams); null when WebGL is not there */
 const GLQ = {};
 function glQuad(src, q, W, H) {
   const G = GLQ;
@@ -70,14 +64,14 @@ function glQuad(src, q, W, H) {
 }
 function drawQuadGL(x, src, q, n) { const c = glQuad(src, q, x.canvas.width, x.canvas.height); if (!c) { drawQuad(x, src, q, n); return; }
   x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(c, 0, 0); x.restore(); }
-function drawQuad(x, src, q, N) {                     // a picture into a quad in perspective: a grid of small triangles, each drawn with its own affine map
+function drawQuad(x, src, q, N) {
   const sw = src.width, sh = src.height, F = homog(q); N = N || 12; const P = [];
   for (let j = 0; j <= N; j++) { const row = []; for (let i = 0; i <= N; i++) row.push(F(i / N, j / N)); P.push(row); }
-  const tri = (p0, p1, p2, s0, s1, s2) => {           // source triangle s -> destination p
+  const tri = (p0, p1, p2, s0, s1, s2) => {
     const [u0, v0] = s0, [u1, v1] = s1, [u2, v2] = s2, det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0); if (Math.abs(det) < 1e-9) return;
     const a = ((p1[0] - p0[0]) * (v2 - v0) - (p2[0] - p0[0]) * (v1 - v0)) / det, b = ((p2[0] - p0[0]) * (u1 - u0) - (p1[0] - p0[0]) * (u2 - u0)) / det;
     const c = ((p1[1] - p0[1]) * (v2 - v0) - (p2[1] - p0[1]) * (v1 - v0)) / det, d = ((p2[1] - p0[1]) * (u1 - u0) - (p1[1] - p0[1]) * (u2 - u0)) / det;
-    const cx = (p0[0] + p1[0] + p2[0]) / 3, cy = (p0[1] + p1[1] + p2[1]) / 3, gr = (p) => [p[0] + Math.sign(p[0] - cx) * 0.45, p[1] + Math.sign(p[1] - cy) * 0.45];      // (a hair bigger: no gaps between neighbours)
+    const cx = (p0[0] + p1[0] + p2[0]) / 3, cy = (p0[1] + p1[1] + p2[1]) / 3, gr = (p) => [p[0] + Math.sign(p[0] - cx) * 0.45, p[1] + Math.sign(p[1] - cy) * 0.45];
     x.save(); x.beginPath(); const g0 = gr(p0), g1 = gr(p1), g2 = gr(p2); x.moveTo(g0[0], g0[1]); x.lineTo(g1[0], g1[1]); x.lineTo(g2[0], g2[1]); x.closePath(); x.clip();
     x.transform(a, c, b, d, p0[0] - a * u0 - b * v0, p0[1] - c * u0 - d * v0); x.drawImage(src, 0, 0); x.restore(); };
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -85,7 +79,7 @@ function drawQuad(x, src, q, N) {                     // a picture into a quad i
     tri(P[j][i], P[j][i + 1], P[j + 1][i + 1], s00, s10, s11); tri(P[j][i], P[j + 1][i + 1], P[j + 1][i], s00, s11, s01); }
 }
 const C3DS = new WeakMap();
-function c3dSeries(rec, s, M) {                        // -> { n, N, cards: [{ q: frames -> [8 numbers] (the card), qp: (padded, for FFmpeg), sq / sqp: its shadow, a: first frame }], order }
+function c3dSeries(rec, s, M) {
   const B = cardBox(rec), cd = B.cd, Lc = B.L, n = B.rects.length, N = Math.max(1, Math.round(s.L)), D = TR3_PERSP * OW;
   const sig = JSON.stringify([cd, Lc.cw, Lc.ch, n, N, OW, OH, (S.an && S.an.bpm) || 120, M ? [M.dx, M.dy, M.sc, M.rot, M.sx, M.sy] : 0]), hit = C3DS.get(rec);
   if (hit && hit.sig === sig) return hit.v;
@@ -129,10 +123,10 @@ function c3dSeries(rec, s, M) {                        // -> { n, N, cards: [{ q
       C.q.push(quad(cw / 2, ch / 2, 0, 0)); C.qp.push(quad(cw / 2 + C3D_PAD, ch / 2 + C3D_PAD, 0, 0));
       const pw = cw / 2 + Lc.pad, ph = ch / 2 + Lc.pad; C.sq.push(quad(pw, ph, sdx, sdy)); C.sqp.push(quad(pw + C3D_PAD, ph + C3D_PAD, sdx, sdy)); });
   }
-  const order = base.map((o, j) => j).sort((a, b) => (base[b].z - base[a].z) || (a - b));       // far first
+  const order = base.map((o, j) => j).sort((a, b) => (base[b].z - base[a].z) || (a - b));
   const v = { n, N, cards, order }; C3DS.set(rec, { sig, v }); return v;
 }
-function cardFace(B, pic, j, kk) {                     // one card (frame + its picture) at preview size
+function cardFace(B, pic, j, kk) {
   const cd = B.cd, Lc = B.L, n = B.rects.length, a0 = B.rects[0][2] / B.rects[0][3], fr = cardImg('f', cd, n, B.vert, a0), mk = cardImg('m', cd, n, B.vert, a0);
   const W2 = Math.max(2, Math.round(Lc.cw * kk)), H2 = Math.max(2, Math.round(Lc.ch * kk)), g = cardSize(cardCv('face' + j), W2, H2);
   if (fr) g.drawImage(fr, 0, 0, W2, H2); else { g.fillStyle = cd.bcol; g.fillRect(0, 0, W2, H2); }
@@ -153,7 +147,7 @@ function cardDraw(rec, pic, M, k) {
   } else { sctx.fillStyle = cd.bg === 'black' ? '#000' : cd.bgcol; sctx.fillRect(-W / 2, -H / 2, W, H); }
   if (cd.free) return;
   const opk = M ? M.op[k] : 1; if (opk <= 0.001) return;
-  if (opk < 0.999) {                                   // fading: the cards are built whole, then faded as one (= the render), so the border never shows through the picture
+  if (opk < 0.999) {
     const off = cardCv('fade'); if (off.width !== sctx.canvas.width || off.height !== sctx.canvas.height) { off.width = sctx.canvas.width; off.height = sctx.canvas.height; }
     const g = off.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, off.width, off.height); g.setTransform(sctx.getTransform());
     const keep = sctx; sctx = g; try { cardGroup(rec, pic, M, k, B, 1); } finally { sctx = keep; }
@@ -162,12 +156,12 @@ function cardDraw(rec, pic, M, k) {
 }
 function cardGroup(rec, pic, M, k, B, _o) {
   const cd = B.cd, Lc = B.L, kk = W / OW;
-  if (c3dOn(cd)) {                                     // 3D Layers
+  if (c3dOn(cd)) {
     const s = cardRec3d.s, V = c3dSeries(rec, s, M), kq = clamp(k, 0, V.N - 1), n3 = B.rects.length, a3 = B.rects[0][2] / B.rects[0][3], sh3 = cd.so > 0 ? cardImg('s', cd, n3, B.vert, a3) : null;
     sctx.save(); sctx.translate(-W / 2, -H / 2);
     const sc = (arr) => [[arr[0] * kk, arr[1] * kk], [arr[2] * kk, arr[3] * kk], [arr[4] * kk, arr[5] * kk], [arr[6] * kk, arr[7] * kk]];
     for (const j of V.order) { const C = V.cards[j]; if (kq < C.a) continue;
-      const T0 = sctx.getTransform(), off = q4 => q4.map(([px, py]) => [T0.a * px + T0.c * py + T0.e, T0.b * px + T0.d * py + T0.f]);     // (to canvas pixels)
+      const T0 = sctx.getTransform(), off = q4 => q4.map(([px, py]) => [T0.a * px + T0.c * py + T0.e, T0.b * px + T0.d * py + T0.f]);
       if (sh3) drawQuadGL(sctx, sh3, off(sc(C.sq[kq])), 6);
       drawQuadGL(sctx, cardFace(B, pic, j, kk), off(sc(C.q[kq])), 12); }
     sctx.restore(); return; }

@@ -1,4 +1,3 @@
-/* ---- Audio Visualizer: the song's spectrum (worked out by the engine, one row per frame), drawn over the edit */
 S.vis = { on: false, style: 'bars', color: '#ffffff', y: 82, size: 22, op: 90 };
 const VIS = { key: '', req: '', b: null, w: null, frames: 0, NB: 48, NW: 96 };
 const visFrames = () => S.sections.length ? S.sections[S.sections.length - 1].f1 : 0;
@@ -26,8 +25,8 @@ $('#vis-color').oninput = e => { S.vis.color = e.target.value; };
 for (const [id, key] of [['vis-y', 'y'], ['vis-size', 'size'], ['vis-op', 'op']]) $('#' + id).oninput = e => { S.vis[key] = +e.target.value; visPaint(); };
 setInterval(() => { try { visPaint(); } catch (e) {} }, 700); visPaint();
 
-const SLAM_FRAMES = 11, SLAM_LIGHT = 0.62, SLAM_RGB = [1, 0.6, 0.3];             // Slam (= the render's numbers in beat_thumps)
-function slamAt(out, d, G, heavy, pw) {      // d = frames since the hit, G = its frame in the edit
+const SLAM_FRAMES = 11, SLAM_LIGHT = 0.62, SLAM_RGB = [1, 0.6, 0.3];
+function slamAt(out, d, G, heavy, pw) {
   if (d < 0 || d >= SLAM_FRAMES) return; const p = (heavy ? 1 : SLAM_LIGHT) * pw, e = Math.exp(-d / 3.1);
   out.z += 0.17 * p * e; out.sx += 0.012 * p * Math.cos(d * 2.5) * e; out.sy += 0.012 * p * Math.cos(d * 2.1 + 0.9) * e;
   out.rot += (Math.floor(G / 7) % 2 ? 1 : -1) * 2.1 * p * e * Math.cos(d * 0.55);
@@ -35,7 +34,7 @@ function slamAt(out, d, G, heavy, pw) {      // d = frames since the hit, G = it
   if (heavy && d < 2) out.flash = Math.max(out.flash, Math.round(Math.min(1, [0.5, 0.22][d] * pw) * 100) / 100);
 }
 let slamCv = null;
-function rgbSplit(ctx, cv, dx) {             // red to the left, blue to the right (= rgbashift rh=-dx bh=dx)
+function rgbSplit(ctx, cv, dx) {
   const w = cv.width, h = cv.height; dx = Math.max(1, Math.round(dx)); if (!slamCv) slamCv = [0, 1].map(() => document.createElement('canvas'));
   for (const c of slamCv) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const [A, B] = slamCv, a = A.getContext('2d'), b = B.getContext('2d'); a.globalCompositeOperation = 'copy'; a.drawImage(cv, 0, 0);
@@ -50,7 +49,7 @@ function thumpAt(g) {
   if (!S.pulse.on) return out;
   const I = S.pulse.intensity / 100, FLK = [0.85, 0.55, 0.25], FAD = { '-2': 0.25, '-1': 0.6, '0': 0.9, '1': 0.6, '2': 0.3, '3': 0.1 };
   for (const s of S.sections) {
-    const f = g - s.clipF0; if (f < 0 || f >= s.L) continue;             // a beat only acts while its cut is on screen
+    const f = g - s.clipF0; if (f < 0 || f >= s.L) continue;
     for (const b of s.beatsK) {
       const d = f - b.k, st = (b.str == null ? 100 : b.str) / 100;
       if (st <= 0 || b.k <= -PULSE_FRAMES || b.k >= s.L) continue;
@@ -86,7 +85,7 @@ function applyThumps(g) {
   }
   if (th.rgb > 0) rgbSplit(sctx, stage, th.rgb * W);
   sctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (th.spark) for (const d of th.spark) {                    // Sparkle Burst (the same dots as the render's spark_dots)
+  if (th.spark) for (const d of th.spark) {
     const q = (d + 1) / SPARK_N, m = Math.min(W, H);
     for (const [cnt, sp, turn] of SPARK_RINGS) { const r = m * 0.48 * sp * (1 - Math.pow(1 - q, 2)), rad = Math.max(1.5, m * 0.016 * (1 - q) + 1.5), al = Math.pow(1 - q, 1.2);
       for (let i = 0; i < cnt; i++) { const a = 2 * Math.PI * i / cnt + turn, x = W / 2 + r * Math.cos(a), y = H / 2 + r * Math.sin(a);
@@ -97,7 +96,6 @@ function applyThumps(g) {
   if (th.flash) { sctx.fillStyle = `rgba(255,255,255,${th.flash})`; sctx.fillRect(0, 0, W, H); }
 }
 
-/* ------------------------------------------------------------- cut Effects (same maths as the render's cut_fx_chain) */
 const FXD = () => ({ bright: { on: false, hz: 2, amt: 10 }, shake: { on: false, amt: 10, hz: 8 }, glitch: { on: false, dur: 0.3, amt: 10 },
   zblur: { on: false, amt: 100 }, leak: { on: false, amt: 60, period: 3 },
   censor: { on: false, mode: 'blur', x: Math.round(OW * 0.35), y: Math.round(OH * 0.3), w: Math.round(OW * 0.3), h: Math.round(OH * 0.3), blur: 20, track: null } });
@@ -140,10 +138,10 @@ function applyCutFx(cv, s, kf, fx) {
     else { copy(); x.save(); x.beginPath(); x.rect(bx * k, by * k, bw * k, bh * k); x.clip(); x.filter = `blur(${(cz.blur * k).toFixed(2)}px)`; x.drawImage(fxT1, 0, 0); x.restore(); x.filter = 'none'; }
   }
   const b = fx.bright;
-  if (b && b.amt > 0) {                         // eq brightness: adds the same amount to R, G and B
+  if (b && b.amt > 0) {
     const d = Math.round(b.amt / 100 * Math.sin(2 * Math.PI * u * b.hz) * 298);
     if (d > 0) { x.globalCompositeOperation = 'lighter'; x.fillStyle = `rgb(${d},${d},${d})`; x.fillRect(0, 0, W, H); }
-    else if (d < 0) {                           // subtract: invert, add, invert back
+    else if (d < 0) {
       x.globalCompositeOperation = 'difference'; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
       x.globalCompositeOperation = 'lighter'; x.fillStyle = `rgb(${-d},${-d},${-d})`; x.fillRect(0, 0, W, H);
       x.globalCompositeOperation = 'difference'; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
@@ -177,7 +175,6 @@ function applyCutFx(cv, s, kf, fx) {
   if (lk) { const img = leakPic(), al = lk.amt / 100 * (0.5 - 0.5 * Math.cos(2 * Math.PI * u / lk.period));
     if (img && al > 0) { x.globalAlpha = al; x.drawImage(img, 0, 0, W, H); x.globalAlpha = 1; } }
 }
-/* the censor box on the preview while you edit it (Clips step, selected cut) */
 function drawCensorBox() {
   const s = selSec(), rec = s && recOf(s), cz = rec && rec.fx && rec.fx.censor;
   if (S.phase !== 'clips' || !cz || !cz.on || !$('#fx-box').open || !(S.t >= s.start - 0.02 && S.t < s.end + 0.02)) return;
@@ -185,15 +182,13 @@ function drawCensorBox() {
   sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.strokeStyle = '#ff5a5a'; sctx.lineWidth = 2; sctx.setLineDash([6, 4]);
   sctx.strokeRect(bx * k, by * k, bw * k, bh * k); sctx.setLineDash([]);
 }
-/* --- the Effects panel */
 function fxRec() { const rec = recOf(selSec()); if (!rec) return null; if (!rec.fx) rec.fx = FXD(); for (const [k, v] of Object.entries(FXD())) if (!rec.fx[k]) rec.fx[k] = v; return rec; }
-/* Looks: the Timeline's picture effects on a Beat Sync cut. rec.lfx = [{t, on, a, s}] exactly like a Timeline clip's list. */
 const BS_LFX = ['sharp', 'vhs', 'rgb', 'chroma', 'bloom', 'vig', 'bars', 'mirror', 'flipv', 'kmirror', 'kaleido', 'mtile', 'swirl', 'bulge', 'dirblur', 'rgbsmear', 'glowedge', 'streak', 'halftone',
   'slice', 'stretch', 'drip', 'wave', 'blocks', 'squares', 'flicker', 'strobe', 'invflash', 'expo', 'rays', 'scan', 'grain', 'dust', 'depix', 'defocus',
   'duotone', 'keepcol', 'hkbw', 'noir', 'coldfade', 'bluemono', 'warmfilm', 'tealorange', 'bleach', 'neon', 'pastel', 'night', 'thresh'];
 const lfxOn = rec => { const L = rec && rec.lfx ? rec.lfx.filter(e => e && e.on !== false && BS_LFX.includes(e.t)) : []; return L.length ? L : null; };
 const bsLfxShelves = () => [['Glitch', ['slice', 'stretch', 'drip', 'wave', 'blocks', 'squares', 'rgbsmear', 'rgb']], ['Flicker &amp; Light', ['flicker', 'strobe', 'invflash', 'expo', 'streak', 'rays', 'glowedge', 'bloom']],
-  ['Texture', ['scan', 'halftone', 'grain', 'dust', 'vhs']], ['Lens', ['swirl', 'bulge', 'kaleido', 'mtile', 'depix', 'defocus', 'dirblur', 'chroma']], ['Looks', FX2_LOOKS], ['Picture', ['sharp', 'vig', 'bars', 'mirror', 'flipv', 'kmirror']]];       // (built when needed: FX2_LOOKS comes later in the page)
+  ['Texture', ['scan', 'halftone', 'grain', 'dust', 'vhs']], ['Lens', ['swirl', 'bulge', 'kaleido', 'mtile', 'depix', 'defocus', 'dirblur', 'chroma']], ['Looks', FX2_LOOKS], ['Picture', ['sharp', 'vig', 'bars', 'mirror', 'flipv', 'kmirror']]];
 function paintLfx(rec) {
   const box = $('#lfx-chips'), rows = $('#lfx-rows'), L = (rec && rec.lfx) || [];
   if (!box.firstChild) box.innerHTML = bsLfxShelves().map(([g, ks]) => `<div class="lfx-g">${g}</div>` + ks.filter(t => BS_LFX.includes(t)).map(t => `<button class="chipb" data-lfx="${t}" title="${esc(TL_FXDEF[t][1])}">${TL_FXDEF[t][3]}<span>${TL_FXDEF[t][0]}</span></button>`).join('')).join('');
@@ -209,7 +204,7 @@ function paintLfx(rec) {
           return `<div class="srow"><span class="sl">${many ? lab : d[0]}</span><input type="range" min="0" max="100" step="1" value="${v}" data-lfk="${e.t}:${key}"><span class="val" data-lfv="${e.t}:${key}">${v}%</span></div>`; }).join(''); }).join(''); }
   else act.forEach(e => ['a', 's', 'sp'].forEach(key => { const v = rows.querySelector(`[data-lfv="${e.t}:${key}"]`); if (v) v.textContent = Math.round(e[key] || 0) + '%'; }));
 }
-function bsLfx(cv, lf, kf) {          // on the preview: the Timeline's own effect code, run on the finished cut picture
+function bsLfx(cv, lf, kf) {
   const out = tlFxSource({ fx: lf, _m: { w: OW, h: OH } }, kf, cv); if (out === cv) return;
   const x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.globalCompositeOperation = 'copy'; x.drawImage(out, 0, 0, cv.width, cv.height); x.globalCompositeOperation = 'source-over';
 }
@@ -256,6 +251,5 @@ $('#fx-list').addEventListener('input', e => {
 $('#cz-mode').onclick = e => { const b = e.target.closest('button'), rec = fxRec(); if (!b || !rec) return; rec.fx.censor.mode = b.dataset.m; rec.fx.censor.on = true; paintFx(rec); peekCutKeep(selSec()); };
 $('#cz-untrack').onclick = () => { const rec = fxRec(); if (!rec) return; rec.fx.censor.track = null; paintFx(rec); peekCutKeep(selSec()); };
 $('#fx-box').addEventListener('toggle', () => { if ($('#fx-box').open) paintFx(recOf(selSec())); });
-/* keep the playhead where it is if it's already inside the cut (so you see the effect where you are) */
 function peekCutKeep(s) { if (!s) return; if (S.t >= s.start && S.t < s.end) { pause(); return; } peekCut(s); }
 

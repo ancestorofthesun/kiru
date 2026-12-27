@@ -1,0 +1,11 @@
+Fonts: every font in these folders comes from Google Fonts and is free to use under the SIL Open Font License 1.1 (https://openfontlicense.org) or the Apache License 2.0. "Kiru Sweetheart" is made from Sniglet (Copyright (c) 2008, Haley Fiege; 2012, Brenda Gallo; 2013, Pablo Impallari) with hearts for its holes and dots, and stays under the SIL Open Font License 1.1.
+
+Pictures: made for Kiru, from free material that was cut, recoloured, lit again or rendered in 3D:
+- Drawings from Openclipart (https://openclipart.org), dedicated to the public domain (CC0 1.0).
+- Photos from Wikimedia Commons (https://commons.wikimedia.org), dedicated to the public domain or CC0 1.0: satin bow, hibiscus, daisy, blueberries, strawberry, kitten, puppy, fish cakes, a US one-dollar bill, a brick wall, clouds.
+- "The Great Wave off Kanagawa" by Katsushika Hokusai, public domain.
+- Icons from the Tango Desktop Project (http://tango.freedesktop.org), released into the public domain.
+- One cloud picture from the pmndrs assets collection, CC0 1.0.
+- The pancakes, the monitor, the hill, the town, the block world, the sword and the glass are Kiru's own 3D pictures.
+
+The templates are made after popular edits. Songs, logos, characters and other pictures of the originals are not part of Kiru.

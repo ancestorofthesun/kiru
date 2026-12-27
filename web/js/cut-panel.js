@@ -1,11 +1,9 @@
-/* ------------------------------------------------- Step 2 panel: the selected cut */
 let pickTarget = null, insScrub = false, playSecEnd = null;
 const ivid = $('#ivid'), drop = $('#drop'), clCuts = $('#cl-cuts');
 let pickPane = null;
 $('#file-clip').onchange = e => { if (e.target.files.length) handleFiles([...e.target.files], pickTarget, pickPane); e.target.value = ''; pickPane = null; };
 drop.onclick = () => { pickTarget = selSec() || null; pickPane = null; $('#file-clip').click(); };
 
-/* layout toggle + the triptych panes */
 $('#layout').onclick = e => {
   const b = e.target.closest('button'), s = selSec(); if (!b || !s) return;
   let rec = recOf(s);
@@ -13,9 +11,9 @@ $('#layout').onclick = e => {
   if (want === cur || b.disabled) return;
   if (!rec) rec = S.cut[s.key] = { b: null, fill: S.lastFill, speed: 1, sync: false, start: null };
   rec.paneSets = rec.paneSets || {};
-  if (rec.panes && (rec.layout === 'tri' || rec.layout === 'duo' || rec.layout === 'split')) rec.paneSets[rec.layout] = rec.panes;   // each layout keeps its own panes
+  if (rec.panes && (rec.layout === 'tri' || rec.layout === 'duo' || rec.layout === 'split')) rec.paneSets[rec.layout] = rec.panes;
   if (want === 'single') {
-    rec.layout = 'single';          // panes are kept, so switching back restores them
+    rec.layout = 'single';
   } else {
     const n = want === 'duo' || want === 'split' ? 2 : 3;
     let ps = rec.paneSets[want];
@@ -47,10 +45,9 @@ $('#tri-ctl').addEventListener('click', e => {
   else if (e.target.classList.contains('pmir')) pp.mirror = e.target.checked;
   else if (e.target.classList.contains('pmute')) pp.mute = e.target.checked;
   else if (e.target.closest('.pfollow')) { pp.start = null; recalcClips(); paintCutCard(); peekCut(s); return; }
-  else if (e.target.closest('.pstart, .pvol')) { if (was !== k) { paintCutCard(); renderBin(); } return; }   // sliders are handled on 'input'
+  else if (e.target.closest('.pstart, .pvol')) { if (was !== k) { paintCutCard(); renderBin(); } return; }
   paintCutCard(); renderBin(); peekCut(s);
 });
-/* pane sliders: update live without rebuilding the card (so the drag isn't interrupted) */
 $('#tri-ctl').addEventListener('input', e => {
   const pc = e.target.closest('.pc'), s = selSec(), rec = recOf(s); if (!pc || !isTri(rec)) return;
   const pp = rec.panes[+pc.dataset.k], t = pc.querySelectorAll('.ps .t b');
@@ -62,13 +59,11 @@ $('#tri-ctl').addEventListener('change', e => { if (e.target.closest('.pstart, .
 $('#tri-fit').onclick = e => {
   const b = e.target.closest('button'), rec = recOf(selSec()); if (!b || !isTri(rec)) return;
   rec.triFit = b.dataset.tf;
-  // the panes that stretch to close the gaps switch to Stretch (you can still change any pane's fill after)
   if (rec.triFit === 'sides') { rec.panes[0].fill = 'stretch'; rec.panes[2].fill = 'stretch'; }
   if (rec.triFit === 'all') rec.panes.forEach(pp => { pp.fill = 'stretch'; });
   if (rec.triFit === 'custom' && !rec.triW) rec.triW = [33.3, 33.4, 33.3];
   paintCutCard();
 };
-/* Custom triptych widths: moving one pane shares the difference between the other two, so they always add up to 100% */
 for (const k of [0, 1, 2]) $('#tw' + k).addEventListener('input', ev => {
   const rec = recOf(selSec()); if (!isTri(rec)) return;
   const w = (rec.triW || [33.3, 33.4, 33.3]).slice(), v = clamp(+ev.target.value, 10, 80), others = [0, 1, 2].filter(j => j !== k);
@@ -78,11 +73,10 @@ for (const k of [0, 1, 2]) $('#tw' + k).addEventListener('input', ev => {
   w[k] = v; w[others[0]] = a; w[others[1]] = b; rec.triW = w; rec.triFit = 'custom';
   paintCutCard();
 });
-/* Duo: gap / no gap + the width split */
 $('#duo-fit').onclick = e => {
   const b = e.target.closest('button'), rec = recOf(selSec()); if (!b || !rec || rec.layout !== 'duo') return;
   rec.duoFit = b.dataset.df;
-  if (rec.duoFit === 'all') rec.panes.forEach(pp => { pp.fill = 'stretch'; });   // no gap: both panes stretch (change any pane after)
+  if (rec.duoFit === 'all') rec.panes.forEach(pp => { pp.fill = 'stretch'; });
   paintCutCard(); peekCut(selSec());
 };
 function setDuoW(v) { const rec = recOf(selSec()); if (!rec || rec.layout !== 'duo') return; rec.duoW = clamp(Math.round(v), 20, 80); paintCutCard(); peekCut(selSec()); }
@@ -91,7 +85,6 @@ function setSplitH(v) { const rec = recOf(selSec()); if (!rec || rec.layout !== 
 $('#split-h').addEventListener('input', e => setSplitH(+e.target.value));
 $('#split-presets').onclick = e => { const b = e.target.closest('button'); if (b) setSplitH(+b.dataset.h); };
 $('#duo-presets').onclick = e => { const b = e.target.closest('button'); if (b) setDuoW(+b.dataset.w); };
-/* single-video sound */
 $('#aud-vol').addEventListener('input', e => { const rec = recOf(selSec()); if (!rec) return; rec.vol = +e.target.value; $('#aud-vol-v').textContent = rec.vol + '%'; paintCutRow(selSec()); });
 $('#aud-mute').addEventListener('change', e => { const rec = recOf(selSec()); if (!rec) return; rec.mute = e.target.checked; paintCutCard(); paintCutRow(selSec()); });
 function paintTri(s, rec) {
@@ -132,8 +125,9 @@ function paintTri(s, rec) {
     const st = !e ? '' : e.status === 'uploading' ? `Uploading ${e.pct || 0}%` : e.status === 'processing' ? 'Converting&hellip;' : e.status === 'error' ? 'Upload failed' : '';
     const img = e && e.thumb ? `<div class="pimg f-${pp.fill || 'crop'}${pp.mirror ? ' mir' : ''}" style="background-image:url('${e.thumb}')"></div>` : '';
     const body = !e ? `<div class="pempty"><span class="plus">+</span><b>${NM[k]}</b><span>drop a video<br>or click</span></div>` : st ? `<div class="pempty"><span>${st}</span></div>` : '';
-    return `<div class="pane${e ? ' filled' : ''}${k === sel ? ' sel' : ''}" data-k="${k}">${img}${body}<span class="ptag">${NM[k].toUpperCase()}${pp.mirror ? ' &middot; &#8644;' : ''}${tfOn(pp.tf) ? ' &middot; &#8853;' : ''}</span></div>`;
+    return `<div class="pane${e ? ' filled' : ''}${k === sel ? ' sel' : ''}" data-k="${k}">${img}${body}<span class="ptag">${NM[k].toUpperCase()}${pp.mirror ? ' &middot; &#8644;' : ''}${tfOn(pp.tf) ? ' &middot; &#8853;' : ''}${paneTurn(pp.tf) ? ` &middot; ${paneTurn(pp.tf)}&deg;` : ''}</span></div>`;
   }).join('');
+  triEl.querySelectorAll('.pimg').forEach(im => { const k = +im.parentElement.dataset.k; paneThumbStyle(im, rec.panes[k], geo, k); });
   $('#tri-ctl').innerHTML = rec.panes.map((pp, k) => {
     const e = pp.b && S.binById[pp.b];
     return `<div class="pc${k === sel ? ' sel' : ''}" data-k="${k}"><span class="hd">${NM[k].toUpperCase()}</span><span class="nm">${e ? esc(e.name) : '<i>empty</i>'}</span>` +
@@ -143,7 +137,12 @@ function paintTri(s, rec) {
       (e ? '<button class="link prm">&#10005; remove</button>' : '') + '</div>';
   }).join('');
 }
-/* per-pane start (own, or following the main "Start in clip") + per-pane sound */
+function setPaneTurn(pp, deg) { deg = Math.round(deg); while (deg > 180) deg -= 360; while (deg < -180) deg += 360; if (!pp.tf) pp.tf = TF0(); if (deg) pp.tf.rot = deg; else delete pp.tf.rot; }
+function paneThumbStyle(el, pp, geo, k) {
+  const t = paneTurn(pp.tf); if (!t) { el.removeAttribute('data-turn'); for (const q of ['inset', 'width', 'height', 'left', 'top', 'transform']) el.style[q] = ''; return; }
+  const w = geo.vert ? OW : geo.w[k], h = geo.vert ? geo.h[k] : OH, [bw, bh] = turnBox(w, h, t), pw = bw / w * 100, ph = bh / h * 100;
+  Object.assign(el.style, { inset: 'auto', width: pw + '%', height: ph + '%', left: (100 - pw) / 2 + '%', top: (100 - ph) / 2 + '%', transform: `rotate(${t}deg)${pp.mirror ? ' scaleX(-1)' : ''}` });
+}
 function paneStartAudio(s, pp, e) {
   const own = pp.start != null, st = own ? pp.start : (s.clipStart || 0), mx = Math.max(0.01, (e.dur || 1) - 0.05);
   const vol = pp.vol == null ? 100 : pp.vol;
@@ -159,7 +158,6 @@ drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add(
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); handleFiles([...e.dataTransfer.files], selSec() || null); });
 
-/* show the cut in the big preview: a still a little way in, so start/speed changes are visible */
 function peekCut(s) { pause(); S.t = s.start + Math.min(0.5, (s.f1 - s.f0) / FPS * 0.6); }
 function playCut(s) { playRange(Math.max(S.a, s.start - 0.5), s.end + 0.05); }
 
@@ -179,7 +177,6 @@ function setSpeed(v, playAfter) {
   recalcClips(); paintCutCard(); paintCutRow(s);
   if (playAfter && $('#speed-play').checked) playCut(s); else peekCut(s);
 }
-/* the slider is logarithmic (0.1x .. 5x), so 0.25x / 0.5x are as easy to hit as 2x / 4x */
 const speedFromSlider = v => Math.round(Math.pow(2, v) * 100) / 100;
 $('#speed').addEventListener('input', e => setSpeed(speedFromSlider(+e.target.value), false));
 $('#speed').addEventListener('change', e => setSpeed(speedFromSlider(+e.target.value), true));

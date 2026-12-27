@@ -1,8 +1,3 @@
-/* ---- Beat Sync: Effect Controls of the selected cut. Position X / Y, Scale and Rotation of the cut's own picture, each with a
-   stopwatch: off = one value for the whole cut; on = keyframes (set the playhead, change the value: a keyframe is made or moved).
-   Stored in rec.mo.p (still value) and rec.mo.kf ({x, y, s, r}: [[local frame, value], ...]); moSeries() turns them into the
-   same per-frame shift / scale / turn the preview draws and the renderer gets (as for Record Motion and Animate in / out).
-   x / y are parts of the frame (so they survive a change of orientation), shown in pixels. */
 const BSEC_P = [['x', 'Position X', 'px'], ['y', 'Position Y', 'px'], ['s', 'Scale', '%'], ['r', 'Rotation', '°']];
 const BSEC_D = { x: 0, y: 0, s: 100, r: 0 };
 const BSEC_LIM = { x: [-2, 2], y: [-2, 2], s: [5, 800], r: [-1080, 1080] };
@@ -18,12 +13,10 @@ function bsecVal(mo, p, k) {
   return +L[1];
 }
 function bsecOn(mo) { return !!mo && ((mo.p && BSEC_P.some(([p]) => Math.abs((+mo.p[p] || 0) - BSEC_D[p]) > 1e-6)) || (mo.kf && BSEC_P.some(([p]) => bsecKeys(mo, p)))); }
-/* the user's own transform, added to the Animation series (called from moSeries) */
 function bsecApply(mo, N, FW, FH, dx, dy, sc, rot) {
   if (!bsecOn(mo)) return;
   for (let k = 0; k < N; k++) { dx[k] += bsecVal(mo, 'x', k) * FW; dy[k] += bsecVal(mo, 'y', k) * FH; sc[k] *= Math.max(0.0005, bsecVal(mo, 's', k) / 100); rot[k] += bsecVal(mo, 'r', k); }
 }
-/* set a property at local frame k: a keyframe when it is animated, else the still value */
 function bsecSet(rec, p, v, k) {
   const mo = bsecMo(rec, true), [lo, hi] = BSEC_LIM[p]; v = clamp(+v, lo, hi); v = Math.round(v * (p === 'x' || p === 'y' ? 10000 : 100)) / (p === 'x' || p === 'y' ? 10000 : 100);
   const ks = bsecKeys(mo, p);
@@ -55,8 +48,8 @@ function bsecPaint() {
       + `<b class="bsec-ph" style="left:${(k / Math.max(1, N - 1)) * 100}%"></b>`;
   }
 }
-const BSEC_HTML = `<details class="adv" id="bsec-box" open><summary>Effect Controls &middot; keyframes <span class="tagc hidden" id="bsec-tag">on</span></summary>
-  <div class="advbody"><div class="sub">The cut's own picture. Click the <b>stopwatch</b> to animate a value: then move the playhead and change it, and a keyframe is made there. Drag the picture in the preview to move it, <b>Ctrl + wheel</b> to scale it.</div>
+const BSEC_HTML = `<details class="adv" id="bsec-box" open><summary title="Position, scale and rotation: where the picture sits in this cut. Drag it in the preview to move it, Ctrl + wheel scales it. The stopwatch animates a value: move the playhead, change it, and a keyframe is made there."><span id="bsec-title">Position, scale and rotation</span> <span class="tagc hidden" id="bsec-tag">on</span></summary>
+  <div class="advbody">
   <div class="sub" id="bsec-at"></div>
   ${BSEC_P.map(([p, n, u]) => `<div class="bsec-row" data-p="${p}"><button class="bsec-sw" title="Stopwatch: animate ${n} with keyframes (click again to stop and keep one value)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5l3 2M9 2h6M12 4a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/></svg></button>
     <span class="sl">${n}</span><input type="range" min="${p === 'x' ? -OW : p === 'y' ? -OH : p === 's' ? 5 : -180}" max="${p === 'x' ? OW : p === 'y' ? OH : p === 's' ? 400 : 180}" step="${p === 's' ? 0.5 : 1}">
@@ -98,11 +91,12 @@ function bsecMount() {
   box.addEventListener('change', () => { pushed = false; const s = bsecSec(); if (s) { bsecPaint(); paintCutRow(s); } });
   box.addEventListener('keydown', e => e.stopPropagation());
 }
-/* preview: a picture that already fits its frame exactly is moved (Position) instead of panned; Ctrl + wheel below 100% scales it */
 function bsecDragStart(h, ev) {
   const s = h.s, rec = recOf(s), k = bsecK(s); pushUndo();
   const mo = bsecMo(rec, true);
-  S.mvDrag = { s, rec, k, x: h.x, y: h.y, x0: bsecVal(mo, 'x', k), y0: bsecVal(mo, 'y', k), moved: false };
+  const sc = Math.abs(bsecVal(mo, 's', k)) / 100, straight = Math.abs(bsecVal(mo, 'r', k)) < 0.01, e = S.binById[rec.b] || {}, mw = e.w || 16, mh = e.h || 9, fill = rec.fill || 'crop';
+  const kk = fill === 'crop' ? Math.max(OW / mw, OH / mh) : fill === 'fit' ? Math.min(OW / mw, OH / mh) : 0, dw = (kk ? mw * kk : OW) * sc, dh = (kk ? mh * kk : OH) * sc, stick = straight && !tfMode(rec);
+  S.mvDrag = { lx: stick && dw > OW + 1 ? (dw - OW) / 2 / OW : 0, ly: stick && dh > OH + 1 ? (dh - OH) / 2 / OH : 0, s, rec, k, x: h.x, y: h.y, x0: bsecVal(mo, 'x', k), y0: bsecVal(mo, 'y', k), moved: false };
   stage.setPointerCapture(ev.pointerId); ev.preventDefault();
 }
 stageOn('pointermove', ev => {
@@ -110,22 +104,23 @@ stageOn('pointermove', ev => {
   const q = stage.getBoundingClientRect(), x = (ev.clientX - q.left) / q.width * OW, y = (ev.clientY - q.top) / q.height * OH;
   if (!d.moved && Math.hypot(x - d.x, y - d.y) < 3) return; d.moved = true; stage.classList.add('panning');
   let nx = d.x0 + (x - d.x) / OW, ny = d.y0 + (y - d.y) / OH;
-  if (!ev.altKey) { if (Math.abs(nx) * OW < 8) nx = 0; if (Math.abs(ny) * OH < 8) ny = 0; }          // snaps to the centre (Alt: no snap)
+  if (!ev.altKey) { if (Math.abs(nx) * OW < 8) nx = 0; if (Math.abs(ny) * OH < 8) ny = 0;
+    const hold = (v, lim, v0) => !lim || Math.abs(v0) > lim + 0.001 || Math.abs(v) <= lim ? v : Math.sign(v) * (lim + Math.max(0, Math.abs(v) - lim - 0.25));
+    nx = hold(nx, d.lx, d.x0); ny = hold(ny, d.ly, d.y0); }
   bsecSet(d.rec, 'x', nx, d.k); bsecSet(d.rec, 'y', ny, d.k); bsecChanged(d.s, false); bsecPaint();
 }, true);
 stageOn('pointerup', () => { const d = S.mvDrag; if (!d) return; S.mvDrag = null; stage.classList.remove('panning'); if (d.moved) { paintCutRow(d.s); bsecPaint(); } }, true);
-stageOn('wheel', ev => {              // Ctrl + wheel: below 100% (or back up to it) = the cut's Scale; above it the Transform zoom takes over
+stageOn('wheel', ev => {
   if (!ev.ctrlKey && !ev.metaKey) return; const h = panHit(ev); if (!h || h.k >= 0) return;
   const tf = h.tgt.tf || TF0(), z = tf.lock === false ? Math.min(tf.zx, tf.zy) : tf.zoom, mo = bsecMo(h.rec, false), k = bsecK(h.s), sc = bsecVal(mo, 's', k);
-  if (!((z <= 100 && ev.deltaY > 0) || sc < 100 - 1e-6 || bsecKeys(mo, 's'))) return;
+  if (tfMode(h.rec) && !((z <= 100 && ev.deltaY > 0) || sc < 100 - 1e-6 || bsecKeys(mo, 's'))) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (!S.wheelUndo || performance.now() - S.wheelUndo > 800) pushUndo(); S.wheelUndo = performance.now();
-  const step = ev.deltaY < 0 ? 1.05 : 1 / 1.05, nv = bsecKeys(mo, 's') ? sc * step : Math.min(100, sc * step);
+  const step = ev.deltaY < 0 ? 1.05 : 1 / 1.05, nv = bsecKeys(mo, 's') || !tfMode(h.rec) ? (sc > 98 && sc * step > 100 && sc < 100 || sc < 102 && sc > 100 && sc * step < 100 ? 100 : sc * step) : Math.min(100, sc * step);
   bsecSet(h.rec, 's', nv, k); bsecChanged(h.s, false); bsecPaint();
 }, { capture: true, passive: false });
 setInterval(() => { const b = $('#bsec-box'); if (b && b.open && b.offsetParent && S.phase === 'clips') bsecPaint(); }, 200);
 bsecMount();
-/* Beat Sync cut keyframes: the same Motion feel picker (mo.kfe[p][k] = 'feel:dir:amount' on the keyframe a move leaves) */
 var BSEC_FEEL_SCOPE = 'all', bsecFeelPushed = false;
 function bsecFeelMoves(mo, k, here) { const out = []; for (const [p] of BSEC_P) { const ks = bsecKeys(mo, p); if (!ks || ks.length < 2) continue;
   for (let i = 0; i < ks.length - 1; i++) { const a = ks[i][0], b = ks[i + 1][0]; if (!here || (k >= a && k < b) || (k === b && i === ks.length - 2)) out.push([p, a]); } } return out; }
@@ -145,20 +140,11 @@ feelPickerInit($('#bsec-feel'), (F, what) => {
 });
 $('#bsec-feel').querySelector('[data-feel-amt]').addEventListener('change', () => { bsecFeelPushed = false; });
 $('#bsec-feel-scope').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; BSEC_FEEL_SCOPE = b.dataset.v; $('#bsec-feel-scope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
-/* ---- Copy / paste between Beat Sync and the Timeline (also between two Kiru windows, through Kiru's shared clipboard file).
-   Beat Sync Ctrl+C: the cut (its clip, start in the clip, speed, effects, colour, motion, cut-out) + what its media is.
-   Timeline Ctrl+C: the clip, as before. Ctrl+V takes whatever was copied last, in either editor, and translates it:
-     Beat Sync cut -> Timeline clip: as long as the cut, same start / speed / mute / volume, Fill & Crop = scaled to cover, the cut's
-       effects as their Timeline twins, Looks, colour grade, background removal, Animation in / out, and its Effect Controls
-       Position / Scale / Rotation (+ keyframes) as Timeline keyframes
-     Timeline clip -> Beat Sync cut (the selected one): the same in reverse (the Timeline's own Position / Scale / Rotation keyframes
-       become the cut's Effect Controls keyframes) */
 const bsMediaDesc = e => e ? { name: e.name, kind: e.kind || 'video', size: e.size || 0, path: e.path || '', dur: e.dur || 0, w: e.w || 0, h: e.h || 0, audio: !!e.audio, id: e.id || null,
   url: e.url || '', thumb: e.thumb || null, image: e.src || null, peakRate: 0 } : null;
 const XC_FX_TL2BS = { shake: (f, a, s) => { f.shake = { on: true, amt: Math.round(a / 100 * 40), hz: Math.round(2 + s / 100 * 14) }; },
   leak: (f, a, s) => { f.leak = { on: true, amt: a, period: Math.round((6 - s / 100 * 5) * 10) / 10 }; }, glitch: f => { f.glitch = { on: true }; },
   zblur: (f, a) => { f.zblur = { on: true, amt: Math.round(a * 3) }; } };
-/* Beat Sync cut record (+ its length in frames) -> a Timeline clip (mid = placeholder, filled in when the media is found) */
 function xcBsToTl(rec, md, L) {
   const W = tlW(), H = tlH(), m = { ...md, w: md.w || W, h: md.h || H }, k0 = Math.min(W / m.w, H / m.h);
   const c = { id: 'c0', mid: '__xc', track: 'V1', start: 0, dur: Math.max(2, Math.round(L || (m.kind === 'photo' ? 5 * FPS : (m.dur || 2) * FPS))), in: Math.max(0, +rec.start || 0),
@@ -172,7 +158,7 @@ function xcBsToTl(rec, md, L) {
   if (rec.grade) c.p.grade = JSON.parse(JSON.stringify(rec.grade));
   if (rec.curve && rec.curve.on) c.curve = JSON.parse(JSON.stringify(rec.curve));
   const mo = rec.mo ? JSON.parse(JSON.stringify(rec.mo)) : null;
-  if (mo && bsecOn(mo)) {                               // Effect Controls -> keyframes on top of the clip's own place / size
+  if (mo && bsecOn(mo)) {
     const base = { pos: c.p.pos.slice(), scale: c.p.scale, rot: c.p.rot || 0 }, r2 = v => Math.round(v * 100) / 100;
     const keysOf = p => bsecKeys(mo, p) ? bsecKeys(mo, p).map(e => e[0]) : [];
     const frames = [...new Set([...keysOf('x'), ...keysOf('y')])].sort((a, b) => a - b);
@@ -187,7 +173,6 @@ function xcBsToTl(rec, md, L) {
   if (mo && moOn(mo)) c.mo = mo;
   return { clip: c, miss: [...miss] };
 }
-/* Timeline clip -> a Beat Sync cut record (b = placeholder, filled in when the media is in the bin) */
 function xcTlToBs(c, md) {
   const W = tlW(), H = tlH(), m = { ...md, w: md.w || W, h: md.h || H }, k0 = Math.min(W / m.w, H / m.h), cover = Math.max(W / (m.w * k0), H / (m.h * k0)) * 100;
   const p = c.p || tlDefaults(m), sc0 = p.uniform === false ? Math.min(p.scaleW, p.scaleH) : p.scale;
@@ -213,7 +198,7 @@ function xcTlToBs(c, md) {
   if (moOn(mo)) rec.mo = mo;
   return rec;
 }
-async function xcBinAdopt(md) {           // the media of a pasted clip, as a Beat Sync bin entry (the same file if it is here already)
+async function xcBinAdopt(md) {
   if (!md) return null;
   let e = S.bin.find(x => (md.id && x.id === md.id) || (x.name === md.name && (!md.size || !x.size || x.size === md.size) && (x.kind || 'video') === (md.kind || 'video')));
   if (e && ready(e)) return e;
@@ -222,9 +207,8 @@ async function xcBinAdopt(md) {           // the media of a pasted clip, as a Be
   e = { lid: 'c' + (++binSeq), name: md.name, color: CLIP_COLORS[(binSeq - 1) % CLIP_COLORS.length], size: md.size || 0 }; binHydrate(e, info);
   S.bin.push(e); S.binById[e.lid] = e; renderBin(); return e;
 }
-/* Beat Sync side: Ctrl+C also tells the shared clipboard; Ctrl+V uses the newest copy, whichever editor it came from */
 const bsClipKey0 = bsClipKey;
-bsClipKey = function (k) {                // eslint-disable-line no-func-assign
+bsClipKey = function (k) {
   if (S.phase !== 'clips') return bsClipKey0(k);
   if (k === 'a' && manyList().length > 1) { manyAct('a'); return true; }
   if (k === 'c') { const r = bsClipKey0(k); const s = selSec(), rec = recOf(s); if (r && rec) { BSCLIP.at = Date.now(); BSCLIP.L = Math.max(2, Math.round(s.L || (s.f1 - s.f0)));
@@ -251,9 +235,8 @@ async function xcBsPaste() {
   rebuild(); recalcClips(); refreshClipUI(); renderBin(); paintCutCard();
   toast(`Pasted onto cut ${s.cutNo || ''}` + (cand[0] === 'tl' || (cand[0] === 'sh' && sh.kind === 'tl') ? ' from the Timeline: its clip, start, speed, effects, colour and Position / Scale / Rotation (as Effect Controls keyframes).' : '.'), 'ok');
 }
-/* Timeline side: a copied Beat Sync cut pastes as a clip at the playhead */
 const tlPasteShared0 = tlPasteShared;
-tlPasteShared = async function () {      // eslint-disable-line no-func-assign
+tlPasteShared = async function () {
   const sh = await kiruClipGet().catch(() => ({})) || {};
   const local = BSCLIP.at && BSCLIP.cut ? { at: BSCLIP.at, rec: BSCLIP.cut, media: (() => { try { return bsMediaDesc(S.binById[JSON.parse(BSCLIP.cut).b]); } catch (e) { return null; } })(), L: null } : null;
   const shBs = sh && sh.kind === 'bs' && sh.rec ? sh : null;
@@ -264,11 +247,10 @@ tlPasteShared = async function () {      // eslint-disable-line no-func-assign
   const L = best.L || BSCLIP.L || null;
   const { clip, miss } = xcBsToTl(rec, md, L);
   const saved = { clip: TLCB.clip, media: TLCB.media, at: TLCB.at };
-  TLCB.clip = JSON.stringify(clip); TLCB.media = md; TLCB.at = Date.now();          // (newer than anything in the shared file: the original paste takes it)
+  TLCB.clip = JSON.stringify(clip); TLCB.media = md; TLCB.at = Date.now();
   try { await tlPasteShared0(); } finally { TLCB.clip = saved.clip; TLCB.media = saved.media; TLCB.at = saved.at; }
   toast('Pasted the Beat Sync cut as a clip at the playhead (its effects, colour and motion came along)' + (miss.length ? '. No Timeline twin for: ' + miss.join(', ') : '') + '.', 'ok');
 };
-/* ---- right-click a cut (the strip under the preview, or the list of cuts): Copy, Paste, Split, Delete */
 function bsCutMenu(s, x, y, tAt) {
   if (!s) return; if (S.selCut !== s.key) selectCutKey(s.key, false);
   const rec = recOf(s), m = S.macros[macroIdx(s.mid)], first = s.gid === 'start';
@@ -294,26 +276,22 @@ det.addEventListener('contextmenu', e => {
   if (s) bsCutMenu(s, e.clientX, e.clientY, t);
 });
 clCuts.addEventListener('contextmenu', e => { const row = e.target.closest('[data-key]'); if (!row) return; e.preventDefault(); const s = S.sections.find(x => x.key === row.dataset.key); if (s) bsCutMenu(s, e.clientX, e.clientY, null); });
-/* ---- Beat Sync overlays as layers: an overlay can carry on over the next cuts (v.span = how many), it then keeps playing where it
-   was (a video / GIF does not restart at the cut), sits on every cut below it (so it moves with their transitions), has its own
-   sound (v.vol, 0 = silent) and its own effects (v.fx, the Timeline's: Glitch, VHS, RGB split...).
-   One list for the preview and the render: ovEffList(s) = this cut's own layers + the ones carried on from earlier cuts. */
 const OV_FX = [['glitch', 'Glitch'], ['vhs', 'VHS'], ['rgb', 'RGB split'], ['chroma', 'Chromatic'], ['bloom', 'Glow'], ['vig', 'Vignette'], ['zblur', 'Zoom blur'], ['mirror', 'Mirror']];
-function ovMoPart(mo, first, last) {               // a layer over several cuts: it animates in on its first cut, out on its last
+function ovMoPart(mo, first, last) {
   if (!mo || (first && last)) return mo;
   const m = JSON.parse(JSON.stringify(mo)); if (!first && m.in) m.in = { ...m.in, act: 'none' }; if (!last && m.out) m.out = { ...m.out, act: 'none' };
   if (m.raw) { if (!first) delete m.raw.in; if (!last) delete m.raw.out; delete m.raw.rec; }
   return moOn(m) ? m : null;
 }
 const OVMOS = new WeakMap();
-function ovMoShift(mo, a, tail) {                 // a layer that comes in later / leaves earlier: its in and out move with it (seconds)
+function ovMoShift(mo, a, tail) {
   if (!mo || (!a && !tail)) return mo; const sig = a + '|' + tail + '|' + JSON.stringify(mo), hit = OVMOS.get(mo); if (hit && hit.sig === sig) return hit.m;
   const m = JSON.parse(JSON.stringify(mo)); if (m.in && a) m.in = { ...m.in, delay: (+m.in.delay || 0) + a }; if (m.out && tail) m.out = { ...m.out, delay: (+m.out.delay || 0) + tail };
   OVMOS.set(mo, { sig, m }); return m;
 }
 function ovEffList(s) {
   const i = S.sections.indexOf(s), rec = recOf(s), out = [], N = Math.max(1, Math.round(s.L));
-  for (let d = 30; d >= 1; d--) {                   // carried on from earlier cuts (oldest first: they sit under this cut's own ones)
+  for (let d = 30; d >= 1; d--) {
     const p = S.sections[i - d], pr = p && recOf(p); if (!pr || !pr.ovs) continue;
     pr.ovs.forEach((v, j) => { const sp = Math.max(0, v.span | 0); if (sp < d) return;
       const t0 = Math.round(s.clipF0 - p.clipF0), w = ovWin(v, t0, N); if (!w) return;
@@ -324,16 +302,14 @@ function ovEffList(s) {
     out.push(Object.assign({}, v, { _key: s.key + ':' + j, _win: w[0] || w[1] < N ? w : null, mo: ovMoShift(last ? v.mo : ovMoPart(v.mo, true, false), w[0] / FPS, last ? (N - w[1]) / FPS : 0) })); });
   return out;
 }
-/* preview: the cut is drawn with its effective list (its own layers stay editable, the carried-on ones are drawn only) */
 const drawOverlays0 = drawOverlays;
-drawOverlays = function (s, g) {                    // eslint-disable-line no-func-assign
+drawOverlays = function (s, g) {
   const rec = recOf(s); if (!rec) return;
   const eff = ovEffList(s); if (!eff.length) return;
   const own = rec.ovs; rec.ovs = eff;
   try { drawOverlays0(s, g); } finally { rec.ovs = own; }
 };
 setInterval(() => { const now = performance.now(); for (const r of ovEls.values()) if (!r.el.paused && now - (r.used || 0) > 300) r.el.pause(); }, 300);
-/* the plan: every overlay sound as its own lane (from the cut the layer starts on to the last cut it covers) */
 function ovSoundPlan() {
   const out = [];
   S.sections.forEach((s, i) => { const rec = recOf(s); if (!rec || !rec.ovs) return;
@@ -344,9 +320,8 @@ function ovSoundPlan() {
   });
   return out;
 }
-/* the panel: three more controls on every overlay row */
 const paintOverlays0 = paintOverlays;
-paintOverlays = function (rec, live) {              // eslint-disable-line no-func-assign
+paintOverlays = function (rec, live) {
   paintOverlays0(rec, live); if (live || !rec || !rec.ovs) return;
   const s = selSec(), i = S.sections.indexOf(s), left = Math.max(0, S.sections.length - 1 - i);
   rec.ovs.forEach((v, j) => {
@@ -374,7 +349,6 @@ $('#ovl-list').addEventListener('click', e => {
   autosaveSoon(); paintOverlays(rec); paintCutRow(selSec());
 }, true);
 
-/* the preview stays where it is while a layer is being set up; it only jumps when the picked layer would not be on screen there */
 function ovPeek(force) { const s = selSec(), rec = s && recOf(s), v = rec && rec.ovs && rec.ovs[S.ovSel | 0]; if (!s) return; pause();
   const a = v ? S.a + (s.clipF0 + ovAt(v)) / FPS : s.start, b = v && ovStay(v) ? a + ovStay(v) / FPS : s.end, din = v && v.mo && v.mo.in && v.mo.in.act !== 'none' ? +v.mo.in.dur || 0 : 0;
   if (!force && S.t >= Math.max(a, s.start) + Math.min(din, 0.3) && S.t < Math.min(b, s.end) - 1 / FPS) return;

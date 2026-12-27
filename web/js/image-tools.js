@@ -1,15 +1,12 @@
-/* ---------------------------------------------------------------- Mark Object (GrabCut) + Manual Cut-out (polygon) */
-/* ---- Pen tool: a path of anchor points; each can carry two handles (hi = coming in, ho = going out) that bend the line (cubic bezier).
-   Closing it makes a selection (so every selection feature works on it: cut out, mask the layer, area effects). */
 const imPenSeg = (c, a, b) => { const o = a.ho || a, i = b.hi || b; c.bezierCurveTo(o.x, o.y, i.x, i.y, b.x, b.y); };
 function imPenPath(c, P, closed) { if (!P.length) return; c.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) imPenSeg(c, P[i - 1], P[i]); if (closed && P.length > 1) { imPenSeg(c, P[P.length - 1], P[0]); c.closePath(); } }
-function imPenFlat(P) {            // the closed curve as a fine polygon (for the selection's outline)
+function imPenFlat(P) {
   const out = [];
   for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], o = a.ho || a, h = b.hi || b, n = (a.ho || b.hi) ? 24 : 1;
     for (let k = 0; k < n; k++) { const t = k / n, u = 1 - t; out.push({ x: u * u * u * a.x + 3 * u * u * t * o.x + 3 * u * t * t * h.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * o.y + 3 * u * t * t * h.y + t * t * t * b.y }); } }
   return out;
 }
-function imPenHit(p) {             // what is under the mouse: a handle knob, an anchor point, or nothing
+function imPenHit(p) {
   const P = IM.pen ? IM.pen.pts : [], near = (q, r) => q && Math.hypot((q.x - p.x) * IM.view.z, (q.y - p.y) * IM.view.z) < r;
   for (let i = P.length - 1; i >= 0; i--) { if (near(P[i].ho, 8)) return { i, part: 'ho' }; if (near(P[i].hi, 8)) return { i, part: 'hi' }; }
   for (let i = P.length - 1; i >= 0; i--) if (near(P[i], 9)) return { i, part: 'pt' };
@@ -51,9 +48,8 @@ async function imMarkObject(pts) {
   } catch (e) { imMsg('Mark Object failed: ' + e.message, true); }
   finally { imBusy(null); }
 }
-/* ---------------------------------------------------------------- Refine Edge: green / red scribbles + box -> GrabCut seeded with the subject mask */
 const imRefMode = () => IM.refMode || 'fg';
-function imRefState() {                    // the scribbles belong to one image layer's pixels; a new picture starts fresh
+function imRefState() {
   const L = imPickImageLayer(); if (!L) return null;
   if (!IM.ref || IM.ref.layer !== L.id || IM.ref.cv !== L.cv) IM.ref = { layer: L.id, cv: L.cv, strokes: [], box: null, busy: false, again: false };
   IM.ref.size = IM.refSize || 24;
@@ -86,7 +82,7 @@ function imRefUndo() {
 function imRefClear() { if (!IM.ref) return; IM.ref.strokes = []; IM.ref.box = null; IM.ref.hist = []; imDeselect(); IM.markCut = null; imPaintOpts(); imMsg('Scribbles cleared.'); }
 async function imRefRun() {
   const R = IM.ref; if (!R) return;
-  if (R.busy) { R.again = true; return; }                  // one at a time; the latest scribbles win
+  if (R.busy) { R.again = true; return; }
   const L = IM.layers.find(x => x.id === R.layer); if (!L || L.cv !== R.cv) return;
   R.busy = true; R.again = false;
   if (!R.blob) R.blob = await new Promise(r => L.cv.toBlob(r, 'image/png'));
@@ -126,7 +122,6 @@ function imDrawRefine(x, d) {
   x.restore();
 }
 $('#im-refine-go').onclick = () => { if (!imPickImageLayer()) return imMsg('Open a photo first.'); imSetTool('refine'); imMsg('Refine Edge: scribble green over what to keep (a missed arm, hair), red over what to remove. It snaps to the edges after every stroke.'); };
-/* a white 1-3 px sticker edge around a cut-out (same look as the automatic cut-out) */
 function imOutline(cv, px) {
   if (!px) return cv;
   const out = imCanvas(cv.width, cv.height), o = out.getContext('2d'), sil = imCanvas(cv.width, cv.height), sx = sil.getContext('2d');
@@ -140,7 +135,7 @@ function imCutSel() {
   if (!L) return imMsg('Pick the image layer to cut from.');
   imPush();
   let cv;
-  if (IM.markCut && IM.markCut.sel === IM.sel && IM.markCut.cv === L.cv) cv = IM.markCut.cut;     // (GrabCut's own cut-out, outline included)
+  if (IM.markCut && IM.markCut.sel === IM.sel && IM.markCut.cv === L.cv) cv = IM.markCut.cut;
   else { const m = imLayerMask(L); cv = imClone(L.cv); const c = cv.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0);
     if ($('#im-ol-on').checked) cv = imOutline(cv, +$('#im-ol-px').value); }
   const N = { ...L, id: 'L' + (++IM.seq), name: L.name + ' (cut-out)', cv, type: 'image' };
@@ -155,13 +150,12 @@ function imMaskLayer() {
   L.cv = out; imChanged(); imMsg('Masked: everything outside the shape is now transparent.');
 }
 
-/* ---------------------------------------------------------------- text editing on the canvas */
 function imStartText(L, fresh) {
   imEndText(true);
   IM.editing = L.id; IM.act = L.id; IM.editFresh = !!fresh;
   imTa.value = L.t.text; imTa.classList.remove('hidden'); imPlaceTa(); imPanel();
   const fo = () => { if (IM.editing !== L.id) return; imTa.focus(); imTa.setSelectionRange(imTa.value.length, imTa.value.length); };
-  fo(); setTimeout(fo, 0);                  // (straight away, so the first letters typed aren't lost)
+  fo(); setTimeout(fo, 0);
 }
 function imPlaceTa() {
   const L = IM.layers.find(x => x.id === IM.editing); if (!L) return;
@@ -186,8 +180,7 @@ imTa.addEventListener('keydown', e => {
   if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); imEndText(); }
 });
 
-/* ---------------------------------------------------------------- pointer: tools + free transform */
-function imHit(p) {                    // topmost visible layer with a pixel under p
+function imHit(p) {
   for (let i = IM.layers.length - 1; i >= 0; i--) {
     const L = IM.layers[i]; if (!L.visible) continue;
     const q = imMatrix(L).inverse().transformPoint(new DOMPoint(p.x, p.y)), x = Math.floor(q.x + L.cv.width / 2), y = Math.floor(q.y + L.cv.height / 2);
@@ -197,7 +190,7 @@ function imHit(p) {                    // topmost visible layer with a pixel und
   }
   return null;
 }
-function imHandleAt(L, sx, sy) {        // which part of the transform box is under the mouse (screen px)
+function imHandleAt(L, sx, sy) {
   const C = imCorners(L);
   for (const hd of C.hs) { const s = imToScr(hd.p.x, hd.p.y); if (Math.abs(s.x - sx) <= 8 && Math.abs(s.y - sy) <= 8) return { kind: 'handle', u: hd.u, v: hd.v }; }
   const P = C.pts.map(p => imToScr(p.x, p.y));
@@ -217,7 +210,7 @@ imView.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (IM.editing) { imEndText(); if (IM.tool === 'text') return; }
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : 'replace';
-  if ((e.ctrlKey || e.metaKey) && IM.tool !== 'move' && IM.tool !== 'text') {          // Ctrl+click with any tool: pick the layer under the pointer
+  if ((e.ctrlKey || e.metaKey) && IM.tool !== 'move' && IM.tool !== 'text') {
     const hit = imHit(p); if (hit && hit.id !== IM.act) { IM.act = hit.id; IM.prev = null; imPanel(); imMsg(`Layer selected: ${hit.name}`); } return; }
   if (IM.tool === 'rect' || IM.tool === 'ell') { IM.drag = { kind: IM.tool, p0: p, p1: null, mode }; return; }
   if (IM.tool === 'lasso') { IM.drag = { kind: 'lasso', pts: [p], mode }; return; }
@@ -229,7 +222,7 @@ imView.addEventListener('pointerdown', e => {
     IM.drag = rk === 'box' ? { kind: 'rbox', p0: p, p1: null } : { kind: 'rstroke', rk, pts: [p], r: R.size / 2 / IM.view.z };
     return;
   }
-  if (IM.tool === 'pen') {                                       // Pen: click = corner, click-drag = curve; drag a point / handle to adjust
+  if (IM.tool === 'pen') {
     if (!IM.pen) IM.pen = { pts: [], mode };
     const P = IM.pen.pts, hit = imPenHit(p);
     if (hit && hit.part === 'pt' && hit.i === 0 && P.length >= 2 && !IM.pen.edit) { imPenClose(); return; }
@@ -238,7 +231,7 @@ imView.addEventListener('pointerdown', e => {
     P.push({ x: p.x, y: p.y, hi: null, ho: null }); IM.drag = { kind: 'pen', i: P.length - 1, part: 'new', p0: p };
     imPaintOpts(); return;
   }
-  if (IM.tool === 'poly') {                                      // click point by point; first point / double-click closes
+  if (IM.tool === 'poly') {
     if (!IM.poly) IM.poly = { pts: [], mode };
     const P = IM.poly.pts, f = P[0];
     if (P.length >= 3 && Math.hypot((f.x - p.x) * IM.view.z, (f.y - p.y) * IM.view.z) < 10) { imPolyClose(); return; }
@@ -247,25 +240,23 @@ imView.addEventListener('pointerdown', e => {
   }
   if (IM.tool === 'shape') { IM.drag = { kind: 'shape', p0: p, p1: null }; return; }
   if (IM.tool === 'text') {
-    e.preventDefault();                       // keep the focus for the text box
+    e.preventDefault();
     const hit = imHit(p);
     if (hit && hit.type === 'text') { imStartText(hit); return; }
     imPush();
     const L = imAdd(imNewLayer('text', { t: imTextDefaults(), x: p.x, y: p.y }));
-    imRefresh(L);                                   // place it so the text starts at the click
+    imRefresh(L);
     const ax = L.cv.width / 2 - L.tP, ay = L.cv.height / 2 - L.tP - L.t.size * 0.1;
     L.x = p.x + ax; L.y = p.y + ay - L.t.size * 0.7;
     imStartText(L, true); return;
   }
-  // move tool: handles of the active layer first, otherwise pick the layer under the mouse
   let L = imLayer(), h = L && L.visible && IM.showBox ? imHandleAt(L, sx, sy) : null, hit = null;
   if (!h || h.kind === 'move') {
-    // click a layer to pick it; inside the active box, layers below it don't steal the click
     hit = imHit(p); const above = hit && L && IM.layers.indexOf(hit) > IM.layers.indexOf(L);
     if (hit && hit.id !== IM.act && (!h || above)) { IM.act = hit.id; IM.prev = null; imPanel(); L = hit; h = { kind: 'move' }; }
     else if (hit && !h) h = { kind: 'move' };
   }
-  if (!h && !hit && IM.act) { IM.act = null; IM.prev = null; imPanel(); return; }          // empty space: nothing is selected any more, the box is gone
+  if (!h && !hit && IM.act) { IM.act = null; IM.prev = null; imPanel(); return; }
   if (!L || !h) return;
   imPush();
   IM.drag = { kind: h.kind, h, L, L0: { ...L }, p0: p, alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
@@ -288,7 +279,7 @@ imView.addEventListener('pointermove', e => {
   if (d.kind === 'pen') { const q = IM.pen && IM.pen.pts[d.i]; if (!q) return;
     if (d.part === 'new') { if (Math.hypot((p.x - d.p0.x) * IM.view.z, (p.y - d.p0.y) * IM.view.z) > 3) { q.ho = { x: p.x, y: p.y }; q.hi = { x: 2 * q.x - p.x, y: 2 * q.y - p.y }; } }
     else if (d.part === 'pt') { const dx = p.x - d.p0.x, dy = p.y - d.p0.y; q.x = d.o.x + dx; q.y = d.o.y + dy; for (const k of ['hi', 'ho']) if (d.o[k]) q[k] = { x: d.o[k].x + dx, y: d.o[k].y + dy }; }
-    else { q[d.part] = { x: p.x, y: p.y }; const ot = d.part === 'ho' ? 'hi' : 'ho'; if (!(d.alt || e.altKey) && q[ot]) { const len = Math.hypot(d.o[ot].x - d.o.x, d.o[ot].y - d.o.y), a = Math.atan2(q.y - p.y, q.x - p.x); q[ot] = { x: q.x + Math.cos(a) * len, y: q.y + Math.sin(a) * len }; } }   // (Alt = move this handle alone: a sharp turn)
+    else { q[d.part] = { x: p.x, y: p.y }; const ot = d.part === 'ho' ? 'hi' : 'ho'; if (!(d.alt || e.altKey) && q[ot]) { const len = Math.hypot(d.o[ot].x - d.o.x, d.o[ot].y - d.o.y), a = Math.atan2(q.y - p.y, q.x - p.x); q[ot] = { x: q.x + Math.cos(a) * len, y: q.y + Math.sin(a) * len }; } }
     return; }
   if (d.kind === 'rbox') { d.p1 = p; return; }
   if (d.kind === 'rstroke') { const l = d.pts[d.pts.length - 1]; if (Math.hypot(l.x - p.x, l.y - p.y) * IM.view.z > 2) d.pts.push(p); return; }
@@ -328,7 +319,7 @@ imView.addEventListener('pointerup', e => {
 });
 imView.addEventListener('dblclick', e => {
   if (IM.doc && IM.tool === 'poly' && IM.poly && IM.poly.pts.length >= 3) { imPolyClose(); return; }
-  if (IM.doc && IM.tool === 'pen' && IM.pen && IM.pen.pts.length >= 3) { if (!IM.pen.edit) IM.pen.pts.pop(); imPenClose(); return; }      // (the double-click's second click added a point: drop it)
+  if (IM.doc && IM.tool === 'pen' && IM.pen && IM.pen.pts.length >= 3) { if (!IM.pen.edit) IM.pen.pts.pop(); imPenClose(); return; }
   if (!IM.doc || IM.tool !== 'move') return;
   const hit = imHit(imToDoc(e.clientX, e.clientY)); if (hit && hit.type === 'text') imStartText(hit);
   else if (hit && hit.ph) { IM.phT = hit.id; $('#im-ph-file').click(); }
@@ -346,19 +337,18 @@ function imTransformDrag(d, p, e) {
     L.rot = ((r + 540) % 360) - 180; return;
   }
   const { u, v } = d.h, w = L0.cv.width / 2, h = L0.cv.height / 2;
-  if ((e.ctrlKey || e.metaKey) && (!u || !v)) {          // skew: Ctrl + a side handle; the opposite side stays put
+  if ((e.ctrlKey || e.metaKey) && (!u || !v)) {
     const B = new DOMMatrix().translate(L0.x, L0.y).rotate(L0.rot), q = B.inverse().transformPoint(new DOMPoint(p.x, p.y));
     const hw = L0.sx * w, hh = L0.sy * h;
     if (v) { const bx = -L0.kx * v * hh, cx = (q.x + bx) / 2; L.kx = clamp((q.x - cx) / (v * hh), -3, 3); const c = B.transformPoint(new DOMPoint(cx, 0)); L.x = c.x; L.y = c.y; }
     else { const by = -L0.ky * u * hw, cy = (q.y + by) / 2; L.ky = clamp((q.y - cy) / (u * hw), -3, 3); const c = B.transformPoint(new DOMPoint(0, cy)); L.x = c.x; L.y = c.y; }
     return;
   }
-  // scale: in the layer's (rotated + skewed) frame; anchor = opposite handle (Alt: the centre)
   const A = new DOMMatrix().translate(L0.x, L0.y).rotate(L0.rot).multiply(new DOMMatrix([1, L0.ky, L0.kx, 1, 0, 0]));
   const q = A.inverse().transformPoint(new DOMPoint(p.x, p.y)), hw = L0.sx * w, hh = L0.sy * h;
   const hx = u * hw, hy = v * hh, ax = e.altKey ? 0 : -hx, ay = e.altKey ? 0 : -hy;
   let nx = u ? q.x : hx, ny = v ? q.y : hy;
-  if (u && v && !e.shiftKey) {                             // corners keep the proportions (Shift = free)
+  if (u && v && !e.shiftKey) {
     const dx = hx - ax, dy = hy - ay, k = ((q.x - ax) * dx + (q.y - ay) * dy) / (dx * dx + dy * dy || 1);
     nx = ax + dx * k; ny = ay + dy * k;
   }
@@ -377,11 +367,10 @@ imView.addEventListener('wheel', e => {
 imView.addEventListener('dragover', e => { e.preventDefault(); imView.classList.add('over'); });
 imView.addEventListener('dragleave', () => imView.classList.remove('over'));
 imView.addEventListener('drop', e => { e.preventDefault(); imView.classList.remove('over');
-  const ref = e.dataTransfer.getData('text/kiru-media'); if (ref) { imAddMedia(ref, IM.doc ? imToDoc(e.clientX, e.clientY) : null); return; }      // from the Project media drawer
+  const ref = e.dataTransfer.getData('text/kiru-media'); if (ref) { imAddMedia(ref, IM.doc ? imToDoc(e.clientX, e.clientY) : null); return; }
   const fs = [...e.dataTransfer.files], ph = IM.doc && fs.length ? imPhAt(imToDoc(e.clientX, e.clientY)) : null;
   if (ph) { imPhFill(ph, fs[0]); if (fs.length > 1) imLoadFiles(fs.slice(1)); return; }
   imLoadFiles(fs); });
-/* ---- Project media drawer: the pictures and videos of the Beat Sync bin and the Timeline bin, to drag onto the canvas */
 function imMediaItems() {
   const out = [], seen = new Set(), add = (src, m, kind, url, thumb) => { const k = m.name + '|' + (m.size || 0); if (seen.has(k) || !url) return; seen.add(k); out.push({ ref: src + ':' + m.lid, name: m.name, kind, url, thumb: thumb || (kind === 'photo' ? url : null), dur: m.dur || 0 }); };
   for (const m of TL.media) if (m.status === 'ready' && m.kind !== 'audio') add('t', m, m.kind === 'photo' ? 'photo' : 'video', m.kind === 'photo' ? (m.image || m.url) : m.url, m.thumb);
@@ -393,7 +382,7 @@ function imMediaPaint() {
   el.innerHTML = L.length ? L.map(m => `<div class="im-mi" draggable="true" data-ref="${m.ref}" title="Drag onto the canvas, or click: ${esc(m.name)} becomes a layer${m.kind === 'video' ? ' (one still of the video)' : ''}"><div class="th" style="${m.thumb ? `background-image:url(${m.thumb})` : ''}"></div><div class="nm">${esc(m.name)}</div></div>`).join('')
     : '<div class="im-mbin-empty"><b>No media yet</b><br>Pictures and videos you bring into <b>Beat Sync</b> or the <b>Timeline</b> show up here, ready to drag onto the canvas.<br>You can also drop files straight onto the canvas.</div>';
 }
-async function imAddMedia(ref, p) {         // p: where on the canvas (document px) it was dropped; none = the middle
+async function imAddMedia(ref, p) {
   const m = imMediaItems().find(x => x.ref === ref); if (!m) return; imBusy('Adding ' + m.name + '\u2026');
   try {
     let cv;
@@ -408,17 +397,17 @@ async function imAddMedia(ref, p) {         // p: where on the canvas (document 
   } catch (e) { imMsg(`Couldn't add ${m.name}: ${e.message}`, true); }
   imBusy('');
 }
-$('#im-media').onclick = () => { const el = $('#im-mbin'); el.classList.toggle('hidden'); if (!el.classList.contains('hidden')) imMediaPaint(); };
-$('#im-mbin-x').onclick = () => $('#im-mbin').classList.add('hidden');
+$('#im-ltabs').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; $('#im-ltabs').querySelectorAll('[data-l]').forEach(x => x.classList.toggle('on', x === b)); const m = b.dataset.l === 'media'; $('#im-lp-layers').classList.toggle('hidden', m); $('#im-mbin').classList.toggle('hidden', !m); if (m) imMediaPaint(); });
+$('#im-mbin-x').onclick = () => $('#im-ltabs [data-l=layers]').click();
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel', 'contextmenu']) $('#im-mbin').addEventListener(ev, e => e.stopPropagation());
 $('#im-mbin-list').addEventListener('dragstart', e => { const it = e.target.closest('.im-mi'); if (!it) return; e.dataTransfer.setData('text/kiru-media', it.dataset.ref); e.dataTransfer.effectAllowed = 'copy'; });
 $('#im-mbin-list').addEventListener('click', e => { const it = e.target.closest('.im-mi'); if (it) imAddMedia(it.dataset.ref, null); });
 const IMCB = { layer: null, at: 0 };
-function imClipSend(L) {            // the copied layer into Kiru's shared clipboard (pictures as PNG): pasted in another project / window
+function imClipSend(L) {
   try { const o = {}; for (const [k, v] of Object.entries(L)) { if (v instanceof HTMLCanvasElement) { if (k === 'cv' && L.type !== 'image') continue; o[k] = { $cv: v.toDataURL('image/png') }; }
       else if (v instanceof HTMLImageElement || typeof v === 'function' || v === undefined) continue; else { try { o[k] = JSON.parse(JSON.stringify(v)); } catch (e) {} } }
     kiruClipSend({ kind: 'im', layer: o, doc: IM.doc ? { ...IM.doc } : null }); } catch (e) {} }
-async function imPasteShared(sh) {  // a layer copied somewhere else -> a new layer here
+async function imPasteShared(sh) {
   const load = u => new Promise(res => { const im = new Image(); im.onload = () => { const c = imCanvas(im.naturalWidth, im.naturalHeight); c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = () => res(imCanvas(1, 1)); im.src = u; });
   const L = {}; for (const [k, v] of Object.entries(sh.layer)) L[k] = v && v.$cv ? await load(v.$cv) : v; if (!L.cv) L.cv = imCanvas(1, 1);
   if (!IM.doc) imNewDoc((sh.doc && sh.doc.w) || L.cv.width || 1920, (sh.doc && sh.doc.h) || L.cv.height || 1080, 'transparent'); else imPush();
@@ -428,39 +417,39 @@ async function imPasteShared(sh) {  // a layer copied somewhere else -> a new la
 document.addEventListener('paste', e => {
   if (!imActive() || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const f = [...(e.clipboardData || {}).items || []].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
-  if (!(IMCB.layer && IM.doc && Date.now() - IMCB.at < 60000) && !f.length) {          // nothing copied in this window just now: is there a layer from another project / Kiru window?
+  if (!(IMCB.layer && IM.doc && Date.now() - IMCB.at < 60000) && !f.length) {
     e.preventDefault(); kiruClipGet().then(sh => { if (sh && sh.kind === 'im' && sh.layer && (sh.at || 0) > IMCB.at) return imPasteShared(sh);
       if (IMCB.layer && IM.doc) { imPush(); const L = IMCB.layer; imAdd({ ...L, id: 'L' + (++IM.seq), name: L.name + ' copy', x: L.x + 24, y: L.y + 24, t: L.t && JSON.parse(JSON.stringify(L.t)), sh: L.sh && JSON.parse(JSON.stringify(L.sh)), fx: L.fx && JSON.parse(JSON.stringify(L.fx)) }, IM.act); imMsg('Layer pasted.'); } });
     return; }
-  if (IMCB.layer && IM.doc && (!f.length || Date.now() - IMCB.at < 60000)) {          // a layer you copied here a moment ago wins over an older picture on the Windows clipboard
+  if (IMCB.layer && IM.doc && (!f.length || Date.now() - IMCB.at < 60000)) {
     e.preventDefault(); imPush(); const L = IMCB.layer; imAdd({ ...L, id: 'L' + (++IM.seq), name: L.name + ' copy', x: L.x + 24, y: L.y + 24, t: L.t && JSON.parse(JSON.stringify(L.t)), sh: L.sh && JSON.parse(JSON.stringify(L.sh)), fx: L.fx && JSON.parse(JSON.stringify(L.fx)) }, IM.act);
     imMsg('Layer pasted.'); return; }
   if (f.length) { e.preventDefault(); imLoadFiles(f); }
 });
 window.addEventListener('resize', () => { if (imActive() && IM.view.fitted) imFit(); });
 
-/* ---------------------------------------------------------------- tools + keyboard */
 function imSetTool(t) {
   if (IM.editing && t !== 'text') imEndText();
   if (t !== 'poly') IM.poly = null;
   if (t !== 'pen') IM.pen = null;
   IM.tool = t; imView.className = 'im-view t-' + t;
-  $('#im-tools').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#im-tools').querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#im-tools').querySelectorAll('.tg').forEach(G => { const b = G.querySelector(`[data-t=${t}]`), f = G.querySelector('.tgf'); f.classList.toggle('on', !!b); if (b) { f.dataset.face = t; f.querySelector('use').setAttribute('href', b.querySelector('use').getAttribute('href')); } });
   imPaintOpts();
 }
 function imPaintOpts() {
   if (['brush', 'eraser', 'wand', 'pick', 'qsel'].includes(IM.tool)) return imPaintOpts2();
   const t = IM.tool, el = $('#im-opts');
-  el.innerHTML = t === 'move' ? '<b>Move &amp; Transform</b> drag a layer to move it &middot; handles: scale (Shift = free, Alt = centre) &middot; outside a corner: rotate &middot; Ctrl+side handle: skew &middot; arrows nudge'
-    : t === 'rect' || t === 'lasso' || t === 'ell' ? `<b>${t === 'rect' ? 'Rectangle' : t === 'ell' ? 'Ellipse' : 'Freeform (Lasso)'} select</b> drag to select${t === 'lasso' ? '' : ' &middot; hold Shift after you start = ' + (t === 'ell' ? 'circle' : 'square')} &middot; Shift = add &middot; Alt = subtract &middot; Ctrl+D deselect &middot; Ctrl+Shift+I invert`
-    : t === 'sep' ? `<b>Separate Layer</b> draw a rough line <b>inside</b> a shape &mdash; it snaps onto its own layer, and is painted out of the picture below &middot; hold <b>Alt</b> to leave the picture below as it is &middot; line <input type="range" id="im-o-sep" min="3" max="60" value="${IM.sep.size}" style="width:110px"> &middot; got too much? draw a shorter line that stays on one colour`
-    : t === 'mark' ? `<b>Mark Object</b> draw a rough loop around a person or thing &mdash; the app snaps the exact outline &middot; then <button class="btn sm" id="im-o-cut">&#9986; Cut out to new layer</button>`
-    : t === 'refine' ? `<b>Refine Edge</b> <span class="seg" id="im-o-rmode"><button data-k="fg" class="${imRefMode() === 'fg' ? 'on' : ''}" title="Green: this is the subject - keep it (an arm, hair Kiru missed)">&#129001; Keep</button><button data-k="bg" class="${imRefMode() === 'bg' ? 'on' : ''}" title="Red: this is background - remove it (Alt while drawing)">&#128997; Remove</button><button data-k="box" class="${imRefMode() === 'box' ? 'on' : ''}" title="Drag a box around the subject: nothing outside it is kept">&#9645; Box</button></span> Brush <input type="range" id="im-o-rsize" min="4" max="120" step="1" value="${IM.refSize || 24}" style="width:90px;vertical-align:middle"> <span id="im-o-rsize-v">${IM.refSize || 24}px</span> &middot; Alt = remove &middot; ${IM.ref && (IM.ref.strokes.length || IM.ref.box) ? `<b>${IM.ref.strokes.length}</b> scribble${IM.ref.strokes.length === 1 ? '' : 's'}${IM.ref.box ? ' + box' : ''} &middot; ` : ''}<button class="btn sm" id="im-o-rundo" title="Backspace">&#8630; Undo scribble</button> <button class="btn sm" id="im-o-rclear">Clear</button> <button class="btn sm primary" id="im-o-cut">&#9986; Cut out to new layer</button>`
-    : t === 'poly' ? `<b>Manual Cut-out</b> click point by point, double-click (or click the first point) to close &middot; Backspace = undo point &middot; Esc = cancel ${IM.poly && IM.poly.pts.length ? `&middot; <b>${IM.poly.pts.length}</b> points` : ''} &middot; <button class="btn sm" id="im-o-cut">&#9986; Cut out to new layer</button> <button class="btn sm" id="im-o-mask">Mask the layer</button>`
-    : t === 'pen' ? `<b>Pen</b> click = corner point &middot; click and drag = curved point &middot; drag a point or a yellow handle to adjust (Alt = bend one side only) &middot; click the first point or press Enter to close &middot; Backspace = undo point &middot; Esc = cancel ${IM.pen && IM.pen.pts.length ? `&middot; <b>${IM.pen.pts.length}</b> points` : ''} &middot; <button class="btn sm" id="im-o-cut" title="The closed path's area becomes a layer of its own">&#9986; Cut out to new layer</button> <button class="btn sm" id="im-o-mask" title="Everything of this layer outside the closed path becomes see-through">Mask the layer</button>${IM.penLast && !IM.pen ? ' <button class="btn sm" id="im-o-penagain" title="Brings back the points of the last closed path so you can adjust the curve">Edit the path again</button>' : ''}`
-    : t === 'text' ? '<b>Text</b> click the canvas and type &middot; click a text to edit it &middot; Esc or Ctrl+Enter when done &middot; style it on the right'
-    : t === 'shape' ? `<b>Shape</b> <span class="seg" id="im-o-shape"><button data-k="rect" class="${IM.shapeKind === 'rect' ? 'on' : ''}">Rectangle</button><button data-k="ellipse" class="${IM.shapeKind === 'ellipse' ? 'on' : ''}">Ellipse</button></span> drag to draw &middot; Shift = square / circle`
-    : '<b>Hand</b> drag to look around &middot; Ctrl+wheel zooms &middot; Fit shows the whole canvas';
+  el.innerHTML = t === 'move' ? 'Drag to move. Corners resize, just outside a corner rotates.'
+    : t === 'rect' || t === 'lasso' || t === 'ell' ? 'Drag over what you want. Shift adds, Alt takes away.'
+    : t === 'sep' ? `Draw a line inside a shape. It lands on its own layer. <input type="range" id="im-o-sep" min="3" max="60" value="${IM.sep.size}" style="width:110px">`
+    : t === 'mark' ? `Draw a rough loop around a person. Kiru finds the edge. <button class="btn sm" id="im-o-cut">&#9986; Cut out to new layer</button>`
+    : t === 'refine' ? `<span class="seg" id="im-o-rmode"><button data-k="fg" class="${imRefMode() === 'fg' ? 'on' : ''}" title="Green: this is the subject - keep it (an arm, hair Kiru missed)">&#129001; Keep</button><button data-k="bg" class="${imRefMode() === 'bg' ? 'on' : ''}" title="Red: this is background - remove it (Alt while drawing)">&#128997; Remove</button><button data-k="box" class="${imRefMode() === 'box' ? 'on' : ''}" title="Drag a box around the subject: nothing outside it is kept">&#9645; Box</button></span> Brush <input type="range" id="im-o-rsize" min="4" max="120" step="1" value="${IM.refSize || 24}" style="width:90px;vertical-align:middle"> <span id="im-o-rsize-v">${IM.refSize || 24}px</span> ${IM.ref && (IM.ref.strokes.length || IM.ref.box) ? `<b>${IM.ref.strokes.length}</b> scribble${IM.ref.strokes.length === 1 ? '' : 's'}${IM.ref.box ? ' + box' : ''} &middot; ` : ''}<button class="btn sm" id="im-o-rundo" title="Backspace">&#8630; Undo scribble</button> <button class="btn sm" id="im-o-rclear">Clear</button> <button class="btn sm primary" id="im-o-cut">&#9986; Cut out to new layer</button>`
+    : t === 'poly' ? `Click around the shape, double-click to close. ${IM.poly && IM.poly.pts.length ? `&middot; <b>${IM.poly.pts.length}</b> points` : ''} &middot; <button class="btn sm" id="im-o-cut">&#9986; Cut out to new layer</button> <button class="btn sm" id="im-o-mask">Mask the layer</button>`
+    : t === 'pen' ? `Click for corners, drag for curves. Click the first point to close. ${IM.pen && IM.pen.pts.length ? `&middot; <b>${IM.pen.pts.length}</b> points` : ''} &middot; <button class="btn sm" id="im-o-cut" title="The closed path's area becomes a layer of its own">&#9986; Cut out to new layer</button> <button class="btn sm" id="im-o-mask" title="Everything of this layer outside the closed path becomes see-through">Mask the layer</button>${IM.penLast && !IM.pen ? ' <button class="btn sm" id="im-o-penagain" title="Brings back the points of the last closed path so you can adjust the curve">Edit the path again</button>' : ''}`
+    : t === 'text' ? 'Click on the picture and type.'
+    : t === 'shape' ? `<span class="seg" id="im-o-shape"><button data-k="rect" class="${IM.shapeKind === 'rect' ? 'on' : ''}">Rectangle</button><button data-k="ellipse" class="${IM.shapeKind === 'ellipse' ? 'on' : ''}">Ellipse</button></span> Drag to draw. Shift keeps it square.`
+    : 'Drag to look around.';
   const sg = $('#im-o-shape'); if (sg) sg.onclick = e => { const b = e.target.closest('button'); if (b) { IM.shapeKind = b.dataset.k; imPaintOpts(); } };
   const oc = $('#im-o-cut'); if (oc) oc.onclick = imCutSel;
   const opa = $('#im-o-penagain'); if (opa) opa.onclick = imPenAgain;
@@ -470,11 +459,11 @@ function imPaintOpts() {
   const ru = $('#im-o-rundo'); if (ru) ru.onclick = imRefUndo;
   const rc = $('#im-o-rclear'); if (rc) rc.onclick = imRefClear;
 }
-$('#im-tools').onclick = e => { const b = e.target.closest('button'); if (b) imSetTool(b.dataset.t); };
+$('#im-tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = b.classList.contains('tgf') ? b.parentNode.querySelector('.fly') : null, was = f && !f.classList.contains('hidden'); $('#im-tools').querySelectorAll('.fly').forEach(x => x.classList.add('hidden')); if (f) { if (!was) f.classList.remove('hidden'); imSetTool(b.dataset.face); } else imSetTool(b.dataset.t); };
 window.addEventListener('keydown', e => {
   if (!imActive()) return;
   if (!$('#help').classList.contains('hidden') || !$('#im-newdlg').classList.contains('hidden')) return;
-  if (e.key === 'F1') return;                               // the guide
+  if (e.key === 'F1') return;
   const ae = document.activeElement, k = e.key.toLowerCase(), C = e.ctrlKey || e.metaKey;
   const typing = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && /^(text|number|search|email|url|password)$/i.test(ae.type)));
   if (typing) return;
@@ -486,7 +475,7 @@ window.addEventListener('keydown', e => {
   if (C && e.shiftKey && k === 'i') { e.preventDefault(); imInvert(); return; }
   if (C && k === 't') { e.preventDefault(); imSetTool('move'); IM.showBox = true; $('#im-sec-tf').open = true; imMsg('Free transform: drag the handles. Enter when done.'); return; }
   if (C && k === 'j') { e.preventDefault(); if (e.shiftKey) imCopySel(true); else if (IM.sel) imCopySel(); else imDupLayer(); return; }
-  if (C && k === 'x' && IM.sel && imLayer()) {            // Ctrl+X: the selection goes onto the clipboard and leaves a hole; Ctrl+V brings it back as a layer
+  if (C && k === 'x' && IM.sel && imLayer()) {
     e.preventDefault(); const L = imLayer(), m = imLayerMask(L); imPush(); imPixelLayer(L);
     const cv = imClone(L.cv), c = cv.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0);
     const out = imClone(L.cv), c2 = out.getContext('2d'); c2.globalCompositeOperation = 'destination-out'; c2.drawImage(m, 0, 0); L.cv = out;
@@ -512,22 +501,21 @@ window.addEventListener('keydown', e => {
   if (IM.tool === 'refine' && IM.ref && (k === 'backspace' || k === 'delete') && (IM.ref.strokes.length || IM.ref.box)) { e.preventDefault(); imRefUndo(); return; }
   if (k === 'escape') { if (IM.prev) imFxCancel(); else if (IM.drag) IM.drag = null; else imDeselect(); return; }
   if (k === 'enter') { imMsg('Transform applied.'); return; }
-  if (k === 'delete' && e.shiftKey) { e.preventDefault(); cafOpen(); return; }          // Shift + Delete: Content-Aware Fill
+  if (k === 'delete' && e.shiftKey) { e.preventDefault(); cafOpen(); return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (IM.sel && imLayer()) imEraseSel(); else imDelLayer(); return; }
   const L = imLayer();
-  if (k.startsWith('arrow') && ae && ae.tagName === 'INPUT') return;          // a focused slider keeps its arrows
+  if (k.startsWith('arrow') && ae && ae.tagName === 'INPUT') return;
   if (L && IM.tool === 'move' && k.startsWith('arrow')) {
     e.preventDefault(); if (!e.repeat) imPush(); const s = e.shiftKey ? 10 : 1;
     if (k === 'arrowleft') L.x -= s; if (k === 'arrowright') L.x += s; if (k === 'arrowup') L.y -= s; if (k === 'arrowdown') L.y += s;
     imChanged(false); imPaintTf(); return;
   }
-  if (k === 'm') { imSetTool(IM.tool === 'rect' || e.shiftKey ? 'ell' : 'rect'); return; }          // M: rectangle, M again: ellipse
+  if (k === 'm') { imSetTool(IM.tool === 'rect' || e.shiftKey ? 'ell' : 'rect'); return; }
   const tools = { v: 'move', m: 'rect', l: 'lasso', w: 'wand', a: 'qsel', g: 'sep', b: 'brush', e: 'eraser', i: 'pick', o: 'mark', r: 'refine', p: 'poly', n: 'pen', t: 'text', u: 'shape', h: 'hand' };
   if (tools[k]) { imSetTool(tools[k]); return; }
 }, true);
 window.addEventListener('keyup', e => { if (e.code === 'Space' && IM.space) { IM.space = false; imView.classList.remove('panning'); } }, true);
 
-/* ---------------------------------------------------------------- layers panel */
 $('#im-blend').innerHTML = IM_BLENDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
 $('#im-t-font').innerHTML = IM_FONTS.map(f => `<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
 function imPanel() {
@@ -535,7 +523,7 @@ function imPanel() {
   list.innerHTML = [...IM.layers].reverse().map(x => `<div class="im-lrow${x.id === IM.act ? ' on' : ''}" draggable="true" data-id="${x.id}">` +
     `<button class="eye${x.visible ? '' : ' off'}" title="Show / hide">&#128065;</button><canvas width="84" height="60"></canvas>` +
     `<span class="nm">${x.clip ? '<span class="im-clipmk" title="Clipped to the layer below">&#8627;</span> ' : ''}${esc(x.name)}${imFxAny(x.fx) ? ' <span class="im-fxmk" title="Layer Style on (double-click to edit)">fx</span>' : ''}<br><span class="ty">${x.type === 'image' ? 'image' : x.type === 'text' ? 'text' : 'shape'}${x.blend !== 'source-over' ? ' · ' + (IM_BLENDS.find(b => b[0] === x.blend) || ['', ''])[1] : ''}${x.opacity < 100 ? ' · ' + x.opacity + '%' : ''}</span></span></div>`).join('')
-    || '<div class="sub">No layers yet.</div>';
+    || '';
   imLayerThumbs();
   $('#im-blend').value = L ? L.blend : 'source-over'; $('#im-blend').disabled = !L;
   $('#im-clip').checked = !!(L && L.clip); $('#im-clip').disabled = !L || IM.layers.indexOf(L) < 1;
@@ -544,12 +532,12 @@ function imPanel() {
   ['#im-l-img', '#im-l-text', '#im-export', '#im-send', '#im-subject', '#im-cutout', '#im-selall', '#im-invert', '#im-copysel', '#im-replsel', '#im-erasesel', '#im-seltext', '#im-fx-apply', '#im-bar-black', '#im-bar-pix'].forEach(q => $(q).disabled = !IM.doc);
   $('#im-desel').disabled = !IM.sel;
   $('#im-sel-tag').classList.toggle('hidden', !IM.sel);
-  $('#im-sel-info').textContent = !IM.sel ? 'No selection: effects apply to the whole layer.' : `Selection ${IM.sel.bbox.w}×${IM.sel.bbox.h} px at ${IM.sel.bbox.x}, ${IM.sel.bbox.y}. Effects and censor work inside it.`;
+  $('#im-sel-info').textContent = !IM.sel ? '' : `Selection ${IM.sel.bbox.w}×${IM.sel.bbox.h} px at ${IM.sel.bbox.x}, ${IM.sel.bbox.y}. Effects and censor work inside it.`;
   $('#im-sec-text').classList.toggle('hidden', !(L && L.type === 'text'));
   $('#im-sec-shape').classList.toggle('hidden', !(L && L.type === 'shape'));
   if (L && L.type === 'text') imPaintText(L);
   if (L && L.type === 'shape') imPaintShape(L);
-  imPaintTf(); imPaintFx(); imPaintUndo();
+  imPaintTf(); imPaintFx(); imPaintUndo(); imEcPick();
   $('#im-docsize').textContent = IM.doc ? `${IM.doc.w}×${IM.doc.h}` : '';
 }
 function imLayerThumbs() {
@@ -566,13 +554,11 @@ llist.addEventListener('click', e => {
   const L = IM.layers.find(x => x.id === row.dataset.id); if (!L) return;
   if (e.target.closest('.eye')) { imPush(); L.visible = !L.visible; imChanged(); return; }
   if (IM.editing && IM.editing !== L.id) imEndText();
-  // double-click = Layer Style. (Counted here: the first click redraws the list, so the browser's own dblclick never arrives.)
   const now = performance.now(), dbl = imRowClick.id === L.id && now - imRowClick.t < 450; imRowClick = { id: dbl ? null : L.id, t: now };
   IM.act = L.id; IM.prev = null; imChanged();
   if (dbl) imStyleOpen(L);
 });
 let imRowClick = { id: null, t: 0 };
-/* ---- the Layer Style window ---- */
 const IM_FXTABS = [['stroke', 'Stroke / Outline'], ['shadow', 'Drop Shadow'], ['bevel', 'Bevel & Emboss'], ['iglow', 'Inner Glow'], ['oglow', 'Outer Glow'], ['fill', 'Colour Fill'], ['grad', 'Gradient Fill']];
 const IM_FXROWS = { stroke: [['size', 'Size', 1, 80, 'px'], ['pos', 'Position', ['outside', 'inside']], ['color', 'Colour'], ['op', 'Opacity', 0, 100, '%']],
   shadow: [['dist', 'Distance', 0, 200, 'px'], ['angle', 'Angle', 0, 360, '\u00b0'], ['spread', 'Spread', 0, 100, '%'], ['size', 'Size', 0, 120, 'px'], ['color', 'Colour'], ['op', 'Opacity', 0, 100, '%']],
@@ -581,27 +567,23 @@ const IM_FXROWS = { stroke: [['size', 'Size', 1, 80, 'px'], ['pos', 'Position', 
   iglow: [['size', 'Size', 1, 120, 'px'], ['color', 'Colour'], ['op', 'Opacity', 0, 100, '%']], oglow: [['size', 'Size', 1, 150, 'px'], ['color', 'Colour'], ['op', 'Opacity', 0, 100, '%']] };
 let imStyle = null;
 function imStyleOpen(L) {
-  imEndText(); imPush(); imStyle = { id: L.id, tab: (imStyle && imStyle.tab) || 'stroke', before: L.fx ? JSON.parse(JSON.stringify(L.fx)) : null, name0: L.name };
-  L.fx = Object.assign(IM_FX0(), L.fx ? JSON.parse(JSON.stringify(L.fx)) : {});
-  $('#im-style').classList.remove('hidden'); imStylePresets(''); imStylePaint();
+  imEndText(); IM.act = L.id; imEcTab('style'); imPanel();
 }
 function imStylePaint() {
-  const L = IM.layers.find(x => x.id === (imStyle || {}).id); if (!L) return; const fx = L.fx, t = imStyle.tab;
-  $('#im-st-name').value = L.name;
+  const L = IM.layers.find(x => x.id === (imStyle || {}).id); if (!L) return; const fx = Object.assign(IM_FX0(), L.fx || {}), t = imStyle.tab;
   $('#im-st-tabs').innerHTML = IM_FXTABS.map(([k, n]) => `<button data-t="${k}" class="${k === t ? 'on' : ''}"><label class="switch" title="Switch this effect on / off"><input type="checkbox" data-on="${k}"${fx[k].on ? ' checked' : ''}><span></span></label><span>${n}</span></button>`).join('');
-  $('#im-st-body').innerHTML = `<div class="im-st-h"><b>${IM_FXTABS.find(x => x[0] === t)[1]}</b><span class="sub">${fx[t].on ? 'on' : 'off: switch it on in the list, or just move a slider'}</span></div>` + IM_FXROWS[t].map(([k, lab, a, b, unit]) =>
+  $('#im-st-body').innerHTML = IM_FXROWS[t].map(([k, lab, a, b, unit]) =>
     Array.isArray(a) ? `<div class="srow"><span class="sl">${lab}</span><div class="seg mini" data-seg="${k}">${a.map(v => `<button data-v="${v}" class="${fx[t][k] === v ? 'on' : ''}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div></div>`
     : a == null ? `<div class="srow"><span class="sl">${lab}</span><input type="color" data-k="${k}" value="${fx[t][k]}"><span class="val">${fx[t][k].toUpperCase()}</span></div>`
     : `<div class="srow"><span class="sl">${lab}</span><input type="range" data-k="${k}" min="${a}" max="${b}" step="1" value="${fx[t][k]}"><span class="val">${fx[t][k]}${unit}</span></div>`).join('');
 }
-function imStyleSet(fn) { const L = IM.layers.find(x => x.id === (imStyle || {}).id); if (!L) return; L.fx = JSON.parse(JSON.stringify(L.fx)); fn(L.fx, L); IM.dirty = true; }
+function imStyleSet(fn) { const L = IM.layers.find(x => x.id === (imStyle || {}).id); if (!L) return; const now = performance.now(); if (!(now - imStyleSet.t < 900)) imPush(); imStyleSet.t = now; L.fx = Object.assign(IM_FX0(), JSON.parse(JSON.stringify(L.fx || {}))); fn(L.fx, L); if (!imFxAny(L.fx)) delete L.fx; IM.dirty = true; if (!imStyleSet.q) imStyleSet.q = setTimeout(() => { imStyleSet.q = 0; imLayerMarks(); }, 200); }
 $('#im-st-tabs').addEventListener('click', e => { const on = e.target.closest('[data-on]'), b = e.target.closest('button'); if (on) { imStyleSet(fx => { fx[on.dataset.on].on = on.checked; }); imStyle.tab = on.dataset.on; imStylePaint(); return; }
   if (b && !e.target.closest('.switch')) { imStyle.tab = b.dataset.t; imStylePaint(); } });
 $('#im-st-body').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const v = e.target.type === 'color' ? e.target.value : +e.target.value;
   imStyleSet(fx => { fx[imStyle.tab][k] = v; fx[imStyle.tab].on = true; }); const lb = e.target.parentNode.querySelector('.val'); if (lb) lb.textContent = e.target.type === 'color' ? v.toUpperCase() : v + (IM_FXROWS[imStyle.tab].find(r => r[0] === k)[4] || '');
   const sw = $('#im-st-tabs').querySelector(`[data-on="${imStyle.tab}"]`); if (sw) sw.checked = true;
-  const hs = $('#im-st-body').querySelector('.im-st-h .sub'); if (hs) hs.textContent = 'on'; });
-/* the Layer Style and Template windows can be dragged by their top bar (so they never hide what you are working on) */
+ });
 document.querySelectorAll('.im-st-card .im-st-top').forEach(top => {
   top.addEventListener('pointerdown', e => { if (e.target.closest('input,button')) return; const card = top.parentNode, m = new DOMMatrix(getComputedStyle(card).transform), x0 = e.clientX - m.e, y0 = e.clientY - m.f;
     top.setPointerCapture(e.pointerId); const mv = ev => { card.style.transform = `translate(${ev.clientX - x0}px,${ev.clientY - y0}px)`; };
@@ -612,7 +594,6 @@ $('#im-st-name').addEventListener('input', e => { const L = IM.layers.find(x => 
 function imStyleClose(ok) { const L = IM.layers.find(x => x.id === (imStyle || {}).id); $('#im-style').classList.add('hidden');
   if (L && !ok) { if (imStyle.before) L.fx = imStyle.before; else delete L.fx; L.name = imStyle.name0; IM.undo.pop(); } else if (L && !imFxAny(L.fx)) delete L.fx;
   imStyle = Object.assign({}, imStyle, { id: null }); imChanged(); }
-/* style presets: a few ready-made ones + your own (kept on this PC) */
 const IM_FXPRE0 = { 'Sticker outline': { stroke: { on: true, size: 10, pos: 'outside', color: '#ffffff', op: 100 }, shadow: { on: true, dist: 8, angle: 135, spread: 0, size: 0, color: '#000000', op: 60 } },
   'Neon glow': { oglow: { on: true, size: 34, color: '#3cf0ff', op: 90 }, iglow: { on: true, size: 6, color: '#ffffff', op: 80 } },
   'Gold': { grad: { on: true, c1: '#fff3b0', c2: '#c8860a', angle: 90, op: 100 }, stroke: { on: true, size: 4, pos: 'outside', color: '#5a3a00', op: 100 }, bevel: { on: true, depth: 55, size: 4, hi: '#ffffff', sh: '#3a2400' } },
@@ -643,14 +624,13 @@ llist.addEventListener('dragover', e => {
 llist.addEventListener('drop', e => {
   e.preventDefault(); const row = e.target.closest('.im-lrow'); const id = imDragRow; imDragRow = null;
   if (!row || !id || row.dataset.id === id) { imPanel(); return; }
-  const r = row.getBoundingClientRect(), above = e.clientY < r.top + r.height / 2;     // (the list shows the top layer first)
+  const r = row.getBoundingClientRect(), above = e.clientY < r.top + r.height / 2;
   imPush(); const L = IM.layers.find(x => x.id === id); IM.layers = IM.layers.filter(x => x !== L);
   const j = IM.layers.findIndex(x => x.id === row.dataset.id); IM.layers.splice(above ? j + 1 : j, 0, L); imChanged();
 });
 llist.addEventListener('dragend', () => { imDragRow = null; imPanel(); });
 function imMove(d) { const L = imLayer(); if (!L) return; const i = IM.layers.indexOf(L), j = clamp(i + d, 0, IM.layers.length - 1); if (i === j) return; imPush(); IM.layers.splice(i, 1); IM.layers.splice(j, 0, L); imChanged(); }
 function imDelLayer() { const L = imLayer(); if (!L) return; imPush(); const i = IM.layers.indexOf(L); IM.layers.splice(i, 1); IM.act = (IM.layers[Math.min(i, IM.layers.length - 1)] || {}).id || null; IM.prev = null; imChanged(); }
-/* several layers -> one picture layer (styles, opacity, blend modes and clipping masks baked in), where the lowest of them was */
 function imMergeSet(list, name) {
   list = IM.layers.filter(L => list.includes(L)); if (!list.length || !IM.doc) return null;
   imEndText(); imPush();
@@ -677,7 +657,6 @@ function imFlattenImage() {
 }
 function imDupLayer() { const L = imLayer(); if (!L) return; imPush(); imAdd({ ...L, id: 'L' + (++IM.seq), name: L.name + ' copy', x: L.x + 20, y: L.y + 20, t: L.t && JSON.parse(JSON.stringify(L.t)), sh: L.sh && JSON.parse(JSON.stringify(L.sh)) }, L.id); }
 function imToEdge(top) { const L = imLayer(); if (!L) return; const i = IM.layers.indexOf(L), j = top ? IM.layers.length - 1 : 0; if (i === j) return; imPush(); IM.layers.splice(i, 1); IM.layers.splice(j, 0, L); imChanged(); }
-/* right-click: on the picture itself, or on a row of the layer list */
 function imLayerMenu(L, x, y) {
   const I = d => FXI(`<path d="${d}"/>`), kb = s => ` <kbd>${s}</kbd>`, i = L ? IM.layers.indexOf(L) : -1, n = IM.layers.length, nv = IM.layers.filter(q => q.visible).length;
   const flat = [{ label: 'Merge Visible' + kb('Ctrl+Shift+E'), ic: I('M4 7h16M4 12h16M4 17h16M9 4l3 3 3-3'), dis: nv < 2, run: imMergeVisible },
@@ -714,7 +693,6 @@ $('#im-opacity').addEventListener('pointerdown', () => imPush());
 $('#im-opacity').addEventListener('input', e => { const L = imLayer(); if (!L) return; L.opacity = +e.target.value; $('#im-opacity-v').textContent = L.opacity + '%'; imChanged(false); });
 $('#im-opacity').addEventListener('change', () => imPanel());
 
-/* ---------------------------------------------------------------- properties: text */
 function imPaintText(L) {
   const t = L.t, set = (id, v, txt) => { const el = $(id); if (el.type === 'checkbox') el.checked = !!v; else if (document.activeElement !== el) el.value = v; const lb = $(id + '-v'); if (lb && txt != null) lb.textContent = txt; };
   set('#im-t-text', t.text); set('#im-t-font', t.font); set('#im-t-size', t.size, t.size + 'px'); set('#im-t-color', t.color);
@@ -759,7 +737,6 @@ $('#im-t-align').onclick = e => { const b = e.target.closest('button'); if (b) i
 $('#im-t-ol-pos').onclick = e => { const b = e.target.closest('button'); if (b) imTextEdit(t => { t.ol.pos = b.dataset.p; t.ol.on = true; }); };
 ['#im-t-text', '#im-t-size', '#im-t-color', '#im-t-lh'].forEach(q => $(q).addEventListener('change', () => { imTxPushed = null; imPanel(); }));
 
-/* ---------------------------------------------------------------- properties: shape */
 IM.shapeDef = { kind: 'rect', w: 100, h: 100, fill: '#ff4d6d', fillOn: true, r: 0, st: { on: false, w: 8, color: '#ffffff' } };
 function imPaintShape(L) {
   const g = L.sh;
@@ -781,7 +758,6 @@ imSB('#im-s-st-w', 'input', (g, el) => { g.st.w = +el.value; g.st.on = true; });
 imSB('#im-s-st-c', 'input', (g, el) => { g.st.color = el.value; g.st.on = true; });
 $('#im-s-kind').onclick = e => { const b = e.target.closest('button'); if (b) imShapeEdit(g => { g.kind = b.dataset.k; }); };
 
-/* ---------------------------------------------------------------- properties: transform (numbers) */
 function imPaintTf() {
   const L = imLayer(), dis = !L;
   for (const id of ['x', 'y', 'sx', 'sy', 'rot', 'kx', 'ky']) $('#im-f-' + id).disabled = dis;
@@ -807,7 +783,6 @@ $('#im-f-fv').onclick = () => { const L = imLayer(); if (!L) return; imPush(); L
 $('#im-f-r90').onclick = () => { const L = imLayer(); if (!L) return; imPush(); L.rot = ((L.rot + 90 + 180) % 360) - 180; imChanged(); };
 $('#im-f-reset').onclick = () => { const L = imLayer(); if (!L) return; imPush(); Object.assign(L, { sx: 1, sy: 1, rot: 0, kx: 0, ky: 0 }); imChanged(); };
 
-/* ---------------------------------------------------------------- properties: effects */
 function imPaintFx() {
   const f = IM.fx;
   $('#im-fx-kind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === f.kind));
@@ -833,7 +808,6 @@ $('#im-bar-black').onclick = () => imCensor('bar'); $('#im-bar-pix').onclick = (
 $('#im-selall').onclick = imSelAll; $('#im-invert').onclick = imInvert; $('#im-desel').onclick = imDeselect; $('#im-copysel').onclick = () => imCopySel(); $('#im-cutsel').onclick = () => imCopySel(true);
 $('#im-ol-px').addEventListener('input', e => { $('#im-ol-px-v').textContent = e.target.value + 'px'; $('#im-ol-on').checked = true; });
 
-/* ---------------------------------------------------------------- top bar: new / open / zoom / export / send */
 let imNdBg = 'transparent';
 $('#im-new').onclick = $('#im-empty-new').onclick = () => { $('#im-newdlg').classList.remove('hidden'); $('#im-nd-w').focus(); };
 $('#im-nd-pre').onclick = e => { const b = e.target.closest('button'); if (b) { $('#im-nd-w').value = b.dataset.w; $('#im-nd-h').value = b.dataset.h; } };
@@ -857,15 +831,12 @@ $('#im-send').onclick = async () => {
   const blob = await new Promise(r => imFlatten().toBlob(r, 'image/png'));
   const name = `image-edit-${++imSent}.png`, file = new File([blob], name, { type: 'image/png' });
   const e = addToBin(file); refreshClipUI();
-  imMsg(`Sent "${name}" to the Beat Sync clip bin. Use it as a clip in Clips, or as a picture layer in Polish.`, false);
+  imMsg(`Sent "${name}" to the Beat Sync clip bin. Use it as a clip in Clips, or as a picture layer in Finish.`, false);
   return e;
 };
-/* ---------------------------------------------------------------- Magic Wand, Brush, Eraser, Eyedropper */
 IM.qsel = { size: 50, tol: 45 };
 IM.sep = { size: 14 };
 document.addEventListener('input', e => { if (e.target.id === 'im-o-sep') IM.sep.size = +e.target.value; });
-/* Separate Layer brush: the line (in document px) goes to app.py with the picture under it; the shape that comes back becomes a layer
-   exactly where it was. Unless Alt was held, the shape is also painted out of the picture below, so moving it leaves no copy behind. */
 async function imSeparate(pts, keepBelow) {
   let L = imLayer(); if (!L || L.type !== 'image' || L.ph) L = [...IM.layers].reverse().find(z => z.type === 'image' && z.visible && !z.ph) || null;
   if (!L) return imMsg('Open a picture first: the Separate brush works on an image layer.');
@@ -875,10 +846,10 @@ async function imSeparate(pts, keepBelow) {
     const blob = await new Promise(r => L.cv.toBlob(r, 'image/png')), fd = new FormData(); fd.append('file', blob, 'layer.png'); fd.append('pts', JSON.stringify(lp)); fd.append('r', String(Math.max(2, IM.sep.size / 2 / imLayerScale(L))));
     const r = await fetch('/api/img/separate', { method: 'POST', body: fd }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
     const cut = await imLoadCv(j.png); imPush();
-    if (!keepBelow) {                                  // paint it out of the picture below (the same fill as "Remove selection")
+    if (!keepBelow) {
       const m = imCanvas(L.cv.width, L.cv.height); m.getContext('2d').drawImage(cut, j.x, j.y);
       const f2 = new FormData(); f2.append('file', blob, 'layer.png'); f2.append('mask', await new Promise(r2 => m.toBlob(r2, 'image/png')), 'mask.png');
-      try { const r2 = await fetch('/api/img/inpaint', { method: 'POST', body: f2 }), j2 = await r2.json(); if (r2.ok) L.cv = await imLoadCv(j2.png); } catch (e2) { /* the layer below simply keeps its copy */ }
+      try { const r2 = await fetch('/api/img/inpaint', { method: 'POST', body: f2 }), j2 = await r2.json(); if (r2.ok) L.cv = await imLoadCv(j2.png); } catch (e2) {  }
     }
     const c = imMatrix(L).transformPoint(new DOMPoint(j.x + j.w / 2 - hw, j.y + j.h / 2 - hh)), n = IM.layers.filter(z => /^Piece /.test(z.name)).length + 1;
     const N = imNewLayer('image', { name: 'Piece ' + n, cv: cut, x: c.x, y: c.y, sx: L.sx, sy: L.sy, rot: L.rot, kx: L.kx, ky: L.ky });
@@ -887,8 +858,6 @@ async function imSeparate(pts, keepBelow) {
   } catch (e) { imMsg(`Couldn't separate that: ${e.message}`); }
   finally { imBusy(null); }
 }
-/* ---- Selection Brush (quick selection): the painted pixels are seeds. Their colours make a small palette; the selection grows out
-   from the stroke into neighbours that are in that palette, stops at strong edges, and never runs further than a few brush widths. ---- */
 function imQSelGrow(d) {
   const W = IM.doc.w, H = IM.doc.h, px = d.img, seeds = d.seeds, tol = IM.qsel.tol;
   const lut = new Uint8Array(4096), cnt = new Uint32Array(4096); let ns = 0;
@@ -904,7 +873,7 @@ function imQSelGrow(d) {
       for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const n = ny * W + nx; if (out[n]) continue; const k = n * 4;
         if (px[k + 3] < 8) continue;
         if (!lut[(px[k] >> 4) << 8 | (px[k + 1] >> 4) << 4 | (px[k + 2] >> 4)]) continue;
-        if (Math.abs(px[k] - px[j]) + Math.abs(px[k + 1] - px[j + 1]) + Math.abs(px[k + 2] - px[j + 2]) > edge) continue;      // a hard edge: stop here
+        if (Math.abs(px[k] - px[j]) + Math.abs(px[k + 1] - px[j + 1]) + Math.abs(px[k + 2] - px[j + 2]) > edge) continue;
         out[n] = 1; dist[n] = dd; q2.push(n); } }
     q = q2; }
   return out;
@@ -913,12 +882,11 @@ function imQSelCommit(d) {
   const W = IM.doc.w, H = IM.doc.h, g = imQSelGrow(d); if (!g) return;
   const id = new ImageData(W, H), o = id.data; let n = 0; for (let i = 0; i < g.length; i++) if (g[i]) { const j = i * 4; o[j] = o[j + 1] = o[j + 2] = o[j + 3] = 255; n++; }
   const pic = imCanvas(W, H); pic.getContext('2d').putImageData(id, 0, 0);
-  const sm = imCanvas(W, H), sc = sm.getContext('2d'); sc.filter = 'blur(1.2px)'; sc.drawImage(pic, 0, 0); sc.filter = 'none';        // close pin-holes, soften the stair-steps
+  const sm = imCanvas(W, H), sc = sm.getContext('2d'); sc.filter = 'blur(1.2px)'; sc.drawImage(pic, 0, 0); sc.filter = 'none';
   const base = d.base, m = base ? imClone(base) : imSelMask(), c = m.getContext('2d');
   c.globalCompositeOperation = d.sub ? 'destination-out' : 'source-over'; c.drawImage(sm, 0, 0); c.drawImage(sm, 0, 0);
   imSelSet(m, null);
 }
-/* Refine the selection's edge (works on any selection): grow / shrink / smooth / feather */
 function imSelRefine(op, px) {
   if (!IM.sel) { imMsg('Make a selection first (Selection Brush, Wand, Lasso, Select Subject).'); return; }
   const W = IM.doc.w, H = IM.doc.h, m = imCanvas(W, H), c = m.getContext('2d');
@@ -933,11 +901,11 @@ IM.color = '#ffffff'; IM.brush = { size: 40, op: 100 }; IM.eraser = { size: 60, 
 function imPaintOpts2() {
   const t = IM.tool, el = $('#im-opts'), sw = `<span class="im-sw" style="background:${IM.color}"></span>`;
   const rng = (id, lab, v, min, max, unit) => `<span class="im-o">${lab} <input type="range" data-o="${id}" min="${min}" max="${max}" step="1" value="${v}"><b data-ov="${id}">${v}${unit}</b></span>`;
-  el.innerHTML = t === 'qsel' ? '<b>Selection Brush</b> ' + rng('qsize', 'Size', IM.qsel.size, 4, 300, 'px') + rng('qtol', 'Edge snap', IM.qsel.tol, 1, 100, '') + '<span class="sub">paint over the thing you want &middot; it grows to the edges &middot; Alt = take away &middot; [ ] = size &middot; then Refine below</span>'
-    : t === 'brush' ? `<b>Brush</b> <label class="im-o">Colour <input type="color" data-o="color" value="${IM.color}"></label>` + rng('bsize', 'Size', IM.brush.size, 1, 400, 'px') + rng('bop', 'Opacity', IM.brush.op, 1, 100, '%') + '<span class="sub">paints on the selected image layer (a text / shape layer gets a new Paint layer) &middot; [ ] = size</span>'
-    : t === 'eraser' ? '<b>Eraser</b> ' + rng('esize', 'Size', IM.eraser.size, 1, 400, 'px') + rng('eop', 'Strength', IM.eraser.op, 1, 100, '%') + '<span class="sub">rubs the selected layer away &middot; [ ] = size</span>'
-    : t === 'wand' ? '<b>Magic Wand</b> ' + rng('tol', 'Tolerance', IM.wand.tol, 0, 255, '') + `<label class="chk"><input type="checkbox" data-o="contig"${IM.wand.contig ? ' checked' : ''}> Contiguous</label><label class="chk"><input type="checkbox" data-o="all"${IM.wand.all ? ' checked' : ''}> Sample all layers</label><span class="sub">click a colour &middot; Shift = add &middot; Alt = subtract</span>`
-    : `<b>Eyedropper</b> ${sw} <span class="im-hex">${IM.color.toUpperCase()}</span><span class="sub">click or drag over the picture &middot; the colour goes to the Brush, and to the selected text / shape with <button class="link" id="im-pick-use">Use on this layer</button></span>`;
+  el.innerHTML = t === 'qsel' ? 'Paint over it. Alt takes away. ' + rng('qsize', 'Size', IM.qsel.size, 4, 300, 'px') + rng('qtol', 'Edge snap', IM.qsel.tol, 1, 100, '') + ''
+    : t === 'brush' ? `<label class="im-o">Colour <input type="color" data-o="color" value="${IM.color}"></label>` + rng('bsize', 'Size', IM.brush.size, 1, 400, 'px') + rng('bop', 'Opacity', IM.brush.op, 1, 100, '%')
+    : t === 'eraser' ? rng('esize', 'Size', IM.eraser.size, 1, 400, 'px') + rng('eop', 'Strength', IM.eraser.op, 1, 100, '%')
+    : t === 'wand' ? 'Click a colour. ' + rng('tol', 'Tolerance', IM.wand.tol, 0, 255, '') + `<label class="chk"><input type="checkbox" data-o="contig"${IM.wand.contig ? ' checked' : ''}> Contiguous</label><label class="chk"><input type="checkbox" data-o="all"${IM.wand.all ? ' checked' : ''}> Sample all layers</label>`
+    : `Click a colour to pick it up. ${sw} <span class="im-hex">${IM.color.toUpperCase()}</span><button class="btn sm" id="im-pick-use">Use on this layer</button>`;
 }
 $('#im-opts').addEventListener('input', e => { const k = e.target.dataset.o; if (!k) return; const v = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'color' ? e.target.value : +e.target.value;
   if (k === 'qsize') IM.qsel.size = v; else if (k === 'qtol') IM.qsel.tol = v; else
@@ -959,7 +927,7 @@ function imWand(p, mode) {
   const ok = i => Math.abs(d[i] - r0) <= tol && Math.abs(d[i + 1] - g0) <= tol && Math.abs(d[i + 2] - b0) <= tol && Math.abs(d[i + 3] - a0) <= tol;
   const out = new ImageData(W, H), o = out.data; let n = 0;
   if (!IM.wand.contig) { for (let i = 0; i < d.length; i += 4) if (ok(i)) { o[i] = o[i + 1] = o[i + 2] = o[i + 3] = 255; n++; } }
-  else { const seen = new Uint8Array(W * H), st = [y0 * W + x0]; seen[y0 * W + x0] = 1;      // scanline flood fill
+  else { const seen = new Uint8Array(W * H), st = [y0 * W + x0]; seen[y0 * W + x0] = 1;
     while (st.length) { const q = st.pop(), y = (q / W) | 0; let xl = q % W, xr = xl;
       while (xl > 0 && !seen[y * W + xl - 1] && ok((y * W + xl - 1) * 4)) { xl--; seen[y * W + xl] = 1; }
       while (xr < W - 1 && !seen[y * W + xr + 1] && ok((y * W + xr + 1) * 4)) { xr++; seen[y * W + xr] = 1; }
@@ -1000,7 +968,7 @@ imView.addEventListener('pointerdown', e => {
   IM.pdrag = { kind: 'stroke', L, inv: M.inverse(), k: Math.max(0.01, Math.sqrt(Math.abs(M.a * M.d - M.b * M.c))), size: o.size, op: o.op / 100, erase: t === 'eraser', last: p, clipSel: IM.sel && IM.sel.paths };
   imStrokeSeg(IM.pdrag, p);
 }, true);
-function imQSelStamp(d, a, b) {          // mark the brush footprint along a..b as seeds
+function imQSelStamp(d, a, b) {
   const W = IM.doc.w, H = IM.doc.h, r = Math.max(1, d.r), n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(1, r / 2)));
   for (let k = 0; k <= n; k++) { const cx = a.x + (b.x - a.x) * k / n, cy = a.y + (b.y - a.y) * k / n;
     for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(H - 1, Math.ceil(cy + r)); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(W - 1, Math.ceil(cx + r)); x++)
@@ -1014,7 +982,6 @@ imView.addEventListener('pointerup', e => { const d = IM.pdrag; if (!d) return; 
 window.addEventListener('keydown', e => { if (!imActive() || !['brush', 'eraser', 'qsel'].includes(IM.tool) || (e.key !== '[' && e.key !== ']')) return; const ae = document.activeElement; if (ae && /^(TEXTAREA|INPUT|SELECT)$/.test(ae.tagName) && ae.type !== 'range') return;
   const o = IM.tool === 'brush' ? IM.brush : IM.tool === 'qsel' ? IM.qsel : IM.eraser; o.size = clamp(Math.round(o.size * (e.key === ']' ? 1.2 : 1 / 1.2)) + (e.key === ']' ? 1 : -1), 1, 400); imPaintOpts(); });
 $('#im-clip').addEventListener('change', e => { const L = imLayer(); if (!L) return; imPush(); L.clip = e.target.checked; imChanged(); imMsg(L.clip ? 'Clipping mask on: this layer only shows where the layer below has pixels.' : 'Clipping mask off.'); });
-/* ---- Background-removal self-test result (app.py ai_boot): a feature that cannot work on this PC is taken out of the page, without a word ---- */
 const CUTOK = { tested: false, usable: true, cpu: false, rembg: true };
 async function aiPoll(n) {
   try { const j = await (await fetch('/api/ai/status')).json(); Object.assign(CUTOK, j);

@@ -1,14 +1,13 @@
-/* --- Text section */
 function tlPaintText(c) {
   const t = c.text, set = (id, v, label) => { const el = $(id); if (document.activeElement !== el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
     if (label != null) { const l = $(id + '-v'); if (l) l.textContent = label; } };
   set('#tl-t-text', t.text); set('#tl-t-font', t.font); set('#tl-t-size', t.size, t.size + 'px'); set('#tl-t-color', t.color);
   set('#tl-t-bold', t.bold); set('#tl-t-italic', t.italic); set('#tl-t-lh', t.lh, (+t.lh).toFixed(2));
   $('#tl-t-align').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.a === t.align));
-  set('#tl-t-ol-on', t.ol.on); set('#tl-t-ol-w', t.ol.w, t.ol.w + 'px'); set('#tl-t-ol-c', t.ol.color);
+  set('#tl-t-ol-on', t.ol.on); set('#tl-t-ol-w', t.ol.w, t.ol.w + 'px'); set('#tl-t-ol-c', t.ol.color); set('#tl-t-ol-h', t.hollow);
   set('#tl-t-sh-on', t.sh.on); set('#tl-t-sh-x', t.sh.x, t.sh.x + 'px'); set('#tl-t-sh-y', t.sh.y, t.sh.y + 'px'); set('#tl-t-sh-b', t.sh.blur, t.sh.blur + 'px');
   set('#tl-t-sh-op', t.sh.op, t.sh.op + '%'); set('#tl-t-sh-c', t.sh.color);
-  set('#tl-t-gl-on', t.gl.on); set('#tl-t-gl-s', t.gl.size, t.gl.size + 'px'); set('#tl-t-gl-k', t.gl.str, t.gl.str); set('#tl-t-gl-c', t.gl.color);
+  set('#tl-t-gl-on', t.gl.on); set('#tl-t-gl-s', t.gl.size, t.gl.size + 'px'); set('#tl-t-gl-k', t.gl.str, t.gl.str); set('#tl-t-gl-c', t.gl.color); set('#tl-t-gl-w', t.gl.wide || 0, Math.round(t.gl.wide || 0) + '%'); set('#tl-t-gl-f', t.gl.soft || 0, (+(t.gl.soft || 0).toFixed(1)) + 'px');
   $('#tl-t-ol-tag').classList.toggle('hidden', !t.ol.on); $('#tl-t-sh-tag').classList.toggle('hidden', !t.sh.on); $('#tl-t-gl-tag').classList.toggle('hidden', !t.gl.on);
   txProPaint('tl-t', t);
   tlPaintAnim(c);
@@ -30,6 +29,7 @@ tlTxEdit('#tl-t-italic', 'change', (t, el) => { t.italic = el.checked; });
 tlTxEdit('#tl-t-lh', 'input', (t, el) => { t.lh = +el.value; });
 tlTxEdit('#tl-t-ol-on', 'change', (t, el) => { t.ol.on = el.checked; });
 tlTxEdit('#tl-t-ol-w', 'input', (t, el) => { t.ol.w = +el.value; t.ol.on = true; });
+tlTxEdit('#tl-t-ol-h', 'change', (t, el) => { t.hollow = el.checked ? 1 : 0; if (el.checked) { t.ol.on = true; t.ol.pos = 'outside'; } });
 tlTxEdit('#tl-t-ol-c', 'input', (t, el) => { t.ol.color = el.value; t.ol.on = true; });
 tlTxEdit('#tl-t-sh-on', 'change', (t, el) => { t.sh.on = el.checked; });
 for (const [id, k] of [['x', 'x'], ['y', 'y'], ['b', 'blur'], ['op', 'op']]) tlTxEdit('#tl-t-sh-' + id, 'input', (t, el) => { t.sh[k] = +el.value; t.sh.on = true; });
@@ -37,10 +37,11 @@ tlTxEdit('#tl-t-sh-c', 'input', (t, el) => { t.sh.color = el.value; t.sh.on = tr
 tlTxEdit('#tl-t-gl-on', 'change', (t, el) => { t.gl.on = el.checked; });
 tlTxEdit('#tl-t-gl-s', 'input', (t, el) => { t.gl.size = +el.value; t.gl.on = true; });
 tlTxEdit('#tl-t-gl-k', 'input', (t, el) => { t.gl.str = +el.value; t.gl.on = true; });
+tlTxEdit('#tl-t-gl-w', 'input', (t, el) => { t.gl.wide = +el.value || undefined; t.gl.on = true; });
+tlTxEdit('#tl-t-gl-f', 'input', (t, el) => { t.gl.soft = +el.value; t.gl.on = true; });
 tlTxEdit('#tl-t-gl-c', 'input', (t, el) => { t.gl.color = el.value; t.gl.on = true; });
 $('#tl-t-align').addEventListener('click', e => { const b = e.target.closest('button'), c = tlSelClip(); if (!b || !c || !c.text) return;
   tlPush(); c.text.align = b.dataset.a; TLTXW.delete(c.text); TL.dirtyTL = true; tlPaintText(c); });
-/* --- Animation section: In / Out / Loop slots, each one preset + its duration */
 TL.aslot = 'in';
 function tlPaintAnim(c) {
   const a = c.anim, sl = TL.aslot, cur = a[sl];

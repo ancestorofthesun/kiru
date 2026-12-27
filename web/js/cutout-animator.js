@@ -1,6 +1,3 @@
-/* ============================================================ Cut-out / Silhouette Animator: the subject (its background-removal matte)
-   on its own layer - cut-out or flat silhouette, with a glow - moved by the cut's Animation (Tweenslop: Squash hits, beat loops, Pivot
-   Bottom) over a background made from the same shot; on the reveal beat the real shot comes back with a flash. (= app.py, the co branch) */
 const CO_PRESETS = [
   ['Tweenslop bounce', { look: 'cut', gs: 0, behind: 'blur' }, { loop: { act: 'none', amt: 50, spd: 1 }, hits: { act: 'squash', amt: 70, bnc: 65, beat: 1 }, pivot: 'b', in: { act: 'pop', dur: 0.35, ease: 'punch', delay: 0 } }],
   ['Silhouette rise + reveal', { look: 'sil', col: '#000000', gs: 0, behind: 'color', bcol: '#ffffff', reveal: 2 }, { in: { act: 'stretch', dur: 0.5, ease: 'punch', delay: 0 }, pivot: 'b' }],
@@ -51,8 +48,6 @@ $('#co-box').addEventListener('change', e => { if (e.target.closest('[data-co]')
 $('#co-reveal').onchange = e => coSet({ reveal: +e.target.value });
 $('#co-off2').onclick = () => { const rec = coRec(); if (rec && rec.co) { pushUndo(); rec.co.on = false; if (rec.bgr) rec.bgr.on = false; paintCo(rec); paintCutRow(selSec()); if (!S.playing) peekCut(selSec()); autosaveSoon(); } };
 $('#co-anim').onclick = () => { const mb = $('#mo-cut-box'); if (mb) { mb.open = true; mb.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
-/* the cut-out's edge (= app.py co_edge): worked out at a quarter of the output size - the subject's shape blurred outwards,
-   then kept where it is strong enough (Outline) or where it times a blotchy noise is (Splatter) - then scaled up */
 const CO_EDGE_T = 40;
 function coNoise(w, h, seed) {
   const key = w + 'x' + h + ':' + seed; if (coNoise.k === key) return coNoise.v;
@@ -80,10 +75,10 @@ function coDraw(i, r, g, s, rc) {
   const keepT = sctx.getTransform(), keepA = sctx.globalAlpha;
   COFULL = true; try { withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); sctx.translate(W / 2, H / 2); drawLayout(i, r, g); }, pic); } finally { COFULL = false; }
   sctx.setTransform(keepT); sctx.globalAlpha = keepA;
-  if (R >= 0 && k >= R) {                              // revealed: the real shot (+ the flash)
+  if (R >= 0 && k >= R) {
     sctx.drawImage(pic, -W / 2, -H / 2, W, H); const fl = k === R ? 0.85 : k === R + 1 ? 0.45 : 0;
     if (fl) { sctx.fillStyle = `rgba(255,255,255,${fl})`; sctx.fillRect(-W / 2, -H / 2, W, H); } return true; }
-  if (co.behind === 'shot') sctx.drawImage(pic, -W / 2, -H / 2, W, H);           // Depth: the shot itself
+  if (co.behind === 'shot') sctx.drawImage(pic, -W / 2, -H / 2, W, H);
   else if (co.behind === 'blur' || co.behind === 'dim') {
     if (co.behind === 'blur') { const sw = Math.max(2, Math.floor(Math.floor(OW / 8) * 2 / 2)), sh = Math.max(2, Math.floor(Math.floor(OH / 8) * 2 / 2)), a = cardCv('cobs1'), b = cardCv('cobs2');
       cardSize(a, sw, sh).drawImage(pic, 0, 0, sw, sh); const gb = cardSize(b, sw, sh); gb.filter = 'blur(3px)'; gb.drawImage(a, 0, 0); gb.filter = 'none'; sctx.drawImage(b, -W / 2, -H / 2, W, H); }
@@ -95,9 +90,9 @@ function coDraw(i, r, g, s, rc) {
   cc.drawImage(cut, 0, 0); if (co.look === 'sil') { cc.globalCompositeOperation = 'source-in'; cc.fillStyle = co.col; cc.fillRect(0, 0, W, H); cc.globalCompositeOperation = 'source-over'; }
   if (co.gs > 0.3) { const gl = cardSize(cardCv('coglow'), W, H); gl.filter = `blur(${(co.gs * kk).toFixed(2)}px)`; gl.drawImage(cc.canvas, 0, 0); gl.drawImage(cc.canvas, 0, 0); gl.filter = 'none';
     gl.globalCompositeOperation = 'source-in'; gl.fillStyle = co.gcol; gl.fillRect(0, 0, W, H); lay.drawImage(gl.canvas, 0, 0); }
-  if (co.edge && co.edge !== 'none') lay.drawImage(coEdge(cc.canvas, co), 0, 0, W, H);           // outline / splatter under the subject
+  if (co.edge && co.edge !== 'none') lay.drawImage(coEdge(cc.canvas, co), 0, 0, W, H);
   lay.drawImage(cc.canvas, 0, 0);
-  { const bh = goBehindPic(g); if (bh) sctx.drawImage(bh, -W / 2, -H / 2, W, H); }        // Depth: layers behind the subject
+  { const bh = goBehindPic(g); if (bh) sctx.drawImage(bh, -W / 2, -H / 2, W, H); }
   const mo = moOn(rc.mo) ? rc.mo : null, M = mo ? moSer(rc, mo, N, { x0: 0, y0: 0, x1: OW, y1: OH }) : null;
   sctx.save();
   if (M) { if (M.op[k] <= 0.001) { sctx.restore(); return true; } sctx.globalAlpha *= M.op[k]; sctx.translate(M.dx[k] * kk, M.dy[k] * kk); if (M.rot[k]) sctx.rotate(M.rot[k] * Math.PI / 180);
@@ -109,23 +104,21 @@ function drawSection(i, t, ox, oy) {
   const shown = r && (r.tri ? r.tri.some((pp, j) => { const cl = pp && claims.get(i + ':' + j); return cl && vpic(cl.p); })
                             : (cl => cl && vpic(cl.p))(claims.get(String(i))));
   const g = Math.floor((t - S.a) * FPS + 1e-6), kf = g - s.clipF0, fx = shown && cutFxOn(recOf(s)), lf = shown && lfxOn(recOf(s)), gd = shown && bsGradeOn(recOf(s));
-  const drawMain = () => {                       // the cut's own picture, with its Animation (slide / scale / turn / fade over black)
+  const drawMain = () => {
     { const rc = recOf(s); if (coOn(rc) && !r.tri && coDraw(i, r, g, s, rc)) return; }
     { const rc = recOf(s), cb = cardBox(rc);
       if (cb) { const pic = cardCv('pic'); if (pic.width !== W || pic.height !== H) { pic.width = W; pic.height = H; }
         const keepT = sctx.getTransform(), keepA = sctx.globalAlpha;
         withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); sctx.translate(W / 2, H / 2); applyTransform(s, g); drawLayout(i, r, g); }, pic);
-        sctx.setTransform(keepT); sctx.globalAlpha = keepA;      // (withTmp resets the stage's transform)
+        sctx.setTransform(keepT); sctx.globalAlpha = keepA;
         const hm = !(rc && moOn(rc.mo)) && mangaHold(s), mo = rc && moOn(rc.mo) ? rc.mo : hm, bx = { x0: cb.x0, y0: cb.y0, x1: cb.x1, y1: cb.y1 };
         const M = mo ? moSer(rc, mo, Math.max(1, Math.round(s.L)), bx) : null, k = clamp(Math.round(g - s.clipF0), 0, Math.max(1, Math.round(s.L)) - 1);
         cardRec3d.s = s; cardDraw(rc, pic, M, k); return; } }
     const rc = recOf(s), vm = vcamMo(s, rc), hm = !vm && mangaHold(s), M = vm ? moSer(rc || s, vm, Math.max(1, Math.round(s.L)), { x0: 0, y0: 0, x1: OW, y1: OH }) : hm ? moSer(hm, hm, Math.max(1, Math.round(s.L)), { x0: 0, y0: 0, x1: OW, y1: OH }) : null, k = M ? clamp(Math.round(kf), 0, M.op.length - 1) : 0;
     if (M && M.op[k] <= 0.001) return;
     sctx.save();
-    // a moving picture is the WHOLE picture (the clip at its fill size, times the zoom): moving or zooming it shows the rest of it,
-    // never a frame-sized cut-out of it with black around (the renderer builds the same picture: bs_free_picture)
     const free = !!M && !r.tri && !(rc && rc.bgr && rc.bgr.on);
-    const Kb = M && free && (vm || hm) && (vm || hm).blur && !S.fxLite ? ovMbK(M, OW, OH) : 1;      // Motion blur: Kb moments inside the frame, averaged (= the render)
+    const Kb = M && free && (vm || hm) && (vm || hm).blur && !S.fxLite ? ovMbK(M, OW, OH) : 1;
     const a0 = sctx.globalAlpha, T0 = sctx.getTransform();
     for (let q = 0; q < Kb; q++) {
       const kq = Kb > 1 ? clamp(k + OV_MB_A * (q / (Kb - 1) - 0.5), 0, M.op.length - 1) : k, V = A => Kb > 1 ? moAt(A, kq) : A[k];
@@ -138,20 +131,19 @@ function drawSection(i, t, ox, oy) {
     sctx.restore();
   };
   let src = null;
-  if (fx || lf || gd) {                         // the cut with its own Effects / Colour, drawn once into a scratch canvas
+  if (fx || lf || gd) {
     withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); sctx.translate(W / 2, H / 2);
       drawMain(); drawOverlays(s, g); }, cutC);
-    if (gd) bsGradeApply(cutC, recOf(s).grade);  // Colour (wheels, curves, HSL secondary) on the finished cut, then the Looks and effects (= the render)
-    if (lf) bsLfx(cutC, lf, kf);                // Looks first, then the cut's own effects (= the render)
+    if (gd) bsGradeApply(cutC, recOf(s).grade);
+    if (lf) bsLfx(cutC, lf, kf);
     if (fx) applyCutFx(cutC, s, kf, fx); src = cutC;
   }
   const cam = shown ? camAt(s, g) : null;
   const paint = () => {
-    // per cut: only the transition moves (Zoom Punch, Slow-mo...); the beat thumps come at the very end (drawStage)
     const { z, mb: mbT } = pulseAt(s, g, true);
     let mb = Math.max(mbT, fx && fx.zblur ? cutZBlur(s, kf, fx.zblur) : 0);
     if (mb > 0 && S.fxLite) { fxSkipped = true; mb = 0; }
-    const K = mb > 0 ? 8 : 1;                   // zoom blur: average of 8 copies zoomed in towards the centre
+    const K = mb > 0 ? 8 : 1;
     for (let j = 0; j < K; j++) {
       const zz = K > 1 ? z / (1 - mb * j / (K - 1)) : z;
       sctx.save(); sctx.globalAlpha = 1 / (j + 1); sctx.translate(W / 2, H / 2); sctx.scale(zz, zz);
@@ -163,7 +155,7 @@ function drawSection(i, t, ox, oy) {
   };
   const camC = cam ? camCv('pic') : null;
   if (cam) { if (camC.width !== W || camC.height !== H) { camC.width = W; camC.height = H; }
-    withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); paint(); }, camC); }      // the finished cut, then the camera move on it
+    withTmp(() => { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); paint(); }, camC); }
   sctx.save(); sctx.translate(ox, oy);
   sctx.beginPath(); sctx.rect(0, 0, W, H); sctx.clip();
   sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H);
@@ -176,7 +168,7 @@ function drawSection(i, t, ox, oy) {
     sctx.fillStyle = m ? m.color : '#9a9892'; sctx.font = '700 44px Segoe UI, system-ui, sans-serif';
     const k = m ? S.sections.filter((x, j) => j <= i && x.mid === s.mid).length : i + 1;
     const secLen = ((s.f1 - s.f0) / FPS).toFixed(1).replace(/\.0$/, '');
-    if (S.scaffold && !e) {                               // template placeholder
+    if (S.scaffold && !e) {
       sctx.strokeStyle = ACC; sctx.lineWidth = 2; sctx.setLineDash([10, 8]); sctx.beginPath(); sctx.roundRect(W * 0.2, H * 0.2, W * 0.6, H * 0.6, 22); sctx.stroke(); sctx.setLineDash([]);
       sctx.fillStyle = '#f4f3fa'; sctx.font = '650 34px Segoe UI, system-ui, sans-serif'; sctx.fillText(T('Drop video here'), W / 2, H / 2 - 8);
       sctx.fillStyle = ACC; sctx.font = '600 20px Segoe UI, system-ui, sans-serif'; sctx.fillText(`${secLen}s cut  ·  placeholder ${i + 1} of ${S.sections.length}`, W / 2, H / 2 + 28);
@@ -188,4 +180,3 @@ function drawSection(i, t, ox, oy) {
   }
   sctx.restore();
 }
-/* ------------------------------------------------------------- the thumps, on the finished frame (= the render's beat_thumps) */

@@ -1,4 +1,3 @@
-/* ================= 3D / shape / motion-graphic transitions: ONE compositor for Beat Sync and the Timeline (app.py: tr3_graph, same numbers) */
 const TR3 = { cube: ['3D Cube', '\u25e7', 'the two shots are sides of a turning box'], flip: ['3D Flip', '\u21c4', 'the picture flips over like a card'],
   squeeze: ['Squeeze', '\u21e5', 'the old shot is squeezed away to a line'], radial: ['Radial Wipe', '\u25d4', 'a clock hand sweeps the next shot in'],
   star: ['Star Wipe', '\u2605', 'the next shot opens through a growing star'], diamond: ['Diamond Wipe', '\u25c6', 'the next shot opens through a growing diamond'],
@@ -22,7 +21,6 @@ for (const k of TRX) OVERLAP_X[k] = 1;
 const MLINES_N = 72, mlFrac = v => v - Math.floor(v);
 const TR3_MG = ['mgspark', 'mgstar', 'mgleak'], TR3_PERSP = 2.4, TR3_STAR_K = 0.5, TR3_SPARK = [[8, 0.55, 0.0, 0.030], [13, 0.85, 0.7, 0.022], [21, 1.15, 1.9, 0.016]];
 const tr3Ease = q => { q = Math.max(0, Math.min(1, q)); return q < 0.5 ? 4 * q * q * q : 1 - 4 * Math.pow(1 - q, 3); };
-/* Motion-graphic easing (Sparkle Burst, Star Wipe, Light Leak): 0 = even pace, 100 = slow start and end with a rush in the middle (app.py: tr3_q_expr) */
 const tr3Q = (q, ez) => { const n = 1 + 4 * Math.max(0, Math.min(1, (ez || 0) / 100)); if (n < 1.001) return q; const k = Math.pow(2, n - 1); return q < 0.5 ? k * Math.pow(q, n) : 1 - k * Math.pow(1 - q, n); };
 function tr3Faces(type, j, T, W, H) {
   const e = tr3Ease((j + 0.5) / T), w = W / 2, cx = W / 2, P = TR3_PERSP * W, out = [];
@@ -34,9 +32,9 @@ function tr3Faces(type, j, T, W, H) {
   else { out.push({ src: 'B', xl: 0, xr: W, sl: 1, sr: 1, sh: 1 }); out.push({ src: 'A', xl: cx - w * (1 - e), xr: cx + w * (1 - e), sl: 1, sr: 1, sh: 1 }); }
   return out.filter(f => f.xr - f.xl > 0.5);
 }
-function tr3Face(x, src, f, W, H) {            // one flat piece in perspective: thin upright strips (the same projection as FFmpeg's perspective filter)
+function tr3Face(x, src, f, W, H) {
   const sw = src.width, sh = src.height, cy = H / 2, span = f.xr - f.xl, dim = 1 - Math.max(0, Math.min(1, f.sh)), out = x;
-  if (dim > 0.004) { const c = tr3Face.cv || (tr3Face.cv = document.createElement('canvas')); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }      // turning away from the light: darker, not see-through
+  if (dim > 0.004) { const c = tr3Face.cv || (tr3Face.cv = document.createElement('canvas')); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, W, H); }
   const done = () => { if (x !== out) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgba(0,0,0,${dim.toFixed(4)})`; x.fillRect(0, 0, W, H); out.drawImage(x.canvas, 0, 0); } };
   if (Math.abs(f.sl - 1) < 1e-6 && Math.abs(f.sr - 1) < 1e-6) { x.drawImage(src, 0, 0, sw, sh, f.xl, 0, span, H); done(); return; }
@@ -48,7 +46,7 @@ function tr3Face(x, src, f, W, H) {            // one flat piece in perspective:
 }
 function tr3StarPath(x, cx, cy, Ro) { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? Ro * TR3_STAR_K : Ro; x[i ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a)); } x.closePath(); }
 const TR3L = new Map();
-function tr3Layer(type, j, T, OW, OH, ez) {        // the glow of Sparkle Burst / Light Leak: computed small, pixel by pixel, with the formulas of the render
+function tr3Layer(type, j, T, OW, OH, ez) {
   const W = Math.max(2, (OW >> 3) * 2), H = Math.max(2, (OH >> 3) * 2), key = [type, j, T, W, H, ez || 0].join();
   let cv = TR3L.get(key); if (cv) return cv;
   cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H), d = id.data, q = tr3Q((j + 0.5) / T, ez);
@@ -66,10 +64,9 @@ function tr3Layer(type, j, T, OW, OH, ez) {        // the glow of Sparkle Burst 
     v = Math.floor(v * 255) / 255; d[o] = v * 255; d[o + 1] = 255 * Math.pow(v, gp); d[o + 2] = 255 * Math.pow(v, bp); d[o + 3] = 255; }
   g.putImageData(id, 0, 0); if (TR3L.size > 40) TR3L.clear(); TR3L.set(key, cv); return cv;
 }
-/* ---- the Transitions library (app.py: trx_mask_expr / trx_graph, the same sums) */
 const TRX_INK = [[0.22, 0.30, 0.30], [0.70, 0.22, 0.26], [0.48, 0.62, 0.34], [0.12, 0.80, 0.24], [0.86, 0.70, 0.28], [0.40, 0.12, 0.20], [0.62, 0.95, 0.22]], TRX_RED = '#e8102a', TRX_BANDS = 16;
 const trxHash = (i, a, b, c) => mlFrac(Math.sin(i * (a || 12.9898) + (c == null ? 1 : c)) * (b || 43758.5453));
-const fmod = (a, b) => a - b * Math.floor(a / b);              // (FFmpeg's mod() of a negative number: like this)
+const fmod = (a, b) => a - b * Math.floor(a / b);
 function trxMaskVal(type, X, Y, W, H, n, T) {
   const Nh = Math.floor(T / 2), q = (n + 0.5) / T, e = tr3Ease(q), PI = Math.PI;
   switch (type) {
@@ -92,7 +89,7 @@ function trxMaskVal(type, X, Y, W, H, n, T) {
   return 0;
 }
 const TRXM = new Map();
-function trxMask(type, j, T, OW, OH) {                // white = show; small, scaled up by whoever draws it (like the render)
+function trxMask(type, j, T, OW, OH) {
   const W = Math.max(2, (OW >> 3) * 2), H = Math.max(2, (OH >> 3) * 2), key = [type, j, T, W, H].join();
   let cv = TRXM.get(key); if (cv) return cv;
   cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H), d = id.data;
@@ -106,7 +103,7 @@ function trxRing(k, OW, OH) { const W = Math.max(2, (OW >> 3) * 2), H = Math.max
   cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H), d = id.data;
   for (let Y = 0, o = 0; Y < H; Y++) for (let X = 0; X < W; X++, o += 4) { d[o] = d[o + 1] = d[o + 2] = 255; d[o + 3] = Math.floor(255 * trxRingVal(k, X, Y, W, H)); }
   g.putImageData(id, 0, 0); TRXM.set(key, cv); return cv; }
-function trxShards(W, H) {                            // = app.py trx_shards / trx_shard_move
+function trxShards(W, H) {
   const key = W + 'x' + H; if (trxShards[key]) return trxShards[key];
   const nx = 4, ny = 3, cw = W / nx, ch = H / ny, V = {}, out = [];
   for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) { let x = i * cw, y = j * ch;
@@ -122,9 +119,9 @@ function trxShards(W, H) {                            // = app.py trx_shards / t
 }
 function trxScratch(k, W, H) { const c = trxScratch[k] || (trxScratch[k] = document.createElement('canvas')); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, W, H); return g; }
-function trxThrough(x, top, m, W, H) {                // top drawn where the mask is white
+function trxThrough(x, top, m, W, H) {
   const g = trxScratch('t', W, H); g.drawImage(top, 0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = true; g.drawImage(m, 0, 0, W, H); x.drawImage(g.canvas, 0, 0); }
-const trColOf = s => (s && toptOf(s).col) || S.tcol || TRX_RED;     // a Colour flash: the cut's own colour, else the edit's
+const trColOf = s => (s && toptOf(s).col) || S.tcol || TRX_RED;
 function trxComposite(x, type, j, T, A, B, W, H, OW, OH, col) {
   if (type === 'xwin') { winComposite(x, col && col.bb ? col : winSpec(col), j, T, A, B, W, H, OW, OH); return; }
   const Nh = Math.floor(T / 2), k = W / OW, e = tr3Ease((j + 0.5) / T), q = (j + 0.5) / T;
@@ -171,7 +168,7 @@ function trxComposite(x, type, j, T, A, B, W, H, OW, OH, col) {
     const g = trxScratch('sw', W, H), span = yb - yt, step = 2, sw_ = src.width, sh_ = src.height;
     for (let Y = Math.max(0, Math.floor(yt)); Y < Math.min(OH, Math.ceil(yb)); Y += step) { const t0 = Math.max(0, Math.min(1, (Y - yt) / span)), t1 = Math.max(0, Math.min(1, (Y + step - yt) / span));
       const s0 = st + (sb - st) * t0, s1 = st + (sb - st) * t1, u0 = sb * t0 / s0, u1 = sb * t1 / s1, ww = OW * (s0 + s1) / 2; if (u1 - u0 <= 0) continue;
-      g.drawImage(src, 0, u0 * sh_, sw_, (u1 - u0) * sh_, (OW / 2 - ww / 2) * k, Y * k, ww * k, step * k + 1); }      // (+1: no seams between the strips)
+      g.drawImage(src, 0, u0 * sh_, sw_, (u1 - u0) * sh_, (OW / 2 - ww / 2) * k, Y * k, ww * k, step * k + 1); }
     if (dim > 0.004) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(0,0,0,${dim.toFixed(4)})`; g.fillRect(0, 0, W, H); }
     x.drawImage(g.canvas, 0, 0); return; }
   if (type === 'xthru') { const z = Math.pow(4, e), b = Math.max(2, Math.round(OW * 0.006)), aw = Math.trunc(OW * z / 2) * 2, ah = Math.trunc(OH * z / 2) * 2;
@@ -184,7 +181,6 @@ function trxComposite(x, type, j, T, A, B, W, H, OW, OH, col) {
     x.drawImage(B, (x0 + b * kx) * k, (y0 + b * ky) * k, OW * kx * k, OH * ky * k); return; }
   x.drawImage(j < Nh ? A : B, 0, 0, W, H);
 }
-/* draws frame j of T of the transition onto x: A and B are canvases of the two pictures (W x H); OW x OH is the size of the finished video */
 function tr3Composite(x, type, j, T, A, B, W, H, OW, OH, ez, pe, col) {
   j = Math.max(0, Math.min(T - 1, Math.floor(j)));
   if (OVERLAP_X[type]) { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; trxComposite(x, type, j, T, A, B, W, H, OW, OH, col); x.restore(); return; } const cx = W / 2, cy = H / 2, hyp = Math.hypot(cx, cy), q = TR3_MG.includes(type) ? tr3Q((j + 0.5) / T, ez) : (j + 0.5) / T, N = Math.floor(T / 2);
@@ -203,29 +199,27 @@ function tr3Composite(x, type, j, T, A, B, W, H, OW, OH, ez, pe, col) {
     x.filter = bw ? 'grayscale(1) contrast(2.6)' + (neg ? ' invert(1)' : '') : 'none'; x.drawImage(j < N ? A : B, 0, 0, W, H); x.filter = 'none'; }
   else if (type === 'mgstar') { x.drawImage(j < N ? A : B, 0, 0, W, H); const p = Math.pow(Math.min(1, 1.1 * (1 - Math.abs(2 * q - 1))), 1.6);
     if (p > 0) { tr3StarPath(x, cx, cy, p * hyp * 1.03 / TR3_STAR_K); x.fillStyle = '#fff'; x.fill(); } }
-  else {            // the glow lights the two pictures only (not what is on the tracks under them): built aside, then laid on
+  else {
     const sc = k => { const c = tr3Composite[k] || (tr3Composite[k] = document.createElement('canvas')); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); return g; }, g = sc('s1'), m = sc('s2');
     if (type === 'mgspark' || type === 'mlines') g.drawImage(j < N ? A : B, 0, 0, W, H); else { g.drawImage(A, 0, 0, W, H); g.globalAlpha = j / T; g.drawImage(B, 0, 0, W, H); g.globalAlpha = 1; }
-    m.drawImage(g.canvas, 0, 0); m.globalCompositeOperation = 'source-in'; m.imageSmoothingEnabled = true; m.drawImage(tr3Layer(type, j, T, OW, OH, ez), 0, 0, W, H);   // the glow, cut to the shape of the pictures
+    m.drawImage(g.canvas, 0, 0); m.globalCompositeOperation = 'source-in'; m.imageSmoothingEnabled = true; m.drawImage(tr3Layer(type, j, T, OW, OH, ez), 0, 0, W, H);
     g.globalCompositeOperation = 'screen'; g.drawImage(m.canvas, 0, 0); x.drawImage(g.canvas, 0, 0); }
   x.restore();
 }
-const SLOW_T = { slowmo: 1, slowin: 1, slowout: 1 };          // both clips slow down through the cut; who zooms: both / only the outgoing (in) / only the incoming (out)
+const SLOW_T = { slowmo: 1, slowin: 1, slowout: 1 };
 const OVERLAP = { slowmo: 1, slowin: 1, slowout: 1, circle: 1, pixel: 1, fade: 1, dip: 1, flashw: 1, bflash: 1, wipel: 1, wiper: 1,
-  cube: 1, flip: 1, squeeze: 1, radial: 1, star: 1, diamond: 1, mgspark: 1, mgstar: 1, mgleak: 1, mslam: 1, mlines: 1, mimpact: 1 };   // types that blend two clips
+  cube: 1, flip: 1, squeeze: 1, radial: 1, star: 1, diamond: 1, mgspark: 1, mgstar: 1, mgleak: 1, mslam: 1, mlines: 1, mimpact: 1 };
 for (const b of SHAPE_BASE) for (const x of ['p', 'z', 'pz']) OVERLAP[b + x] = 1;
 Object.assign(OVERLAP, OVERLAP_X);
 const PUNCH_ZOOM = 0.10, ZSYNC_ZOOM = 1.0;
-const punchLen = T => clamp(Math.round(4 + (T - 4) * 0.4), 4, 8);      // 4-8 frames, follows Fast / Normal / Slow
-const MOTION_T = {};                 // (spin / zoom are camera moves now: camDraw)
-const TSPEEDS = [['fast', 'Fast', 4], ['normal', 'Normal', 8], ['slow', 'Slow', 14]];   // frames at 30 fps
+const punchLen = T => clamp(Math.round(4 + (T - 4) * 0.4), 4, 8);
+const MOTION_T = {};
+const TSPEEDS = [['fast', 'Fast', 4], ['normal', 'Normal', 8], ['slow', 'Slow', 14]];
 const flashFrames = T => { const h = Math.max(1, Math.floor(T / 4)), o = []; for (let d = -h; d <= h; d++) o.push([d, Math.round((1 - 0.3 * Math.abs(d) / h) * 100) / 100]); return o; };
 const glitchHalf = T => Math.max(2, Math.floor(T / 2));
 const SLIDE_T = {};
 const SLOWMO_RATE = 0.4, SLOWMO_ZOOM = 0.30;
-/* same curves + numbers as the renderer (ease-in-out cubic, blur = movement in that frame) */
-/* transition feel: the power of the ease-in-out (3 = smooth, 5 = snappy, 7 = punchy) - app.py's ease() is the same */
 const EASE_FEEL = { smooth: 3, snappy: 5, punchy: 7 };
 const ease = q => { q = clamp(q, 0, 1); const n = EASE_FEEL[S.feel] || 3, k = Math.pow(2, n - 1); return q < 0.5 ? k * Math.pow(q, n) : 1 - k * Math.pow(1 - q, n); };
 const SLIDE_SIG_K = 0.22, SLIDE_SIG_MAX = 110, MOTION_SIG_K = 60, MOTION_SIG_MAX = 30;
@@ -237,14 +231,13 @@ const nearest = (lv, v) => lv.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v)
 const PANE_GAP = 6, PANE_NAMES = ['Left', 'Centre', 'Right'], DUO_NAMES = ['Left', 'Right'], SPLIT_NAMES = ['Top', 'Bottom'];
 const twoPane = rec => !!rec && (rec.layout === 'duo' || rec.layout === 'split');
 const paneNames = rec => rec && rec.layout === 'split' ? SPLIT_NAMES : rec && rec.layout === 'duo' ? DUO_NAMES : PANE_NAMES;
-const mainPane = rec => twoPane(rec) ? 0 : 1;          // the pane that drives start / speed
-/* pane widths (px at 1920) + gap: equal thirds with gaps / sides stretch to meet the middle / 3 x 640 */
+const mainPane = rec => twoPane(rec) ? 0 : 1;
 function triGeom(rec) {
-  if (rec && rec.layout === 'split') {         // Split (9:16): top share 20-80 %, full width, no gap
+  if (rec && rec.layout === 'split') {
     const a = Math.round(OH * (rec.splitH || 50) / 100 / 2) * 2;
     return { w: [OW, OW], h: [a, OH - a], gap: 0, vert: true };
   }
-  if (rec && rec.layout === 'duo') {           // Duo: left share 20-80 %, with or without the thin gap
+  if (rec && rec.layout === 'duo') {
     const gap = (rec.duoFit || 'all') === 'gaps' ? PANE_GAP : 0, a = Math.round((OW - gap) * (rec.duoW || 50) / 100 / 2) * 2;
     return { w: [a, OW - gap - a], gap };
   }
@@ -281,40 +274,40 @@ function parseTime(s) {
 }
 
 const S = {
-  song: null,               // upload: {id,name,url,duration,peaks,peakRate}
-  an: null,                 // analysis: {a0,b0,bpm,beats,macros}
-  macros: [], msel: 0,      // editable Macro Sections + which one is selected
+  song: null,
+  an: null,
+  macros: [], msel: 0,
   undo: [],
-  a: 0, b: 0,               // selection inside the analyzed range
+  a: 0, b: 0,
   t: 0, playing: false,
-  sections: [],             // the actual cuts -> render units
-  phase: 'structure',       // 'structure' | 'clips' | 'pulse' | 'trans' | 'render'
+  sections: [],
+  phase: 'structure',
   sel: 0, hoverSec: -1, hoverCut: null,
-  cut: {},                 // cut key -> {b: bin id, fill, speed, sync, start} - every cut has its own video
-  mbase: {},               // macro id -> where auto starts begin in the clip
+  cut: {},
+  mbase: {},
   selCut: null,
   bin: [], binById: {},
   trans: {}, macroTrans: {}, transDefault: 'none',
-  topt: {},                     // per-cut settings of a measured Blur flash
-  tflash: {}, macroFlash: {},   // Flash modifier: per-cut override / per-section default
-  tlen: 4,                      // transition length in frames (Fast = 0.13 s)
-  tcol: '#e8102a',              // Colour flash: the edit's colour (a cut can have its own in S.topt)
-  mgEase: 0,                    // motion-graphic transitions: 0 = even pace ... 100 = strong ease in / out
-  feel: 'snappy',               // transition easing: smooth | snappy | punchy
-  tap: null,                    // Tap to Sync recording
+  topt: {},
+  tflash: {}, macroFlash: {},
+  tlen: 4,
+  tcol: '#e8102a',
+  mgEase: 0,
+  feel: 'snappy',
+  tap: null,
   pulse: { on: false, intensity: 100, heavy: false, mblur: false, mblurAmt: 100, style: 'zoom' },
-  selPane: 0,              // triptych: which pane the bin fills
-  audio: { song: 100, clips: 100, fin: 0, fout: 0.25, xf: 30 },   // master levels (%), song fade in / out (s), clip sound fade at hard cuts (ms)
-  markers: [],                         // audio markers (song time, s): M adds one at the playhead
-  scaffold: null,                      // template project: { name, locked, tpl, opts } while the edit is a scaffold of placeholders
-  exp: { fmt: 'h264', q: 'high', scale: 1 },   // export format / quality / size
+  selPane: 0,
+  audio: { song: 100, clips: 100, fin: 0, fout: 0.25, xf: 30 },
+  markers: [],
+  scaffold: null,
+  exp: { fmt: 'h264', q: 'high', scale: 1 },
   intro: { on: false, lids: [], rate: '1', blur: 100, fade: 2.0, afade: 2.5, beats: null, key: '', loading: false, err: '',
-           src: 'clips', cut: 0, off: 0, len: 3, ustart: null, udur: 2.0 },   // src: extra clips | part of the edit
-  perf: 'standard', fxLite: false,     // device profile: 'high' preloads more players; fxLite hides blur / glow in the preview
-  orient: 'landscape',                 // 16:9 or 9:16 output
-  smoothSlow: true,                    // make in-between frames below 1x in the render
-  slowMode: 'flow',                    // ...with optical flow (or 'blend': frame blending)
-  vel: null, vholds: [],               // Velocity for the whole edit (cuts may have their own: rec.vel) + the Hold V slow-downs
+           src: 'clips', cut: 0, off: 0, len: 3, ustart: null, udur: 2.0 },
+  perf: 'standard', fxLite: false,
+  orient: 'landscape',
+  smoothSlow: true,
+  slowMode: 'flow',
+  vel: null, vholds: [],
   polish: { intro: { on: false, dur: 2.5, amt: 100 },
             title: { on: false, text: '', size: 120, color: '#ffd34d', font: 'impact', pos: 'center', start: 0.3, dur: 3.5, glow: 100, glowColor: '',
                      outline: { on: false, w: 4, color: '#000000' }, shadow: { on: false, x: 8, y: 8, blur: 12, color: '#000000', op: 70 } },
@@ -323,15 +316,14 @@ const S = {
                   glow: { amt: 0, color: '#ffffff' } },
             ov: { on: false, lid: null, size: 30, opacity: 100, pos: 'tr', dx: 0, dy: 0, start: 0, dur: 0 },
             look: { on: false, contrast: 100, bright: 0, sat: 100, temp: 0, tint: 0, vig: 0 } },
-  blur: true,              // whip blur on slides
-  pundo: [],               // undo for the Pulse step
+  blur: true,
+  pundo: [],
   view: { t0: 0, t1: 1 }, viewFull: true,
   lastFill: 'crop',
 };
 const audio = $('#audio');
 let macroSeq = 0, ibi = 0.5;
 
-/* ------------------------------------------------------------------ status */
 function setPill(id, ok, label) {
   const el = $('#' + id); el.textContent = label + (ok ? ' ✓' : ' ✗');
   el.className = 'pill ' + (ok ? 'ok' : 'bad');
@@ -341,13 +333,11 @@ fetch('/api/status').then(r => r.json()).then(s => {
   if (s.ffmpeg && s.text === false) $('#po-notext').classList.remove('hidden');
 }).catch(() => {});
 
-/* ------------------------------------------------------ file types (by MIME, else by extension: Windows often gives MKV/HEVC no MIME) */
 const VID_RE = /\.(mp4|m4v|mov|qt|mkv|webm|avi|wmv|asf|flv|f4v|3gp|3g2|mts|m2ts|ts|mpe?g|m2v|vob|mxf|ogv|dv|hevc|h265|265|h264|264|y4m)$/i;
 const AUD_RE = /\.(mp3|wav|m4a|aac|flac|ogg|oga|opus|wma|aif|aiff|aifc|mka|ac3|eac3|dts|amr|caf|ape|wv|mp2)$/i;
 const IMG_RE = /\.(jpe?g|jfif|png|gif|webp|bmp|tiff?|avif|heic|heif)$/i;
 const isAudioFile = f => /^audio\//.test(f.type) || AUD_RE.test(f.name);
 const isVideoFile = f => (/^video\//.test(f.type) || VID_RE.test(f.name)) && !isAudioFile(f);
-/* ------------------------------------------------------ song upload */
 const songbar = $('#songbar');
 $('#btn-song').onclick = () => $('#file-song').click();
 $('#wave-empty').onclick = () => $('#file-song').click();
@@ -356,15 +346,15 @@ songbar.addEventListener('dragover', e => { e.preventDefault(); songbar.classLis
 songbar.addEventListener('dragleave', () => songbar.classList.remove('drag'));
 songbar.addEventListener('drop', e => {
   e.preventDefault(); songbar.classList.remove('drag');
-  const f = [...e.dataTransfer.files].find(isAudioFile) || [...e.dataTransfer.files].find(isVideoFile);   // a video works too: its sound is used
+  const f = [...e.dataTransfer.files].find(isAudioFile) || [...e.dataTransfer.files].find(isVideoFile);
   if (f) loadSong(f);
 });
 
-async function songLevel(id) {          // how loud is this song? Until that is known it plays quietly, so nobody gets a fright
+async function songLevel(id) {
   monTrim = 0.35; volApply(); const j = await fetch(`/api/song/${id}/loud`).then(r => r.json()).catch(() => ({})); if (S.song && S.song.id === id) { monTrim = songTrim(j.lufs); volApply(); }
 }
 async function loadSong(file) {
-  pause(); closeWelcome();
+  pause(); closeWelcome(); PROJ.recentOff = true; $('#recent').classList.add('hidden');
   $('#wave-empty').innerHTML = '<div class="spin"></div>&nbsp;Loading song&hellip;';
   const fd = new FormData(); fd.append('file', file);
   try {
@@ -382,13 +372,12 @@ async function loadSong(file) {
   } finally { $('#wave-empty').innerHTML = 'Drop a song here, or&nbsp;<u>click to choose one</u>'; }
 }
 
-/* ---------------------------------------------- range picker (pre-analysis) */
 const PK = { a: 0, b: 0, t: 0, drag: null, fresh: true };
 const pkWave = $('#pk-wave'), pkCtx = pkWave.getContext('2d');
 function openPicker(fresh) {
   PK.fresh = fresh || !S.an;
   PK.a = S.an && !fresh ? S.an.a0 : 0; PK.b = S.an && !fresh ? S.an.b0 : S.song.duration;
-  const rs = fresh && recalledSel();                        // same song as before: start from your last range
+  const rs = fresh && recalledSel();
   if (rs) { PK.a = rs.a0; PK.b = Math.min(rs.b0, S.song.duration); }
   PK.t = PK.a; PK.prev = null; $('#pk-restore').classList.add('hidden');
   $('#pk-cancel').classList.toggle('hidden', PK.fresh);
@@ -410,11 +399,10 @@ function pkInput(which) {
 ['a', 'b'].forEach(w => { const el = $('#pk-' + w);
   el.addEventListener('change', () => pkInput(w));
   el.addEventListener('keydown', e => { if (e.key === 'Enter') { pkInput(w); el.blur(); } }); });
-$('#pk-whole').onclick = () => {                 // undoable: "Back to my range" brings the old one back
+$('#pk-whole').onclick = () => {
   if (PK.a > 0.01 || PK.b < S.song.duration - 0.01) { PK.prev = { a: PK.a, b: PK.b }; $('#pk-restore').classList.remove('hidden'); }
   PK.a = 0; PK.b = S.song.duration; pkSync();
 };
-/* the picker's own playhead: Play starts from it, Pause leaves it exactly where the music stopped */
 function pkPause() { if (!audio.paused) { PK.t = audio.currentTime; audio.pause(); } }
 function pkToggle() {
   if (!audio.paused) { pkPause(); return; }
@@ -442,13 +430,13 @@ document.addEventListener('keydown', e => {
 $('#pk-cancel').onclick = () => { pkPause(); $('#picker').classList.add('hidden'); };
 $('#pk-restore').onclick = () => { if (PK.prev) { PK.a = PK.prev.a; PK.b = PK.prev.b; PK.prev = null; $('#pk-restore').classList.add('hidden'); pkSync(); } };
 $('#pk-go').onclick = () => {
-  if (S.an && Object.keys(S.cut).length && !confirm('Analyzing again rebuilds all sections and cuts. Your clips stay in the bin, but they are taken off the cuts. Continue?')) return;
+  if (S.an && Object.keys(S.cut).length && SMART.sig !== cutSig() && !confirm('Analyzing again rebuilds all sections and cuts. Your clips stay in the bin, but they are taken off the cuts. Continue?')) return;
   analyzeRange();
 };
 function pkX(e) { const r = pkWave.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * S.song.duration; }
 pkWave.addEventListener('pointerdown', e => {
   const t = pkX(e), D = S.song.duration, w = pkWave.clientWidth, px = Math.abs(t - PK.a) / D * w, qx = Math.abs(t - PK.b) / D * w;
-  PK.drag = px < 14 && px <= qx ? 'a' : qx < 14 ? 'b' : 't';          // on a handle: trim. Anywhere else: move the playhead
+  PK.drag = px < 14 && px <= qx ? 'a' : qx < 14 ? 'b' : 't';
   pkWave.setPointerCapture(e.pointerId); pkMove(e);
 });
 pkWave.addEventListener('pointermove', e => { if (PK.drag) pkMove(e); });
@@ -477,7 +465,6 @@ function drawPicker() {
     pkCtx.font = '700 12px Segoe UI, system-ui, sans-serif'; pkCtx.textAlign = lab === 'START' ? 'left' : 'right';
     pkCtx.fillText(lab, lab === 'START' ? x + 10 : x - 10, 16);
   }
-  // time ruler
   pkCtx.fillStyle = '#85837d'; pkCtx.font = '12px Consolas, monospace'; pkCtx.textAlign = 'left';
   const step = niceStep(D, w);
   for (let t = 0; t <= D; t += step) { const x = X(t); pkCtx.fillRect(x, h - 6, 1, 6); pkCtx.fillText(fmt(t), x + 3, h - 6); }
@@ -492,14 +479,13 @@ function songAnalyzed(j) {
   S.an = j;
   const d = j.beats.length > 1 ? j.beats.slice(1).map((b, i) => b[0] - j.beats[i][0]).sort((x, y) => x - y) : [0.5];
   ibi = d[d.length >> 1] || 0.5;
-  // the whole range is ONE section: you cut it yourself (Split at playhead makes sections when you want them)
   const jm = j.macros && j.macros.length ? j.macros : [{ start: j.a0, end: j.b0, energy: 1 }];
   S.macros = [{ id: ++macroSeq, start: jm[0].start, end: jm[jm.length - 1].end, label: 'Song', energy: Math.max(...jm.map(m => +m.energy || 0), 0) || 1,
     rate: '1', prate: '1', edits: emptyEdits(), pedits: emptyEdits() }];
   recolor();
   S.msel = 0; S.undo = []; S.pundo = []; S.cut = {}; S.mbase = {}; S.trans = {}; S.macroTrans = {}; S.transDefault = 'none'; S.tflash = {}; S.macroFlash = {};
   S.a = j.a0; S.b = j.b0;
-  const rs = recalledSel();                                 // your trimmed selection inside this range comes back too
+  const rs = recalledSel();
   if (rs && Math.abs(rs.a0 - j.a0) < 0.05 && Math.abs(rs.b0 - j.b0) < 0.05 && rs.b - rs.a >= MIN_RANGE) { S.a = rs.a; S.b = rs.b; }
   S.t = S.a; S.view = { t0: S.a, t1: S.b }; S.viewFull = true; ovCache = null;
   $('#song-bpm').textContent = (j.bpm ? Math.round(j.bpm) + ' BPM' : 'no beat') + ' · ' + j.beats.length + ' beats';
@@ -507,7 +493,7 @@ function songAnalyzed(j) {
   $('#picker').classList.add('hidden'); $('#restore').classList.add('hidden'); PROJ.busy = false;
   setPhase('structure');
   rebuild(true);
-  if (scKeep) scaffoldRebase(scKeep);          // a template project just got its real song
+  if (scKeep) scaffoldRebase(scKeep);
 }
 async function analyzeRange() {
   audio.pause();

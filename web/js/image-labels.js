@@ -1,7 +1,3 @@
-/* =====================================================================================
-   LABELING INTERFACE ("From a picture"): you paint what is Text, what is a Logo and what is the Subject. Kiru then reads words
-   only inside the Text marks, keeps each Logo mark as a picture of its own and cuts the Subject out exactly as marked.
-   ===================================================================================== */
 const LB = { file: null, mode: 'full', img: null, brush: 'text', size: 34, m: {}, hist: [], down: false, last: null, col: { text: '#4da3ff', logo: '#ffd166', subject: '#ff5fa2' } };
 async function lbOpen(f, mode) {
   let img; try { img = await createImageBitmap(f); } catch (e) { imMsg(`Couldn't open ${f.name}: it is not a picture Kiru can read.`, true); return; }
@@ -19,7 +15,7 @@ function lbHas(b) { const c = LB.m[b], d = c.getContext('2d').getImageData(0, 0,
 function lbPt(e) { const cv = $('#lb-cv'), r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height, cv.width / r.width]; }
 function lbStroke(p0, p1, k) { const w = LB.size * k;
   for (const b of ['text', 'logo', 'subject']) { const g = LB.m[b].getContext('2d'), mine = b === LB.brush; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = w;
-    g.globalCompositeOperation = mine ? 'source-over' : 'destination-out'; g.strokeStyle = mine ? LB.col[b] : '#000';       // one place is one thing: painting here wipes the other marks under the brush
+    g.globalCompositeOperation = mine ? 'source-over' : 'destination-out'; g.strokeStyle = mine ? LB.col[b] : '#000';
     g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0] + 0.01, p1[1] + 0.01); g.stroke(); g.globalCompositeOperation = 'source-over'; }
   lbDraw(); }
 { const cv = $('#lb-cv');
@@ -38,7 +34,6 @@ $('#lb-go').onclick = async () => { const labels = {}; for (const b of ['text', 
   if (!Object.keys(labels).length) { imMsg('Nothing is marked yet. Paint over the text, the logo or the subject first, or choose "Let Kiru guess".', true); toast('Nothing is marked yet: paint over the text, the logo or the subject first.', 'bad'); return; }
   lbClose(); await imTplFromFile(LB.file, LB.mode, labels);
   if (IM.tpl) imMsg(`Template built from your marks: ${(IM.tpl.texts || []).length} text layer(s)${labels.logo ? ', the logo as its own picture' : ''}${IM.tpl.subject ? ', a "Drop image here" spot for the subject' : ''}. The rest of the picture is untouched.`, true); };
-/* paint the selection out of a picture layer (and, for "Replace", put your own picture where it was) */
 async function imSelErase(thenPick) {
   if (!IM.sel) return imMsg('Select the thing first: Marquee (M) for a box, or the Selection Brush (A).');
   let L = imLayer(); if (!L || L.type !== 'image' || L.ph) L = IM.layers.find(z => z.type === 'image' && z.visible && !z.ph) || null;
@@ -60,7 +55,6 @@ $('#im-repl-file').onchange = async e => { const f = e.target.files[0], b = IM.r
   const k = Math.min(b.w / cv.width, b.h / cv.height); imPush();
   imAdd(imNewLayer('image', { name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Logo', cv, x: b.x + b.w / 2, y: b.y + b.h / 2, sx: k, sy: k })); imSetTool('move');
   imMsg(`"${f.name}" placed where the old one was. Drag its handles to resize.`); };
-/* a "Drop image here" spot: your picture goes in, cut out automatically when it is there, sized and stood where the reference's subject was */
 function imPhAt(p) {
   const phs = IM.layers.filter(L => L.ph && L.visible); if (!phs.length) return null;
   return [...phs].reverse().find(L => Math.abs(p.x - L.x) <= L.ph.w / 2 && Math.abs(p.y - L.y) <= L.ph.h / 2) || (phs.length === 1 ? phs[0] : null);
@@ -69,7 +63,7 @@ async function imPhFill(L, f) {
   const still = isVideoFile(f) && !/\.gif$/i.test(f.name) ? await imDecodeOnServer(f) : null; if (isVideoFile(f) && !still) return;
   let cv; try { cv = await imLoadCv(still ? still.png : URL.createObjectURL(f)); } catch (e) { const j = await imDecodeOnServer(f); if (!j) return; cv = await imLoadCv(j.png); }
   let cut = null; const g0 = L.ph, lkOn = !IM.tpl || IM.tpl.lookOn !== false;
-  if (g0.mode === 'clip' && g0.shape) {               // silhouette poster: your picture fills the reference subject's outline
+  if (g0.mode === 'clip' && g0.shape) {
     const W0 = g0.shape.width, H0 = g0.shape.height, c = imCanvas(W0, H0), q = c.getContext('2d'), k0 = Math.max(W0 / cv.width, H0 / cv.height);
     q.drawImage(g0.shape, 0, 0); q.globalCompositeOperation = 'source-in'; q.drawImage(cv, (W0 - cv.width * k0) / 2, (H0 - cv.height * k0) / 2, cv.width * k0, cv.height * k0);
     imPush(); L.tplRaw = c; L.tplLk = g0.look; L.cv = lkOn ? imTplLook(c, g0.look) : c; L.sx = L.sy = g0.w / W0; L.rot = 0; L.kx = L.ky = 0; L.x = g0.x; L.y = g0.y; L.name = 'Subject'; delete L.ph; IM.act = L.id;
@@ -82,7 +76,7 @@ async function imPhFill(L, f) {
     imBusy(null);
   }
   let src = cut || cv; const b = cut && imAlphaBox(cut);
-  if (cut && (!b || b.w * b.h < cut.width * cut.height * 0.02)) { src = cv; cut = null; }                      // (Kiru found nothing: use the whole picture)
+  if (cut && (!b || b.w * b.h < cut.width * cut.height * 0.02)) { src = cv; cut = null; }
   else if (b) { const c = imCanvas(b.w, b.h); c.getContext('2d').drawImage(cut, -b.x, -b.y); src = c; }
   const g = L.ph, k = Math.min(g.h / src.height, g.w * 1.3 / src.width);
   imPush();
@@ -92,7 +86,6 @@ async function imPhFill(L, f) {
 }
 $('#im-ph-file').onchange = e => { const f = e.target.files[0], L = IM.layers.find(z => z.id === IM.phT); e.target.value = ''; if (f && L && L.ph) imPhFill(L, f); };
 
-/* ---------------------------------------------------------------- subject finder (rembg, runs in app.py on this PC) */
 async function imAI(L) {
   if (IM.ai && IM.ai.cv === L.cv && IM.ai.ol === ($('#im-ol-on').checked ? +$('#im-ol-px').value : 0)) return IM.ai;
   const blob = await new Promise(r => L.cv.toBlob(r, 'image/png'));
@@ -116,7 +109,7 @@ $('#im-subject').onclick = async () => {
   const L = imPickImageLayer(); if (!L) return imMsg('Open a photo first: Select Subject works on an image layer.');
   try {
     const a = await imAI(L);
-    const m = imSelMask(), c = m.getContext('2d');          // the subject mask, placed like the layer
+    const m = imSelMask(), c = m.getContext('2d');
     c.setTransform(imMatrix(L)); c.drawImage(a.mask, -a.mask.width / 2, -a.mask.height / 2);
     imSelSet(m, null); imMsg('Subject selected. Blur / recolour / censor it, Invert to work on the background, or Cut out subject.');
   } catch (e) { imMsg('Select Subject failed: ' + e.message, true); }
