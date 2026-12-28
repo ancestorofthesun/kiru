@@ -1,4 +1,4 @@
-; *** Inno Setup version 6.2.1+ Korean messages ***
+﻿; *** Inno Setup version 6.2.1+ Korean messages ***
 
 ; ▒ 6.2.1+ Translator: VenusGirl (venusgirl@outlook.com)
 ; ▒ 6.2.0+ Translator: Logan.Hwang (logan.hwang@blueant.kr)
@@ -218,14 +218,34 @@ ReadyMemoGroup=시작 메뉴 폴더:
 ReadyMemoTasks=추가 작업:
 
 ; *** TDownloadWizardPage wizard page and DownloadTemporaryFile
-DownloadingLabel=추가 파일 다운로드 중...
+DownloadingLabel2=파일 다운로드 중...
+ArchiveIncorrectPassword=암호가 올바르지 않습니다
+ArchiveIsCorrupted=압축 파일이 손상되었습니다
+ArchiveUnsupportedFormat=지원되지 않는 압축 형식입니다
+ButtonStopExtraction=압축 풀기 중지(&S)
+ErrorDownloading=다운로드 중 오류가 발생했습니다: %1
+ErrorExtracting=압축을 푸는 중 오류가 발생했습니다: %1
+ErrorExtractionAborted=압축 풀기가 중지되었습니다
+ErrorExtractionFailed=압축을 풀지 못했습니다: %1
+ExtractingLabel=파일 압축 푸는 중...
+StopExtraction=압축 풀기를 중지하시겠습니까?
+StatusDownloadFiles=파일 다운로드 중...
+RetryCancelSelectAction=작업 선택
+RetryCancelRetry=다시 시도(&T)
+RetryCancelCancel=취소
+SourceVerificationFailed=원본 파일 확인에 실패했습니다: %1
+VerificationSignatureDoesntExist=서명 파일 "%1"이(가) 없습니다
+VerificationSignatureInvalid=서명 파일 "%1"이(가) 잘못되었습니다
+VerificationKeyNotFound=서명 파일 "%1"에 알 수 없는 키가 사용되었습니다
+VerificationFileNameIncorrect=파일 이름이 올바르지 않습니다
+VerificationFileTagIncorrect=파일 태그가 올바르지 않습니다
+VerificationFileSizeIncorrect=파일 크기가 올바르지 않습니다
+VerificationFileHashIncorrect=파일 해시가 올바르지 않습니다
 ButtonStopDownload=다운로드 중지(&S)
 StopDownload=다운로드를 중지하시겠습니까?
 ErrorDownloadAborted=다운로드가 중지되었습니다
 ErrorDownloadFailed=다운로드에 실패했습니다: %1 %2
 ErrorDownloadSizeFailed=크기를 가져오지 못했습니다: %1 %2
-ErrorFileHash1=파일 해시에 실패했습니다: %1
-ErrorFileHash2=잘못된 파일 해시: 예상 %1, 찾음 %2
 ErrorProgress=잘못된 진행 상황: %1 / %2
 ErrorFileSize=잘못된 파일 크기: 예상 %1, 찾음 %2
 

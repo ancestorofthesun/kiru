@@ -117,6 +117,7 @@
     all('[data-tc]').forEach(function (el) { var k = el.getAttribute('data-tc'); el.setAttribute('content', t[k] || en[k]); });
     all('[data-ta]').forEach(function (el) { el.alt = t[el.getAttribute('data-ta')] || ''; });
     all('img[data-shot]').forEach(function (el) { var src = 'assets/' + code + '/' + el.getAttribute('data-shot') + '.webp'; if (el.getAttribute('src') !== src) el.setAttribute('src', src); });
+    var film = q('#film'), fs = code === 'en' ? 'assets/trailer.mp4' : 'assets/trailer/' + code + '.mp4'; if (film.getAttribute('src') !== fs) { film.setAttribute('src', fs); film.controls = false; q('#film-go').hidden = false; }
     q('#langcode').textContent = code.toUpperCase(); q('#langbtn').title = t.lang;
     if (osName) { var main = q('#dl-main'); main.textContent = t['cta.dlfor'].replace('{os}', osName); }
   }
