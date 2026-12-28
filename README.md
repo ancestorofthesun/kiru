@@ -1,35 +1,55 @@
-![Kiru](assets/banner.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/kiru-on-dark.png">
+    <img src="docs/readme/kiru-on-light.png" width="250" alt="Kiru">
+  </picture>
+</p>
 
-# Kiru
+<p align="center">
+  A free editor for AMVs and anything else that should hit the beat.
+</p>
 
-[![Watch the Kiru trailer with sound](docs/trailer.webp)](https://ancestorofthesun.github.io/kiru/#trailer)
+<p align="center">
+  <a href="https://github.com/ancestorofthesun/kiru/releases/latest"><b>Download</b></a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="https://ancestorofthesun.github.io/kiru/">Website</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
-Kiru is a free video and image editor for your PC. Give it a song and your clips, and it cuts the edit on the beat for you. Then shape it your way: transitions, camera moves, speed ramps, text and effects, all on your own computer.
+<p align="center">
+  <a href="https://ancestorofthesun.github.io/kiru/#trailer"><img src="docs/trailer.webp" width="100%" alt="The Kiru trailer. Click to watch it with sound."></a>
+</p>
 
-**[Download Kiru](https://github.com/ancestorofthesun/kiru/releases/latest)** for Windows, macOS and Linux.
+Load a song, drop in your clips, and Kiru cuts them to the music. Leave it like that or change every frame yourself. It runs on Windows, macOS and Linux, with no account, no logo stamped on your export and no paid version. Your files stay on your computer.
 
-![Beat Sync](docs/screenshots/beat-sync.jpg)
+## Six tools in one window
 
-## What's inside
+<p align="center">
+  <img src="docs/readme/beat-sync.webp" width="49%" alt="Beat Sync: every cut lands on the beat.">
+  <img src="docs/readme/timeline.webp" width="49%" alt="Timeline: keyframes, effects, layer on layer.">
+  <img src="docs/readme/image.webp" width="49%" alt="Image: cut-outs, text and thumbnails.">
+  <img src="docs/readme/puppet.webp" width="49%" alt="Puppet: make any character dance.">
+  <img src="docs/readme/animation.webp" width="49%" alt="Animation: build whole scenes, no drawing.">
+  <img src="docs/readme/downloads.webp" width="49%" alt="Download: paste a link, get the clip.">
+</p>
 
-- **Beat Sync** — load a song, drop in your clips, and Kiru lines every cut up with the music. A built-in guide walks you through your first edit.
-- **Templates** — fifty finished edits with empty spots. Put your clips in, change the words, add the song, done.
-- **Timeline** — a full multi-track editor with keyframes, effects, text, green screen and motion blur.
-- **Image Editor** — layers, cut-outs, text and layer styles for thumbnails and posters.
-- **Puppet** — cut any character into pieces and make it dance, with ready-made moves or your own poses.
-- **Animation** — whole scenes and music videos from your own pictures and sprite sheets, where everything bounces to the beat.
-- **Download** — paste a link from almost any site and get the video, the sound or the pictures. Whole playlists and profiles too.
-- **Find clips** — search anime clips, character pictures and scene packs, watch them, and add them to your edit.
+New to editing? Start with one of the fifty templates: put your clips in, change the words, export.
 
-![Templates](docs/screenshots/templates.jpg)
+Kiru speaks English, Svenska, Français, Español, 日本語, Português, 中文 and 한국어.
 
-![Timeline](docs/screenshots/timeline.jpg)
+## Run it from source
 
-![Image Editor](docs/screenshots/image-editor.jpg)
+You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html).
 
-Everything runs on your PC. Nothing you load is uploaded.
+```
+git clone https://github.com/ancestorofthesun/kiru
+cd kiru
+pip install -r requirements.txt
+python app.py
+```
 
-Kiru speaks English, Svenska, Français, Español, 日本語, Português, 中文 and 한국어. Pick one in the installer, or any time in Settings.
+On Windows you can also double-click `Start_Tool.bat`.
 
 ## License
 

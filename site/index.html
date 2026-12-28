@@ -121,7 +121,6 @@
     q('#langcode').textContent = code.toUpperCase(); q('#langbtn').title = t.lang;
     if (osName) { var main = q('#dl-main'); main.textContent = t['cta.dlfor'].replace('{os}', osName); }
   }
-  /* the download button points at this visitor's system */
   (function () {
     var ua = (navigator.userAgent || '').toLowerCase(), p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
     var os = /win/.test(p) || /windows/.test(ua) ? 'windows' : /mac/.test(p) || /mac os/.test(ua) ? 'mac' : /linux|x11/.test(p + ua) && !/android/.test(ua) ? 'linux' : '';
@@ -129,7 +128,6 @@
     card.classList.add('mine'); q('#dl-main').href = card.href; osName = q('b', card).textContent;
   })();
 
-  /* the language picker: shown on the first visit, and from the globe button in the top bar */
   var lp = q('#lp'), grid = q('#lp-grid'), head = q('#lp-head'), say = q('#lp-say'), shotA = q('#lp-shot'), shotB = q('#lp-shot2'), pick = 'en', sug = guess(), cyc = 0, timer = 0, flip = false;
   L.forEach(function (l, i) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'lp-t'; b.dataset.code = l.code; b.setAttribute('role', 'radio');
@@ -189,7 +187,6 @@
   if (!first && location.hash !== '#trailer') open();
 })();
 
-/* the trailer: a quiet button on the poster, the browser's own player once it runs. Nothing is loaded before that. */
 (function () {
   var v = document.getElementById('film'), b = document.getElementById('film-go');
   v.controls = false; b.hidden = false;
@@ -198,18 +195,15 @@
   v.addEventListener('ended', function () { v.controls = false; v.load(); b.hidden = false; });
 })();
 
-/* tools: one window, six tabs */
 (function () {
   var T = [].slice.call(document.querySelectorAll('[data-tab]'));
   function show(b, focus) { T.forEach(function (x) { var on = x === b; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; document.getElementById('pane-' + x.dataset.tab).hidden = !on; }); if (focus) b.focus(); }
   T.forEach(function (b, i) { b.tabIndex = i ? -1 : 0; b.addEventListener('click', function () { show(b); }); b.addEventListener('keydown', function (e) { var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(T[(i + d + T.length) % T.length], true); } }); });
-  /* themes: the page wears the one you pick */
   var TH = {"dark":{"name":"Kiru Night","light":0,"bg":"#0f0f18","panel":"#191926","bg-1":"#12121c","bg-2":"#212131","text":"#e9e7f2","dim":"#aeacc3","dim2":"#8280a0","accent":"#7fdcc4"},"midnight":{"name":"Midnight","light":0,"bg":"#050716","panel":"#0b0f2b","bg-1":"#0c112e","bg-2":"#12183d","text":"#e9e7f2","dim":"#b3b8dc","dim2":"#7d83ad","accent":"#7fdcc4"},"oled":{"name":"OLED Black","light":0,"bg":"#000000","panel":"#050507","bg-1":"#060608","bg-2":"#0c0c10","text":"#e9e7f2","dim":"#aeacc3","dim2":"#8280a0","accent":"#7fdcc4"},"light":{"name":"Daylight","light":1,"bg":"#dddde8","panel":"#f8f7fc","bg-1":"#ecebf3","bg-2":"#ebeaf3","text":"#1d1b2b","dim":"#524f69","dim2":"#747190","accent":"#35b897"},"grape":{"name":"Grape","light":0,"bg":"#120e18","panel":"#1e1728","bg-1":"#16111d","bg-2":"#282035","text":"#ece8f3","dim":"#bab1c8","dim2":"#968ca6","accent":"#bd9dff"},"sakura":{"name":"Sakura Night","light":0,"bg":"#180e13","panel":"#27181f","bg-1":"#1d1116","bg-2":"#332129","text":"#f2e8ed","dim":"#c7b3bc","dim2":"#a58d98","accent":"#f79ac0"},"crimson":{"name":"Crimson","light":0,"bg":"#190e0f","panel":"#281719","bg-1":"#1e1012","bg-2":"#351f21","text":"#f3e8e9","dim":"#c8b1b4","dim2":"#a78b8e","accent":"#f58a92"},"ember":{"name":"Ember","light":0,"bg":"#19120d","panel":"#291e16","bg-1":"#1e1610","bg-2":"#35291f","text":"#f3ece7","dim":"#c9bbb1","dim2":"#a7978b","accent":"#f5b07a"},"gold":{"name":"Ink and Gold","light":0,"bg":"#151411","panel":"#23211c","bg-1":"#191815","bg-2":"#2e2c26","text":"#efeeeb","dim":"#c1beb9","dim2":"#9e9b94","accent":"#ecca7c"},"forest":{"name":"Forest","light":0,"bg":"#0f1712","panel":"#1a251d","bg-1":"#131b15","bg-2":"#233127","text":"#eaf1ec","dim":"#b5c4ba","dim2":"#90a295","accent":"#a5dc94"},"ocean":{"name":"Ocean","light":0,"bg":"#0e1419","panel":"#172128","bg-1":"#10181e","bg-2":"#202b35","text":"#e8eef3","dim":"#b1bec8","dim2":"#8b9ba7","accent":"#7cc4f7"},"blossom":{"name":"Blossom","light":1,"bg":"#eeceda","panel":"#fef8fa","bg-1":"#f8e7ed","bg-2":"#f9e7ed","text":"#301820","dim":"#654350","dim2":"#7f5c69","accent":"#e2699a"},"lavender":{"name":"Lavender","light":1,"bg":"#d6ceee","panel":"#f9f8fe","bg-1":"#ece7f8","bg-2":"#ebe7f9","text":"#1e1830","dim":"#4c4365","dim2":"#655c7f","accent":"#8a6fe0"},"sky":{"name":"Sky","light":1,"bg":"#cedeee","panel":"#f8fbfe","bg-1":"#e7f0f8","bg-2":"#e7f0f9","text":"#182430","dim":"#435565","dim2":"#5c6e7f","accent":"#3d8fdc"},"peach":{"name":"Peach","light":1,"bg":"#eedbce","panel":"#fefaf8","bg-1":"#f8eee7","bg-2":"#f9eee7","text":"#302218","dim":"#655143","dim2":"#7f6b5c","accent":"#e0803f"}}, img = document.getElementById('th-img'), nm = document.getElementById('th-name'), R = document.documentElement;
   function theme(id, keep) { var t = TH[id]; if (!t) return; ['bg', 'panel', 'bg-1', 'bg-2', 'text', 'dim', 'dim2', 'accent'].forEach(function (k) { R.style.setProperty('--' + k, t[k]); }); R.dataset.light = t.light ? 1 : 0; nm.textContent = t.name; img.src = 'assets/themes/' + id + '.webp'; document.querySelector('meta[name=theme-color]').content = t.bg;
     [].forEach.call(document.querySelectorAll('.sw'), function (b) { b.setAttribute('aria-pressed', b.dataset.thId === id); }); if (keep) try { localStorage.setItem('kiru.site.theme', id); } catch (e) {} }
   [].forEach.call(document.querySelectorAll('.sw'), function (b) { b.addEventListener('click', function () { theme(b.dataset.thId, true); }); });
   try { var was = localStorage.getItem('kiru.site.theme'); if (was && was !== 'dark') theme(was); } catch (e) {}
-  /* the strip at the bottom: this page as a timeline, the playhead is where you are */
   var strip = document.getElementById('strip'), head = document.getElementById('head'), C = [].slice.call(strip.querySelectorAll('a')), wait = 0;
   function lay() { var H = R.scrollHeight - innerHeight, at = C.map(function (a) { var s = document.getElementById(a.dataset.to); return Math.max(0, Math.min(H, s.getBoundingClientRect().top + scrollY - innerHeight * .4)); }); at[0] = 0; C.forEach(function (a, i) { a.style.flexGrow = Math.max(H * .05, (i + 1 < at.length ? at[i + 1] : H) - at[i]); }); C.at = at; C.H = H; move(); }
   function move() { wait = 0; var y = scrollY, i = C.at.length - 1; while (i > 0 && C.at[i] > y + 1) i--; var a = C[i], q = Math.min(1, Math.max(0, (y - C.at[i]) / Math.max(1, (i + 1 < C.at.length ? C.at[i + 1] : C.H) - C.at[i]))); head.style.transform = 'translateX(' + (a.offsetLeft + a.offsetWidth * q) + 'px)'; C.forEach(function (x, k) { x.classList.toggle('on', k === i); }); }

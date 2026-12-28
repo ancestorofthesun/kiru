@@ -86,7 +86,6 @@ function dupTab(id) {
   newTab({ title: t.title + ' copy', dup: data || 'null' });
 }
 function dirtyTell() { const any = K.tabs.some(t => t.dirty); try { if (window.pywebview && window.pywebview.api && window.pywebview.api.set_dirty) window.pywebview.api.set_dirty(any); } catch (e) {} }
-/* what a tab's page may ask of this window */
 K.bridge = frameWin => {
   const t = K.tabs.find(x => { try { return x.frame.contentWindow === frameWin; } catch (e) { return false; } }); if (!t) return null;
   const real = window.pywebview && window.pywebview.api;
@@ -122,13 +121,11 @@ addEventListener('mousedown', e => { if (!e.target.closest('#menu')) $('#menu').
 addEventListener('blur', () => $('#menu').classList.add('hidden'));
 addEventListener('contextmenu', e => { if (!e.target.closest('.tab')) e.preventDefault(); });
 addEventListener('beforeunload', e => { if ((window.pywebview && window.pywebview.api) || !K.tabs.some(t => t.dirty)) return; e.preventDefault(); e.returnValue = 'You have unsaved changes. Are you sure you want to close?'; return e.returnValue; });
-/* the desktop window */
 function desktopReady() { if (!(window.pywebview && window.pywebview.api)) return; document.body.classList.add('desktop'); dirtyTell();
   $('#win').onclick = e => { const b = e.target.closest('button'); if (!b) return; const api = window.pywebview.api; if (b.dataset.w === 'min') api.win_min(); else if (b.dataset.w === 'max') api.win_max(); else api.win_close(); };
   $('#drag').ondblclick = () => window.pywebview.api.win_max();
   for (const t of K.tabs) { try { t.frame.contentWindow.dispatchEvent(new Event('pywebviewready')); } catch (e) {} } }
 addEventListener('pywebviewready', desktopReady); desktopReady();
-/* Kiru was started again while this window is open: the launcher asks through the engine, this window answers */
 let since = 0, asking = null;
 function front() { try { if (window.pywebview && window.pywebview.api && window.pywebview.api.win_front) window.pywebview.api.win_front(); else window.focus(); } catch (e) {} }
 function answer(id, a) { return fetch('/api/shell/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, answer: a }) }).catch(() => {}); }

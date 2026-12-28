@@ -1,4 +1,3 @@
-/* Kiru site: eight languages. Every element with data-t="key" gets its text from here (data-th = may hold markup). */
 window.KIRU_LANGS = [
   { code: 'en', name: 'English',   hello: 'Hello',      pick: 'Choose your language' },
   { code: 'sv', name: 'Svenska',   hello: 'Hej',        pick: 'Välj ditt språk' },

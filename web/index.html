@@ -20,7 +20,6 @@
 <body class="booting">
 <div id="boot" role="status" aria-live="polite">
 <style>
-/* the first thing the page draws: a full-screen loading screen. Everything else in the page stays hidden until it is done */
 body.booting > :not(#boot){visibility:hidden}
 #boot{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#eef0f6;
   font:15px "Segoe UI",system-ui,sans-serif;user-select:none;cursor:default;opacity:1;transition:opacity .35s ease;visibility:visible;
@@ -30,8 +29,6 @@ body.booting > :not(#boot){visibility:hidden}
 #boot .bt-ring{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(110,240,208,.14);border-top-color:#6ef0d0;border-right-color:rgba(110,240,208,.55);
   box-shadow:0 0 22px rgba(110,240,208,.28);animation:btspin 1s linear infinite}
 @keyframes btspin{to{transform:rotate(360deg)}}
-/* every loading ring: one steady turn per second, timed by the clock (not by frames), so 60 / 144 / 240 Hz all look the same.
-   With "reduce motion" on (Windows: Animation effects off) other animations end at once, but a ring must not become a 0.01 ms blur. */
 .spin,.tut-spin{animation-duration:1s;animation-timing-function:linear;will-change:transform}
 @media (prefers-reduced-motion:reduce){.spin,.tut-spin,#boot .bt-ring{animation-duration:1s !important;animation-iteration-count:infinite !important;animation-timing-function:linear !important}}
 #boot .bt-mark{width:84px;height:84px;filter:drop-shadow(0 10px 26px rgba(110,240,208,.4))}
@@ -45,8 +42,6 @@ body.booting > :not(#boot){visibility:hidden}
 <p class="bt-msg" id="boot-msg" data-noi18n>Loading&hellip;</p>
 </div>
 <script>
-/* Every 500 ms: is the engine there? (fetch /api/status). When it answers 200 OK and the editor below has been built,
-   the loading screen is hidden and the editor is shown. */
 (function () {
   var box = document.getElementById('boot'), msg = document.getElementById('boot-msg'), alive = false, done = false, tries = 0;
   function reveal() {
