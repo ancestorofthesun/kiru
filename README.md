@@ -2,6 +2,8 @@
 
 # Kiru
 
+[![Watch the Kiru trailer with sound](docs/trailer.webp)](https://ancestorofthesun.github.io/kiru/#trailer)
+
 Kiru is a free video and image editor for your PC. Give it a song and your clips, and it cuts the edit on the beat for you. Then shape it your way: transitions, camera moves, speed ramps, text and effects, all on your own computer.
 
 **[Download Kiru](https://github.com/ancestorofthesun/kiru/releases/latest)** for Windows, macOS and Linux.
@@ -27,7 +29,7 @@ Kiru is a free video and image editor for your PC. Give it a song and your clips
 
 Everything runs on your PC. Nothing you load is uploaded.
 
-Kiru speaks English, Svenska, Français, Español, 日本語 and Português. Pick one in the installer, or any time in Settings.
+Kiru speaks English, Svenska, Français, Español, 日本語, Português, 中文 and 한국어. Pick one in the installer, or any time in Settings.
 
 ## License
 

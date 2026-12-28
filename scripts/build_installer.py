@@ -33,7 +33,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 WIN, MAC = os.name == "nt", sys.platform == "darwin"
 OUT = os.path.join(ROOT, "dist", "installer")
 

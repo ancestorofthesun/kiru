@@ -133,10 +133,33 @@ class WindowApi:
     def win_min(self):
         self._win.minimize()
 
+    def _leave_room_for_taskbar(self):
+        """Windows lets a window without a border cover the taskbar when it is maximized, unless it is told how much of the screen is free."""
+        if os.name != "nt":
+            return
+        try:
+            import clr
+            clr.AddReference("System.Windows.Forms")
+            clr.AddReference("System.Drawing")
+            import System.Windows.Forms as WinForms
+            from System import Action
+            from System.Drawing import Rectangle
+            form = self._win.native
+
+            def fit():
+                screen = WinForms.Screen.FromHandle(form.Handle)
+                free, full = screen.WorkingArea, screen.Bounds
+                hidden = free.Width == full.Width and free.Height == full.Height
+                form.MaximizedBounds = Rectangle(free.X - full.X, free.Y - full.Y, free.Width, free.Height - (1 if hidden else 0))
+            form.Invoke(Action(fit))
+        except Exception as e:
+            print(f"[{APP_NAME}] maximize: {e}", file=sys.stderr)
+
     def win_max(self):
         if self._maxed:
             self._win.restore()
         else:
+            self._leave_room_for_taskbar()
             self._win.maximize()
         self._maxed = not self._maxed
         return self._maxed

@@ -51,7 +51,7 @@ main{grid-column:1;grid-row:2;display:grid;grid-template-columns:288px minmax(0,
 .steps,#steps{display:flex;flex-direction:row;gap:1px;padding:8px 8px 6px;flex:none;border:0}
 #steps button{flex:1 1 auto;width:auto;min-width:max-content;height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 3px;border:0;border-radius:9px;background:none;color:var(--dim);font:500 11px/1 var(--sans);letter-spacing:0;box-shadow:none;transition:background-color .14s,color .14s}
 #steps button::before,#steps button::after{display:none !important}
-:is(html:lang(fr),html:lang(es),html:lang(ja),html:lang(pt)) #steps{padding-left:4px;padding-right:4px}:is(html:lang(fr),html:lang(es),html:lang(ja),html:lang(pt)) #steps button{padding:0 1px}html:lang(pt) #steps button{letter-spacing:-.01em}
+:is(html:lang(fr),html:lang(es),html:lang(ja),html:lang(pt),html:lang(ko),html:lang(zh)) #steps{padding-left:4px;padding-right:4px}:is(html:lang(fr),html:lang(es),html:lang(ja),html:lang(pt),html:lang(ko),html:lang(zh)) #steps button{padding:0 1px}html:lang(pt) #steps button{letter-spacing:-.01em}
 #steps button:hover:not(:disabled){background:var(--panel2);color:var(--text)}#steps button.on{background:var(--bg-3);color:var(--text)}#steps button.on .ph{color:var(--accent-text)}#steps button:disabled{opacity:.35}
 #steps [data-step=render]{display:none}
 .right .panel{flex:1;min-height:0;display:flex;flex-direction:column}.right .panel.hidden{display:none}

@@ -4714,7 +4714,8 @@
   "Make it a template of your own": "Transforme em um modelo seu",
   "Press [Save as a template]. Next time you only put new clips in.": "Pressione [Save as a template]. Da próxima vez é só colocar clipes novos.",
   "Use a ready-made move": "Use um movimento pronto",
-  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "[Ready-made moves] à direita anima o clipe para você. Depois mude os quadros-chave se quiser."
+  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "[Ready-made moves] à direita anima o clipe para você. Depois mude os quadros-chave se quiser.",
+  "The site sent this video in broken pieces. Try again, or pick a lower quality.": "O site enviou este vídeo em pedaços quebrados. Tente de novo ou escolha uma qualidade menor."
  },
  "patterns": {
   "Continue to Clips ({0} cuts": "Continuar para Clipes ({0} cortes",

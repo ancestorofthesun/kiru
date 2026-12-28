@@ -122,6 +122,7 @@ def explain(msg):
     """yt-dlp's words as something a person can act on."""
     low = msg.lower()
     for keys, text in ((("unsupported url",), "This site isn't supported."),
+                       (("postprocessing", "conversion failed"), "The site sent this video in broken pieces. Try again, or pick a lower quality."),
                        (("private video", "is private", "private account"), "This is private, so it can't be downloaded."),
                        (("sign in to confirm", "not a bot"), "The site wants to check that you're a person. Wait a while, or try another link."),
                        (("login required", "log in", "logged-in", "sign in", "--cookies"), "The site only shows this to people who are logged in."),
@@ -763,7 +764,7 @@ class Job:
             "concurrent_fragment_downloads": 4,
             "format": self.formats(), "format_sort": self.sort(), "postprocessors": self.after(),
             "merge_output_format": "mkv", "updatetime": False, "overwrites": True,
-            "cachedir": False, "noplaylist": True, "nopart": True,
+            "cachedir": False, "noplaylist": True, "nopart": True, "fixup": "never",
         }
         if self.ffmpeg:
             opts["ffmpeg_location"] = self.ffmpeg
@@ -775,9 +776,16 @@ class Job:
         opts.update(extra or {})
         return yt_dlp.YoutubeDL(opts)
 
-    def formats(self):
+    def formats(self, level=0):
+        """level: 0 = the best there is, 1 = plain H.264 and AAC files, 2 = one ready-made file with the sound already in it."""
         if self.opts["what"] == "audio":
             return "ba/b"
+        if level:
+            h = str(self.opts["quality"])
+            cap = f"[height<={h}]" if h.isdigit() else ""
+            plain = f"bv*[vcodec^=avc1][protocol^=http]{cap}+ba[acodec^=mp4a][protocol^=http]"
+            single = f"b[protocol^=http]{cap}/b{cap}"
+            return "/".join(([plain] if level == 1 else []) + [single, "bv*+ba", "b"])
         h = str(self.opts["quality"])
         cap = f"[height<={h}]" if h.isdigit() and self.platform == "web" else ""
         sounds = ["ba[acodec^=mp4a]", "ba"] if self.opts["box"] in ("mp4", "mov") else ["ba"]
@@ -797,11 +805,53 @@ class Job:
             "mkv": (["-c", "copy"],)}
     WAYS["mov"] = WAYS["mp4"]
 
-    def into_box(self, index, item, path):
+    def seconds(self, path, kind):
+        """How long the picture (v) or the sound (a) in a file really is, read from its packets. 0 = there is none."""
+        p = subprocess.run([self.ffmpeg, "-v", "error", "-fflags", "+genpts+discardcorrupt", "-i", str(path), "-map", f"0:{kind}:0", "-c", "copy", "-progress", "-", "-f", "null", "-"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        found = re.findall(rb"out_time_us=(\d+)", p.stdout or b"")
+        return int(found[-1]) / 1e6 if found else 0.0
+
+    def rescue(self, index, item, name, length):
+        """The picture and the sound arrived, but joining them failed. They are joined here again, first as they are and
+        then newly encoded. -> the path, or None when a piece is really missing."""
+        if not self.ffmpeg or self.opts["what"] == "audio":
+            return None
+        files = [f for f in self.folder.iterdir() if f.name.startswith(f"~{name}.") and ".temp." not in f.name and ".box." not in f.name and f.stat().st_size > 1000]
+        video = max(((self.seconds(f, "v"), f) for f in files), default=(0, None), key=lambda x: x[0])
+        sound = max(((self.seconds(f, "a"), f) for f in files), default=(0, None), key=lambda x: x[0])
+        if not video[0] or (length and video[0] < length * 0.95) or (len(files) > 1 and sound[0] < video[0] * 0.9):
+            return None
+        self.note = "Converting"
+        self.changed.append(index)
+        encode = ["-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k"]
+        for tail, way in ((".joined.mkv", ["-c", "copy"]), (".joined.mp4", encode)):
+            out = str(self.folder / f"~{name}{tail}")
+            ins = [x for f in (video[1], sound[1] or video[1]) for x in ("-fflags", "+genpts+discardcorrupt", "-err_detect", "ignore_err", "-i", str(f))]
+            p = subprocess.Popen([self.ffmpeg, "-v", "error", "-y", *ins, "-map", "0:v:0", "-map", "1:a:0?", *way, "-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "4096", out],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            try:
+                while p.poll() is None:
+                    self.check()
+                    time.sleep(0.1)
+            except Stop:
+                p.kill()
+                p.wait()
+                raise
+            if p.returncode == 0 and self.seconds(out, "v") >= video[0] * 0.95:
+                for f in files:
+                    f.unlink()
+                self.note = ""
+                LOG.info("%s: joined by hand", item.key)
+                return out
+        self.note = ""
+        return None
+
+    def into_box(self, index, item, path, streamed=False):
         """The downloaded file in the container that was asked for. If nothing works, the file stays as it came: it plays, and nothing is lost."""
         box = self.opts["box"]
         base, ext = os.path.splitext(path)
-        if not self.ffmpeg or self.opts["what"] == "audio" or ext.lower() == "." + box or box not in self.WAYS:
+        if not self.ffmpeg or self.opts["what"] == "audio" or (ext.lower() == "." + box and not streamed) or box not in self.WAYS:
             return path
         out = base + ".box." + box
         for way in self.WAYS[box]:
@@ -852,12 +902,12 @@ class Job:
         h = str(self.opts["quality"])
         res = f"res:{h}" if h.isdigit() else "res"
         if self.compatible:
-            return ["vcodec:h264", res, "hdr:sdr", "fps", "br", "size", "acodec:aac"]
+            return ["vcodec:h264", res, "hdr:sdr", "fps", "proto", "br", "size", "acodec:aac"]
         if self.opts["box"] == "webm":
-            return [res, "hdr:sdr", "fps", "ext:webm:webm", "br"]
+            return [res, "hdr:sdr", "fps", "proto", "ext:webm:webm", "br"]
         if self.platform == "instagram":
             return [res, "hdr:sdr", "fps", "vcodec:h264", "br", "size", "acodec:aac"]
-        return [res, "hdr:sdr", "fps", "br", "size"]
+        return [res, "hdr:sdr", "fps", "proto", "br", "size"]
 
     def worker(self, number):
         while not self.stop.is_set():
@@ -946,7 +996,8 @@ class Job:
 
         part = self.opts["part"] if not self.many else None
         ydl = self.ydl({**({"download_ranges": yt_dlp.utils.download_range_func(None, [tuple(part)]), "force_keyframes_at_cuts": True} if part else {}), "outtmpl": {"default": str(temp).replace("~" + name, "~" + name.replace("%", "%%"))},
-                        "progress_hooks": [hook]})
+                        "progress_hooks": [hook], **({"format": self.formats(min(item.tries, 2))} if item.tries and self.platform == "web" else {})})
+        done, length, streamed = None, 0, False
         try:
             if item.kind == "ig":
                 info = self.instagram_info(ydl, item)
@@ -963,13 +1014,23 @@ class Job:
                     self.mark(index, "skip")
                     return
             self.check()
+            length = 0 if part else info.get("duration") or 0
             info = ydl.process_ie_result(info, download=True)
-            done = (info.get("requested_downloads") or [{}])[0].get("filepath")
+            got = (info.get("requested_downloads") or [{}])[0]
+            done, streamed = got.get("filepath"), "m3u8" in str(got.get("protocol"))
+        except yt_dlp.utils.YoutubeDLError as exc:
+            low = str(exc).lower()
+            if "postprocessing" not in low and "conversion failed" not in low:
+                raise
+            LOG.warning("%s: %s", item.key, clean_error(exc))
+            done = self.rescue(index, item, name, length)
+            if not done:
+                raise
         finally:
             ydl.close()
         if not done or not os.path.isfile(done) or os.path.getsize(done) < 1000:
             raise Problem("The file came through empty")
-        done = self.into_box(index, item, done)
+        done = self.into_box(index, item, done, streamed)
         ext = os.path.splitext(done)[1]
         if part:
             name += f" {part[0]:g}-{part[1]:g}s"

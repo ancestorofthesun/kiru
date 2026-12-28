@@ -1,7 +1,7 @@
 ﻿; Kiru - Windows installer (Inno Setup 6.6 or newer)
 
 #ifndef AppVersion
-  #define AppVersion "1.4.1"
+  #define AppVersion "1.4.2"
 #endif
 
 [Setup]
@@ -49,6 +49,8 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "zh"; MessagesFile: "ChineseSimplified.isl"
+Name: "ko"; MessagesFile: "Korean.isl"
 
 [Messages]
 en.WelcomeLabel1=Welcome to Kiru
@@ -69,6 +71,12 @@ ja.FinishedLabel=Kiruのインストールが完了しました。すべてこ�
 pt.WelcomeLabel1=Boas-vindas ao Kiru
 pt.WelcomeLabel2=Edições na batida, um editor de linha do tempo e um editor de imagem num só app.%n%nO Kiru é instalado só para você, na sua própria pasta de usuário. Não precisa de senha de administrador.
 pt.FinishedLabel=O Kiru está instalado. Tudo roda neste PC: nada do que você carrega é enviado.
+zh.WelcomeLabel1=欢迎使用 Kiru
+zh.WelcomeLabel2=踩点剪辑、时间线编辑器和图像编辑器，合而为一。%n%nKiru 只为你安装，位于你自己的用户文件夹，无需管理员密码。
+zh.FinishedLabel=Kiru 已安装。一切都在这台电脑上运行，你载入的内容不会被上传。
+ko.WelcomeLabel1=Kiru에 오신 것을 환영합니다
+ko.WelcomeLabel2=비트에 맞춘 편집, 타임라인 편집기, 이미지 편집기가 한 앱에.%n%nKiru는 내 사용자 폴더에 나만을 위해 설치됩니다. 관리자 암호가 필요 없습니다.
+ko.FinishedLabel=Kiru를 설치했습니다. 모든 것이 이 PC에서 돌아가며 불러온 것은 업로드되지 않습니다.
 
 [CustomMessages]
 en.KeepExports=The Kiru "Exports" folder still holds videos you exported.%n%nKeep them? They are moved to "Kiru Exports" in your Documents folder.%nChoose No to delete them together with everything else.
@@ -83,6 +91,10 @@ ja.KeepExports=Kiruの「Exports」フォルダーには書き出した動画が
 ja.MoveFailed=動画を移動できなかったため、元の場所に残しています：
 pt.KeepExports=A pasta "Exports" do Kiru ainda tem vídeos que você exportou.%n%nManter? Eles serão movidos para "Kiru Exports" na sua pasta Documentos.%nEscolha Não para apagá-los junto com todo o resto.
 pt.MoveFailed=Os vídeos não puderam ser movidos, então ficaram onde estão:
+zh.KeepExports=Kiru 的 "Exports" 文件夹中仍有你导出的视频。%n%n要保留吗？它们会移动到“文档”文件夹中的 "Kiru Exports"。%n选择“否”会将它们与其他内容一起删除。
+zh.MoveFailed=无法移动视频，因此保留在原位置：
+ko.KeepExports=Kiru의 "Exports" 폴더에 내보낸 영상이 아직 있습니다.%n%n남겨 둘까요? 문서 폴더의 "Kiru Exports"로 옮깁니다.%n아니요를 고르면 나머지와 함께 삭제됩니다.
+ko.MoveFailed=영상을 옮길 수 없어 원래 자리에 두었습니다:
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

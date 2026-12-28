@@ -173,6 +173,7 @@ body.desktop header{user-select:none}
   :root[data-theme=oled] .overlay{background:rgba(0,0,0,.82)} :root[data-theme=oled] .modal{background:#050507}
   :root:lang(ja){--sans:"Inter","Yu Gothic UI","Meiryo","Hiragino Sans","Noto Sans CJK JP","Noto Sans JP",system-ui,sans-serif;--mono:var(--sans)}
   :root:lang(ko){--sans:"Inter","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",system-ui,sans-serif;--mono:var(--sans)}
+  :root:lang(zh){--sans:"Inter","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;--mono:var(--sans)}
   #tl-undo,#tl-redo{display:none !important}
   #tlapp .tl-toolbar{flex-wrap:wrap;overflow:visible;row-gap:6px}
   #tlapp .tl-toolbar .spacer{min-width:8px}

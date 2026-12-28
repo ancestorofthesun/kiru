@@ -4745,7 +4745,8 @@
   "Make it a template of your own": "自分のテンプレートにする",
   "Press [Save as a template]. Next time you only put new clips in.": "[Save as a template]を押します。次からは新しいクリップを入れるだけです。",
   "Use a ready-made move": "できあいの動きを使う",
-  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "右の[Ready-made moves]がクリップを自動で動かします。あとからキーフレームを変えられます。"
+  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "右の[Ready-made moves]がクリップを自動で動かします。あとからキーフレームを変えられます。",
+  "The site sent this video in broken pieces. Try again, or pick a lower quality.": "サイトから届いた動画が壊れた断片でした。もう一度試すか、画質を下げてください。"
  },
  "patterns": {
   "Continue to Clips ({0} cuts": "クリップへ進む ({0} カット",

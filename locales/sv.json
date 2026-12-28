@@ -4710,7 +4710,8 @@
   "Make it a template of your own": "Gör en egen mall av den",
   "Press [Save as a template]. Next time you only put new clips in.": "Tryck på [Save as a template]. Nästa gång lägger du bara in nya klipp.",
   "Use a ready-made move": "Använd en färdig rörelse",
-  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "[Ready-made moves] till höger animerar klippet åt dig. Ändra nyckelbilderna efteråt om du vill."
+  "[Ready-made moves] on the right animates the clip for you. Change the keyframes afterwards if you like.": "[Ready-made moves] till höger animerar klippet åt dig. Ändra nyckelbilderna efteråt om du vill.",
+  "The site sent this video in broken pieces. Try again, or pick a lower quality.": "Sidan skickade videon i trasiga bitar. Försök igen eller välj en lägre kvalitet."
  },
  "patterns": {
   "Continue to Clips ({0} cuts": "Fortsätt till Klipp ({0} klipp",

@@ -1,5 +1,11 @@
 # Kiru release notes
 
+## 1.4.2
+
+- Two new languages, fully translated: 中文 and 한국어. Pick one in the installer or in Settings.
+- Fixed: some YouTube downloads ended with "Conversion failed". Kiru now joins the picture and the sound itself when that happens, and tries a simpler version if a piece is really missing.
+- Fixed: the maximized window covered the Windows taskbar.
+
 ## 1.4.1
 
 - Kiru rests when nothing on the screen changes. Templates, Beat Sync, the Timeline, Image, Puppet and Animation used to redraw all the time, which made fans loud and drained laptop batteries.
