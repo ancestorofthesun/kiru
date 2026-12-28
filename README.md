@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://ancestorofthesun.github.io/kiru/#trailer"><img src="docs/trailer.webp" width="100%" alt="The Kiru trailer. Click to watch it with sound."></a>
+  <a href="https://youtu.be/5R_HCpGXfRI"><img src="docs/trailer.webp" width="100%" alt="The Kiru trailer. Click to watch it with sound."></a>
 </p>
 
 Load a song, drop in your clips, and Kiru cuts them to the music. Leave it like that or change every frame yourself. It runs on Windows, macOS and Linux, with no account, no logo stamped on your export and no paid version. Your files stay on your computer.

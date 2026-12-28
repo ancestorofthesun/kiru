@@ -28,7 +28,7 @@ html:lang(ko){--sans:Onest,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK 
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}.fine{font-size:15px;color:var(--dim2);margin-top:16px}.fine a{color:var(--dim)}
 .win{border-radius:16px;overflow:hidden;background:var(--panel);box-shadow:0 0 0 1px var(--line)}.win img{width:100%}
 .hero-win{grid-column:1/-1;margin-top:24px}
-.film{position:relative;scroll-margin-top:84px}.film video{width:100%;aspect-ratio:16/9;background:#000;cursor:pointer}
+.film{position:relative;scroll-margin-top:84px}.film>a{display:block}.film>a[hidden]{display:none}.film>a img,.film iframe{display:block;width:100%;height:auto;aspect-ratio:16/9;border:0;background:#000}
 .film-go{position:absolute;left:28px;top:28px;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 24px 0 18px;border:0;border-radius:14px;background:#14131f;color:#f3f2fa;font:600 18px/1 var(--sans);cursor:pointer;transition:background-color .15s,transform .15s}.film-go[hidden]{display:none}
 .film-go:hover{background:#2b2940}.film-go:active{transform:scale(.98)}.film-go svg{width:24px;height:24px;fill:#7fdcc4}.film-go i{font-style:normal;font-weight:400;font-size:15px;color:#aeacc3}
 .block{padding-top:144px;scroll-margin-top:-64px}

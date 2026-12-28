@@ -33,7 +33,7 @@
       <div class="cta"><a class="btn btn-primary" id="dl-main" href="#download" data-t="cta.dl">Download Kiru</a><a class="btn" href="https://github.com/ancestorofthesun/kiru" data-t="cta.gh">View on GitHub</a></div>
       <p class="fine" data-t="kicker">Free · Windows, macOS and Linux</p>
     </div>
-    <figure class="win hero-win film" id="trailer"><video id="film" src="assets/trailer.mp4" poster="assets/trailer.webp" width="1920" height="1080" preload="none" playsinline controls></video><button class="film-go" id="film-go" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><span data-t="tr.go">Watch the trailer</span><i>1:47</i></button></figure>
+    <figure class="win hero-win film" id="trailer"><a id="film" href="https://youtu.be/5R_HCpGXfRI" tabindex="-1"><img src="assets/trailer.webp" width="1920" height="1080" alt=""></a><button class="film-go" id="film-go" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><span data-t="tr.go">Watch the trailer</span><i>1:47</i></button></figure>
   </section>
   <section id="templates" class="block">
     <div class="head"><h2 data-t="tp.h">50 finished edits, waiting for your clips</h2><p data-t="tp.p">Pick one, drop in your videos or pictures, change the words and export. Every spot tells you how long a clip it needs, and with a longer one you drag to the best part.</p></div>
@@ -108,6 +108,7 @@
     for (var i = 0; i < ls.length; i++) { var c = String(ls[i]).slice(0, 2).toLowerCase(); if (codes.indexOf(c) >= 0) return c; }
     return 'en';
   }
+  var TRAILER = { en: '5R_HCpGXfRI', sv: 'LLUS4AJjnJc', fr: '-Npzp3sB12s', es: 'kz7n0r_jruk', ja: 'K_e-bpvhmEg', pt: 'JIA9-VxtU7g', zh: 'i5bK0rlj45g', ko: 'XhzvJC_NQLw' };
   function apply(code) {
     if (codes.indexOf(code) < 0) code = 'en';
     cur = code; var t = TX[code], en = TX.en;
@@ -117,7 +118,7 @@
     all('[data-tc]').forEach(function (el) { var k = el.getAttribute('data-tc'); el.setAttribute('content', t[k] || en[k]); });
     all('[data-ta]').forEach(function (el) { el.alt = t[el.getAttribute('data-ta')] || ''; });
     all('img[data-shot]').forEach(function (el) { var src = 'assets/' + code + '/' + el.getAttribute('data-shot') + '.webp'; if (el.getAttribute('src') !== src) el.setAttribute('src', src); });
-    var film = q('#film'), fs = code === 'en' ? 'assets/trailer.mp4' : 'assets/trailer/' + code + '.mp4'; if (film.getAttribute('src') !== fs) { film.setAttribute('src', fs); film.controls = false; q('#film-go').hidden = false; }
+    var film = q('#film'), yt = 'https://youtu.be/' + TRAILER[code], old = q('#film-yt'); if (film.href !== yt) { film.href = yt; if (old) old.remove(); film.hidden = q('#film-go').hidden = false; }
     q('#langcode').textContent = code.toUpperCase(); q('#langbtn').title = t.lang;
     if (osName) { var main = q('#dl-main'); main.textContent = t['cta.dlfor'].replace('{os}', osName); }
   }
@@ -188,11 +189,16 @@
 })();
 
 (function () {
-  var v = document.getElementById('film'), b = document.getElementById('film-go');
-  v.controls = false; b.hidden = false;
-  function go() { b.hidden = true; v.controls = true; var p = v.play(); if (p) p.catch(function () {}); v.focus({ preventScroll: true }); }
-  b.addEventListener('click', go); v.addEventListener('click', function () { if (!b.hidden) go(); });
-  v.addEventListener('ended', function () { v.controls = false; v.load(); b.hidden = false; });
+  var a = document.getElementById('film'), b = document.getElementById('film-go');
+  b.hidden = false;
+  function go(e) {
+    e.preventDefault(); if (document.getElementById('film-yt')) return;
+    var f = document.createElement('iframe');
+    f.id = 'film-yt'; f.title = 'Kiru'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.src = 'https://www.youtube-nocookie.com/embed/' + a.href.split('/').pop() + '?autoplay=1&playsinline=1&rel=0&hl=' + document.documentElement.lang;
+    a.hidden = b.hidden = true; a.after(f); f.focus({ preventScroll: true });
+  }
+  a.addEventListener('click', go); b.addEventListener('click', go);
 })();
 
 (function () {
